@@ -152,4 +152,4 @@ Use `skillplane doctor` to inspect local ownership and pending trust. Use
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](https://github.com/21nCo/skillplane/blob/HEAD/packages/local-runtime/LICENSE)

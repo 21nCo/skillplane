@@ -303,6 +303,17 @@ conversation metadata. Authenticated user or service-principal identity is
 derived and verified by Skillplane rather than accepted from those caller
 fields.
 
-## License
+## Licence
 
-MIT. See [LICENSE](LICENSE).
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
+- **The packages listed under [MIT packages](#mit-packages):** MIT, each with its own `LICENSE` file.
+- **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
+
+Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
+
+The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository.
+
+### MIT packages
+
+- `skillplane` (`packages/local-runtime`): the CLI, published to npm.
+- `@skillplane/mcp-schema` (`packages/mcp-schema`) and `@skillplane/storage` (`packages/storage`): workspace packages bundled into the CLI (not published on their own).

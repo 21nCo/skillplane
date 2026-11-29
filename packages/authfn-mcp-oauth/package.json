@@ -2,7 +2,7 @@
   "name": "@skillplane/authfn-mcp-oauth",
   "version": "0.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
