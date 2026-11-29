@@ -306,7 +306,7 @@ fields.
 ## Licence
 
 - **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
-- **CLI and the packages it is built from** (the code people install and run on their own machines): [MIT](#mit-packages). Each of these packages has its own `LICENSE` file.
+- **The packages listed under [MIT packages](#mit-packages):** MIT, each with its own `LICENSE` file.
 - **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
 
 Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
