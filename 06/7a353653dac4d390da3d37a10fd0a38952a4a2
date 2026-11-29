@@ -1,0 +1,63 @@
+CONTRIBUTING.md
+  s_b60cd6d13c6f03::t_df1cd048045d1b 1-25
+LICENSE
+  s_b60cd6d13c6f03::t_a74b661166236d 1-661
+README.md
+  s_b60cd6d13c6f03::t_ddf320bd144532 306,308-317
+app/package.json
+  s_b60cd6d13c6f03::t_b7fcecb7f91d58 5
+docs/CLA.md
+  s_b60cd6d13c6f03::t_462562b5db5e30 1-35
+docs/package.json
+  s_b60cd6d13c6f03::t_dc9a1bf750135b 5
+mcp/package.json
+  s_b60cd6d13c6f03::t_43ee43f7153364 5
+package.json
+  s_b60cd6d13c6f03::t_75ad95b70e7f85 6
+packages/api/package.json
+  s_b60cd6d13c6f03::t_db7a855f17d7b3 5
+packages/auth/package.json
+  s_b60cd6d13c6f03::t_84f886d1289626 5
+packages/authfn-mcp-oauth/package.json
+  s_b60cd6d13c6f03::t_758d498b55bf0e 5
+packages/config/package.json
+  s_b60cd6d13c6f03::t_53a469920d0543 5
+packages/control-plane/package.json
+  s_b60cd6d13c6f03::t_c026e586f4d6f2 5
+packages/datafn/package.json
+  s_b60cd6d13c6f03::t_4fc8c90749a410 5
+packages/db/package.json
+  s_b60cd6d13c6f03::t_5140834d822337 5
+packages/domain/package.json
+  s_b60cd6d13c6f03::t_a2cf95daf6ec90 5
+packages/email/package.json
+  s_b60cd6d13c6f03::t_121a9e6b1bdb71 5
+packages/mcp-schema/LICENSE
+  s_b60cd6d13c6f03::t_28c7c48fb7cf78 1-21
+packages/observability/package.json
+  s_b60cd6d13c6f03::t_e30bf85638ea27 5
+packages/storage/package.json
+  s_b60cd6d13c6f03::t_156fb786c9746b 5
+packages/testing/package.json
+  s_b60cd6d13c6f03::t_56b74202a3f8b5 5
+packages/ui/package.json
+  s_b60cd6d13c6f03::t_6d7158f8ac8497 5
+projection/package.json
+  s_b60cd6d13c6f03::t_02a0c010e21404 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "067a353653dac4d390da3d37a10fd0a38952a4a2",
+  "prompts": {},
+  "sessions": {
+    "s_b60cd6d13c6f03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_b60cd6d13c6f03",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
