@@ -1,8 +1,8 @@
 # Skillplane
 
-[Skillplane](https://skillplane.dev) is a management and delivery platform for versioned AI-agent skills. Agents
-search and retrieve skills, propose audited amendments, and keep versioned knowledge and notes for each skill, through
-MCP or the `skillplane` command line.
+[Skillplane](https://skillplane.dev) is a management and delivery platform for versioned AI-agent skills. Through
+Skillplane's MCP server, agents search and retrieve skills, propose audited amendments, and keep versioned knowledge
+and notes for each skill.
 
 `skillplane` is the Skillplane CLI: install, manage, and synchronize versioned AI-agent skills from local or hosted
 workspaces. Skillplane is local-first: an offline workspace needs no account, database, server, or network
