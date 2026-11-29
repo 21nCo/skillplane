@@ -1,0 +1,23 @@
+packages/local-runtime/LICENSE
+  s_e34d5526c75b6d::t_6fc95a513a923d 3
+packages/mcp-schema/LICENSE
+  s_e34d5526c75b6d::t_bbe0ae782536e5 3
+packages/storage/LICENSE
+  s_e34d5526c75b6d::t_01b389fadbbb00 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3afe86528a1a55fb68357ab5c8e28b9aa6a47995",
+  "prompts": {},
+  "sessions": {
+    "s_e34d5526c75b6d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abf072e9-1edb-4d31-b829-386b2587df8f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
