@@ -305,13 +305,13 @@ fields.
 
 ## Licence
 
-- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n, except third-party files, which keep their own licences and notices.
 - **The packages listed under [MIT packages](#mit-packages):** MIT, each with its own `LICENSE` file.
 - **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
 
 Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
 
-The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository.
+The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository. A CLI built from this repository by anyone else contains that AGPL-licensed code, so the MIT-only terms apply to 21n's official releases, not to downstream rebuilds of the bundle.
 
 ### MIT packages
 
