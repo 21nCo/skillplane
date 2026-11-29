@@ -1,6 +1,6 @@
 {
   "name": "skillplane",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": false,
   "description": "Local-first Skillplane CLI for versioned AI-agent skills",
   "license": "MIT",
