@@ -303,6 +303,15 @@ conversation metadata. Authenticated user or service-principal identity is
 derived and verified by Skillplane rather than accepted from those caller
 fields.
 
-## License
+## Licence
 
-MIT. See [LICENSE](LICENSE).
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE).
+- **CLI, SDK and format packages**, which you install and import into your own projects: [MIT](#mit-packages). Each has its own `LICENSE` file.
+- **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
+
+Releases of the `skillplane` CLI up to and including 0.1.2 were published under the MIT licence and stay MIT. The licence change applies from the next release: the application and server are AGPL-3.0 from then on, and the CLI and format package remain MIT.
+
+### MIT packages
+
+- `skillplane` (`packages/local-runtime`): the CLI
+- `@skillplane/mcp-schema` (`packages/mcp-schema`): the MCP tool input schemas the CLI shares with the server

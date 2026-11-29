@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Production control plane for versioned, context-aware AI skills",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "engines": {
