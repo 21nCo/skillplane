@@ -302,3 +302,7 @@ Tool calls require caller-declared agent, model, client, run, session, and
 conversation metadata. Authenticated user or service-principal identity is
 derived and verified by Skillplane rather than accepted from those caller
 fields.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
