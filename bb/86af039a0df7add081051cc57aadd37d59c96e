@@ -1,0 +1,21 @@
+CONTRIBUTING.md
+  s_d5a293352a5ea5::t_7ace578360da96 13
+README.md
+  s_d5a293352a5ea5::t_988a32c0ee6e33 314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb86af039a0df7add081051cc57aadd37d59c96e",
+  "prompts": {},
+  "sessions": {
+    "s_d5a293352a5ea5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "632fed9c-4457-4537-b50c-3e90573b259e",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
