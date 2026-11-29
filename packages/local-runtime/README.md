@@ -1,8 +1,12 @@
-# Skillplane CLI
+# Skillplane
 
-Install, manage, and synchronize versioned AI-agent skills from local or hosted
-workspaces. Skillplane is local-first: an offline workspace needs no account,
-database, server, or network connection.
+[Skillplane](https://skillplane.dev) is a management and delivery platform for versioned AI-agent skills. Through
+Skillplane's MCP server, agents search and retrieve skills, propose audited amendments, and keep versioned knowledge
+and notes for each skill.
+
+`skillplane` is the Skillplane CLI: install, manage, and synchronize versioned AI-agent skills from local or hosted
+workspaces. Skillplane is local-first: an offline workspace needs no account, database, server, or network
+connection.
 
 - Project skills into Codex or Claude
 - Combine one writable primary workspace with ordered, read-only mounts
@@ -17,6 +21,14 @@ database, server, or network connection.
 - macOS Keychain or Linux Secret Service only when using hosted credentials
 
 ## Install
+
+Run it once without installing:
+
+```bash
+npx skillplane --help
+```
+
+or install the `skillplane` command:
 
 ```bash
 npm install --global skillplane
@@ -150,6 +162,11 @@ Use `skillplane doctor` to inspect local ownership and pending trust. Use
 - [Local-first workspace guide](https://github.com/21nCo/skillplane/blob/main/docs/local-first-workspaces.md)
 - [Issue tracker](https://github.com/21nCo/skillplane/issues)
 
+## Packages
+
+`skillplane` is the whole CLI in one bundled file, with no runtime dependencies. Hosted workspaces are served by
+Skillplane's MCP endpoint; there are no scoped Skillplane packages to install.
+
 ## License
 
-[MIT](./LICENSE)
+[MIT](https://github.com/21nCo/skillplane/blob/dev/packages/local-runtime/LICENSE)
