@@ -305,13 +305,15 @@ fields.
 
 ## Licence
 
-- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE).
-- **CLI, SDK and format packages**, which you install and import into your own projects: [MIT](#mit-packages). Each has its own `LICENSE` file.
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
+- **CLI and the packages it is built from** (the code people install and run on their own machines): [MIT](#mit-packages). Each of these packages has its own `LICENSE` file.
 - **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
 
-Releases of the `skillplane` CLI up to and including 0.1.2 were published under the MIT licence and stay MIT. The licence change applies from the next release: the application and server are AGPL-3.0 from then on, and the CLI and format package remain MIT.
+Source in this repository was MIT-licensed before this change. Versions 0.1.1 and 0.1.2 of the `skillplane` npm package were published under MIT and stay MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
+
+The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository.
 
 ### MIT packages
 
-- `skillplane` (`packages/local-runtime`): the CLI
-- `@skillplane/mcp-schema` (`packages/mcp-schema`): the MCP tool input schemas the CLI shares with the server
+- `skillplane` (`packages/local-runtime`): the CLI, published to npm.
+- `@skillplane/mcp-schema` (`packages/mcp-schema`) and `@skillplane/storage` (`packages/storage`): workspace packages bundled into the CLI (not published on their own).

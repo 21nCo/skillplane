@@ -2,7 +2,7 @@
   "name": "@skillplane/storage",
   "version": "0.0.0",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": {
