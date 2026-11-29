@@ -1,0 +1,19 @@
+CONTRIBUTING.md
+  s_3fe8d404bca708::t_2baddfbac4d363 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cea0d6478af5cae458fd9f645fdfa3605e98af6f",
+  "prompts": {},
+  "sessions": {
+    "s_3fe8d404bca708": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_3fe8d404bca708",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
