@@ -311,7 +311,7 @@ fields.
 
 Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
 
-The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository. A CLI built from this repository by anyone else contains that AGPL-licensed code, so the MIT-only terms apply to 21n's official releases, not to downstream rebuilds of the bundle.
+The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n owns that code and distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository. The MIT grant covers 21n's own code in that bundle and applies to 21n's official releases; anyone else who rebuilds the CLI from this repository must follow the licences of the code it contains. Bundled third-party libraries (for example `semver`, `yaml` and `fast-uri`) keep their own licences.
 
 ### MIT packages
 
