@@ -1,0 +1,37 @@
+app/src/app.html
+  s_d9eb13673e2604::t_bde22205c84e86 2
+packages/testing/e2e/support/brand-setup.ts
+  s_d9eb13673e2604::t_b290456cc67d91 1-15
+packages/testing/playwright.config.ts
+  s_d9eb13673e2604::t_fc8d2534551f35 5
+packages/ui/src/components/BrandMark.svelte
+  s_d9eb13673e2604::t_f664f24fd9ab4c 41,46-55
+packages/ui/src/styles/tokens.css
+  s_d9eb13673e2604::t_55ae3324b4ab2c 116,125-134
+packages/ui/tests/unit/theme.test.ts
+  s_d9eb13673e2604::t_e001402dcbdc60 59-63
+scripts/brand.mjs
+  s_d9eb13673e2604::t_f4cca66c7d7ca1 80-82,98-101,192,212-215,234-259
+scripts/brand.test.mjs
+  s_d9eb13673e2604::t_2959de8bec740b 3,106-131
+scripts/check-brand-copies.mjs
+  s_d9eb13673e2604::t_126261d626c6fb 32-34,50-51,53-54,56-57
+turbo.json
+  s_d9eb13673e2604::t_9653048391bc40 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee8dd82eb587f487692b85ba42ca792170c82065",
+  "prompts": {},
+  "sessions": {
+    "s_d9eb13673e2604": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d25ef7ef-bd36-4c55-b523-d8b7274d479b",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
