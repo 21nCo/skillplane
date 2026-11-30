@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const roots = ["app/src", "packages/ui/src"];
 const allowedColorFile = "packages/ui/src/styles/tokens.css";
+// Written by scripts/brand.mjs from the pinned Skillplane brand version (git-ignored): the brand's own colours.
+const brandFolder = "packages/ui/src/brand/";
 const sourceExtensions = new Set([".css", ".svelte", ".ts"]);
 const rawColorPattern =
   /(?:^|[\s:(,])(?:#[\da-f]{3}(?:[\da-f]{3})?(?:[\da-f]{2})?|(?:rgb|hsl|oklch|lab|lch)\()/giu;
@@ -84,7 +86,13 @@ for (const root of roots) {
   for (const absolutePath of await walk(join(repoRoot, root))) {
     const path = relative(repoRoot, absolutePath).replaceAll("\\", "/");
     const content = await readFile(absolutePath, "utf8");
-    findings.push(...inspectContent(path, content, path === allowedColorFile));
+    findings.push(
+      ...inspectContent(
+        path,
+        content,
+        path === allowedColorFile || path.startsWith(brandFolder),
+      ),
+    );
   }
 }
 
@@ -109,6 +117,7 @@ process.stdout.write(
     code: "DESIGN_SYSTEM_POLICY_PASSED",
     roots,
     colorSource: allowedColorFile,
+    brandSource: brandFolder,
     iconLibrary: "phosphor-svelte",
   })}\n`,
 );

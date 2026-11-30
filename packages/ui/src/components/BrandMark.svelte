@@ -1,30 +1,45 @@
 <script lang="ts">
-  let {
-    size = "1.75rem",
-    radius = "0.45rem",
-  }: {
-    size?: string;
-    radius?: string;
-  } = $props();
+  // The Skillplane mark from the pinned brand version (scripts/brand.mjs writes ../brand/marks.ts): the delta for
+  // dark backgrounds in the dark theme and the one for light backgrounds in the light theme. `size` is the square it
+  // sits in. Each instance renames the gradients, so several marks can share a page.
+  import { MARK_DARK_SVG, MARK_LIGHT_SVG } from "../brand/marks.js";
+
+  let { size = "1.75rem" }: { size?: string } = $props();
+
+  const id = $props.id();
+  const dark = MARK_DARK_SVG.replaceAll("skillplane-mark-gradient-dark", `${id}-dark`);
+  const light = MARK_LIGHT_SVG.replaceAll(
+    "skillplane-mark-gradient-light",
+    `${id}-light`,
+  );
 </script>
 
-<img
-  class="brand-mark"
-  src="/skillplane-logo-gradient-transparent.png"
-  alt=""
-  aria-hidden="true"
-  draggable="false"
-  width="512"
-  height="512"
-  style:width={size}
-  style:height={size}
-  style:border-radius={radius}
-/>
+<span class="brand-mark" aria-hidden="true" style:width={size} style:height={size}>
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- the pinned brand version's mark, checksum-verified at build time (scripts/brand.mjs); no user input. -->
+  <span class="scheme-dark">{@html dark}</span>
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- the pinned brand version's mark, checksum-verified at build time (scripts/brand.mjs); no user input. -->
+  <span class="scheme-light">{@html light}</span>
+</span>
 
 <style>
   .brand-mark {
-    display: block;
+    display: grid;
     flex: 0 0 auto;
-    object-fit: contain;
+    place-items: center;
+  }
+
+  .brand-mark > span {
+    display: contents;
+  }
+
+  .brand-mark :global(svg) {
+    display: block;
+    width: 92%;
+    height: auto;
+  }
+
+  :global([data-theme="light"]) .scheme-dark,
+  :global(:root:not([data-theme="light"])) .scheme-light {
+    display: none;
   }
 </style>

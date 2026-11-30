@@ -18,6 +18,8 @@
     "packages/*"
   ],
   "scripts": {
+    "brand": "node scripts/brand.mjs",
+    "brand:check": "node scripts/check-brand-copies.mjs",
     "preflight": "node scripts/preflight.mjs --mode spec-safe && node --experimental-strip-types scripts/check-authfn-schema.mjs",
     "authfn-schema:check": "node --experimental-strip-types scripts/check-authfn-schema.mjs",
     "conduct:verify": "node scripts/verify-conduct.mjs",
@@ -26,7 +28,7 @@
     "mdfn:verify": "node scripts/verify-mdfn-adoption.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint .",
+    "lint": "node scripts/brand.mjs && eslint .",
     "typecheck": "turbo run typecheck",
     "test:unit": "node scripts/run-unit-tests.mjs",
     "test:a11y": "node scripts/run-a11y-tests.mjs",

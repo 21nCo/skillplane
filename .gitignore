@@ -60,3 +60,21 @@ blob-report/
 
 # Codex hooks are global (~/.codex/hooks.json); never commit repo-level ones
 .codex/hooks.json
+
+# Brand files from the pinned Skillplane brand version on the 21n CDN, written by scripts/brand.mjs.
+/packages/ui/src/brand/
+/app/static/favicon.ico
+/app/static/favicon.svg
+/app/static/favicon-16x16.png
+/app/static/favicon-32x32.png
+/app/static/apple-touch-icon.png
+/app/static/icon-192.png
+/app/static/icon-512.png
+/app/static/icon-maskable-512.png
+/app/static/site.webmanifest
+/mcp/src/assets/
+/docs/public/favicon.ico
+/docs/public/apple-icon.png
+/docs/public/icon.png
+/docs/public/skillplane-mark-dark.svg
+/docs/public/skillplane-mark-light.svg

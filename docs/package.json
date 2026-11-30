@@ -5,12 +5,12 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 5175",
-    "build": "next build",
-    "typecheck": "tsc --noEmit",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy:check": "opennextjs-cloudflare build && wrangler deploy --dry-run --outdir dist-worker",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "dev": "node ../scripts/brand.mjs && next dev --hostname 127.0.0.1 --port 5175",
+    "build": "node ../scripts/brand.mjs && next build",
+    "typecheck": "node ../scripts/brand.mjs && tsc --noEmit",
+    "preview": "node ../scripts/brand.mjs && opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy:check": "node ../scripts/brand.mjs && opennextjs-cloudflare build && wrangler deploy --dry-run --outdir dist-worker",
+    "deploy": "node ../scripts/brand.mjs && opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@21n/fonts": "catalog:",

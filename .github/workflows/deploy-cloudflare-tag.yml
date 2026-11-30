@@ -115,6 +115,9 @@ jobs:
       - name: Install dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Fetch the pinned brand files
+        run: pnpm brand
+
       - name: Build reviewed native dependencies
         run: pnpm rebuild esbuild protobufjs sharp workerd
 

@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  BRAND_OUTPUTS,
+  BRAND_SOURCES,
+  BRAND_VERSION,
+  fetchVerified,
+  marksModule,
+} from "./brand.mjs";
+
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), "skillplane-brand-test-"));
+  return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("pins one version, production first and the development CDN as the fallback", () => {
+  assert.match(BRAND_VERSION, /^v[1-9][0-9]*$/);
+  assert.deepEqual(BRAND_SOURCES, [
+    `https://cdn.21n.org/skillplane/brand/${BRAND_VERSION}/`,
+    `https://cms-cdn.21n.dev/skillplane/brand/${BRAND_VERSION}/`,
+  ]);
+});
+
+test("writes every icon set the repository used to commit, and the UI tokens", () => {
+  const targets = Object.values(BRAND_OUTPUTS).flat();
+  for (const path of [
+    "packages/ui/src/brand/tokens.css",
+    "app/static/favicon.ico",
+    "app/static/icon-512.png",
+    "mcp/src/assets/icon-512.png",
+    "mcp/src/assets/skillplane-mark.png",
+    "docs/public/favicon.ico",
+    "docs/public/icon.png",
+  ]) {
+    assert.ok(targets.includes(path), path);
+  }
+  // Every output is git-ignored, so the brand files are never committed again.
+  const ignored = readFileSync(new URL("../.gitignore", import.meta.url), "utf8");
+  for (const path of targets) {
+    assert.ok(
+      ignored.includes(`/${path}`) ||
+        ignored
+          .split("\n")
+          .some((line) => line.endsWith("/") && `/${path}`.startsWith(line)),
+      `${path} is not git-ignored`,
+    );
+  }
+});
+
+test("takes a file only with the expected checksum, from the first source that has it", async () => {
+  const bad = scratch();
+  const good = scratch();
+  const cache = scratch();
+  try {
+    writeFileSync(join(bad.dir, "tokens.css"), "tampered");
+    writeFileSync(join(good.dir, "tokens.css"), ":root {}\n");
+    const expected = sha256(":root {}\n");
+    const data = await fetchVerified("tokens.css", expected, {
+      sources: [bad.dir, good.dir],
+      cacheDir: cache.dir,
+    });
+    assert.equal(data.toString("utf8"), ":root {}\n");
+    // Cached: no source is read the second time.
+    const again = await fetchVerified("tokens.css", expected, {
+      sources: [],
+      cacheDir: cache.dir,
+    });
+    assert.equal(again.toString("utf8"), ":root {}\n");
+    await assert.rejects(
+      fetchVerified("tokens.css", sha256("other"), {
+        sources: [bad.dir],
+        cacheDir: cache.dir,
+      }),
+      /has sha256 .* expected/,
+    );
+  } finally {
+    bad.done();
+    good.done();
+    cache.done();
+  }
+});
+
+test("generates the marks module without titles, labels or fixed sizes", () => {
+  const svg = (scheme) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 16.5 54 30" width="108" height="60" role="img" aria-label="Skillplane"><title>Skillplane</title><path fill="url(#skillplane-mark-gradient-${scheme})" d="M0 0"/></svg>\n`;
+  const files = new Map([
+    ["mark-dark.svg", Buffer.from(svg("dark"))],
+    ["mark-light.svg", Buffer.from(svg("light"))],
+  ]);
+  const module = marksModule(files, "#0b0810");
+  assert.match(
+    module,
+    /export const MARK_DARK_SVG = "<svg .*viewBox=\\"5 16\.5 54 30\\" aria-hidden=\\"true\\" focusable=\\"false\\">/,
+  );
+  assert.match(module, /skillplane-mark-gradient-light/);
+  assert.doesNotMatch(module, /<title>|role=|width=/);
+  assert.match(module, /export const THEME_COLOR = "#0b0810";/);
+});

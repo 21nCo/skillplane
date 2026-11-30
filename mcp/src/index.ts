@@ -15,7 +15,8 @@ import favicon from "./assets/favicon.ico";
 import favicon32 from "./assets/favicon-32x32.png";
 import icon192 from "./assets/icon-192.png";
 import icon512 from "./assets/icon-512.png";
-import gradientLogo from "./assets/skillplane-logo-gradient-transparent.png";
+import { THEME_COLOR } from "./assets/brand.js";
+import brandMark from "./assets/skillplane-mark.png";
 import {
   authenticateMcpBearerCredential,
   authenticateMcpRequest,
@@ -63,7 +64,7 @@ const MCP_HOME = `<!doctype html>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b0c0f">
+    <meta name="theme-color" content="${THEME_COLOR}">
     <title>Skillplane MCP</title>
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
@@ -72,7 +73,7 @@ const MCP_HOME = `<!doctype html>
   </head>
   <body>
     <main>
-      <img src="/skillplane-logo-gradient-transparent.png" width="160" height="160" alt="">
+      <img src="/skillplane-mark.png" width="160" height="89" alt="">
       <h1>Skillplane MCP</h1>
       <p>Connect at <code>https://mcp.skillplane.dev/mcp</code>.</p>
       <p><a href="https://skillplane.dev">Open Skillplane</a></p>
@@ -85,8 +86,8 @@ const MCP_MANIFEST = JSON.stringify({
   short_name: "Skillplane",
   start_url: "/",
   display: "standalone",
-  background_color: "#0b0c0f",
-  theme_color: "#0b0c0f",
+  background_color: THEME_COLOR,
+  theme_color: THEME_COLOR,
   icons: [
     { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
     { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -455,8 +456,10 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
   );
   app.get("/icon-192.png", () => brandAssetResponse(icon192, "image/png"));
   app.get("/icon-512.png", () => brandAssetResponse(icon512, "image/png"));
+  app.get("/skillplane-mark.png", () => brandAssetResponse(brandMark, "image/png"));
+  // The previous logo's address, kept for links to it.
   app.get("/skillplane-logo-gradient-transparent.png", () =>
-    brandAssetResponse(gradientLogo, "image/png"),
+    brandAssetResponse(brandMark, "image/png"),
   );
   app.get(
     "/site.webmanifest",
