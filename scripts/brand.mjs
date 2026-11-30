@@ -20,6 +20,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -222,10 +223,16 @@ export async function fetchVerified(name, expected, options = {}) {
             new URL(name, source.endsWith("/") ? source : `${source}/`),
             options.maxBytes ?? 16 * 1024 * 1024,
           )
-        : readFileSync(join(source, name));
+        : // A folder relative to the repository root, wherever the script runs from (Turbo runs it per package).
+          readFileSync(join(resolve(root, source), name));
       const actual = sha256(data);
       if (actual === expected) {
-        writeAtomically(cache, data);
+        // The bytes are verified; caching them is a convenience that must never fail the build.
+        try {
+          writeAtomically(cache, data);
+        } catch {
+          // An unwritable cache (a folder in the way, a read-only disk): download again next time.
+        }
         return data;
       }
       failures.push(`${source}: ${name} has sha256 ${actual}, expected ${expected}`);
@@ -279,7 +286,12 @@ function writeAtomically(path, data) {
   mkdirSync(join(path, ".."), { recursive: true });
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync(temporary, data);
-  renameSync(temporary, path);
+  try {
+    renameSync(temporary, path);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
 }
 
 function writeIfChanged(relativePath, data) {

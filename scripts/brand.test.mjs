@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   BRAND_OUTPUTS,
@@ -178,6 +179,44 @@ test("treats an oversized or unreadable cache entry as a miss and repairs it", a
       readFileSync(join(cache.dir, `${expected}-tokens.css`)).length,
       body.length,
     );
+  } finally {
+    good.done();
+    cache.done();
+  }
+});
+
+test("still returns verified bytes when the cache can't be written", async () => {
+  const good = scratch();
+  const cache = scratch();
+  try {
+    const body = Buffer.from(":root {}\n");
+    const expected = sha256(body);
+    writeFileSync(join(good.dir, "tokens.css"), body);
+    // A folder where the cache entry would go: the rename fails, the download still counts.
+    mkdirSync(join(cache.dir, `${expected}-tokens.css`));
+    const data = await fetchVerified("tokens.css", expected, {
+      sources: [good.dir],
+      cacheDir: cache.dir,
+    });
+    assert.equal(data.toString("utf8"), body.toString("utf8"));
+  } finally {
+    good.done();
+    cache.done();
+  }
+});
+
+test("reads a relative source folder from the repository root", async () => {
+  const good = scratch();
+  const cache = scratch();
+  try {
+    const body = Buffer.from(":root {}\n");
+    writeFileSync(join(good.dir, "tokens.css"), body);
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const data = await fetchVerified("tokens.css", sha256(body), {
+      sources: [relative(root, good.dir)],
+      cacheDir: cache.dir,
+    });
+    assert.equal(data.toString("utf8"), body.toString("utf8"));
   } finally {
     good.done();
     cache.done();

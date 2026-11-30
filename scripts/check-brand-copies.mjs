@@ -80,8 +80,10 @@ const RGB =
 // Link and url() values (href="./#id", an SVG paint server in url(#id)) aren't colours, even split across lines.
 const FRAGMENT =
   /\b(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|\burl\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi;
-// Markdown link and image destinations ([text](#ad5cf6)) aren't colours either; only MD and MDX files have them.
-const MARKDOWN_LINK = /\]\(\s*[^)\s]*(?:\s+"[^"]*")?\s*\)/g;
+// Markdown link and image destinations aren't colours either: inline ones, [text](#ad5cf6 "title") with any title
+// quoting, and reference definitions, [accent]: #ad5cf6. Only MD and MDX files have them.
+const MARKDOWN_LINK =
+  /\]\(\s*[^)\s]*(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
 
 const tracked = execFileSync("git", ["ls-files", "-z", "--", ...paths], {
   cwd: repoRoot,
