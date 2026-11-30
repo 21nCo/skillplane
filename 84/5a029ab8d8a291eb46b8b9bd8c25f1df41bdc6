@@ -1,0 +1,27 @@
+.github/workflows/deploy-cloudflare-tag.yml
+  s_f32ccabc452a97::t_bc39bd485569d3 119-123
+scripts/check-brand-copies.mjs
+  s_f32ccabc452a97::t_2b0cf8e9f58887 76,79,139
+scripts/deploy-topology.mjs
+  s_f32ccabc452a97::t_0b40bb1f7ea346 252-255
+scripts/lib/development-deployment.mjs
+  s_f32ccabc452a97::t_e680d0d10bcaa6 613-617
+scripts/lib/development-topology-deployment.mjs
+  s_f32ccabc452a97::t_dcd0615a69dc01 577-581
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "845a029ab8d8a291eb46b8b9bd8c25f1df41bdc6",
+  "prompts": {},
+  "sessions": {
+    "s_f32ccabc452a97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_f32ccabc452a97",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
