@@ -1,0 +1,25 @@
+scripts/brand.mjs
+  s_bf0544926f22ca::t_f27d915a4b3380 23,200-210
+scripts/brand.test.mjs
+  s_bf0544926f22ca::t_4dd1215cb9290e 161-185
+scripts/check-brand-copies.mjs
+  s_bf0544926f22ca::t_99a2c7effd6eb8 83-84,127-132
+turbo.json
+  s_bf0544926f22ca::t_c66f72e221640f 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73cd116e018ad483317f41b595d1111f5a02179a",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
