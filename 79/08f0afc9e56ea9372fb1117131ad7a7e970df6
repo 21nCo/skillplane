@@ -1,0 +1,21 @@
+package.json
+  s_2fc693a8b9af20::t_31cec7e9f9158a 81,83-84,90-91
+scripts/run-turbo-build.mjs
+  s_2fc693a8b9af20::t_83ec16c0570231 4,31-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7908f0afc9e56ea9372fb1117131ad7a7e970df6",
+  "prompts": {},
+  "sessions": {
+    "s_2fc693a8b9af20": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_2fc693a8b9af20",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
