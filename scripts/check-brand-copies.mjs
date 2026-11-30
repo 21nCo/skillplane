@@ -80,6 +80,8 @@ const RGB =
 // Link and url() values (href="./#id", an SVG paint server in url(#id)) aren't colours, even split across lines.
 const FRAGMENT =
   /\b(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|\burl\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi;
+// Markdown link and image destinations ([text](#ad5cf6)) aren't colours either; only MD and MDX files have them.
+const MARKDOWN_LINK = /\]\(\s*[^)\s]*(?:\s+"[^"]*")?\s*\)/g;
 
 const tracked = execFileSync("git", ["ls-files", "-z", "--", ...paths], {
   cwd: repoRoot,
@@ -122,7 +124,12 @@ for (const file of tracked) {
     });
   }
   // Blank out fragment references (keeping line breaks) before looking for colours.
-  const colourText = text.replace(FRAGMENT, (match) => match.replace(/[^\n]/g, " "));
+  const blank = (match) => match.replace(/[^\n]/g, " ");
+  const markdown = [".md", ".mdx"].includes(extname(file).toLowerCase());
+  const colourText = (markdown ? text.replace(MARKDOWN_LINK, blank) : text).replace(
+    FRAGMENT,
+    blank,
+  );
   const lineAt = (index) => colourText.slice(0, index).split("\n").length;
   for (const match of colourText.matchAll(HEX)) {
     if (colors.has(expand(match[0]))) {

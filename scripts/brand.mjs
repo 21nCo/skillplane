@@ -20,6 +20,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
@@ -196,9 +197,17 @@ export async function fetchVerified(name, expected, options = {}) {
     options.cacheDir ??
     join(root, "node_modules/.cache/skillplane-brand", BRAND_VERSION);
   const cache = join(cacheDir, `${expected}-${name}`);
-  if (existsSync(cache)) {
-    const cached = readFileSync(cache);
-    if (sha256(cached) === expected) return cached;
+  // A cache entry is used only when it is a small enough regular file with the expected hash; anything else (too
+  // big, unreadable, wrong bytes) is a miss, and a verified download replaces it.
+  try {
+    const limit = options.maxBytes ?? 16 * 1024 * 1024;
+    const stats = statSync(cache);
+    if (stats.isFile() && stats.size <= limit) {
+      const cached = readFileSync(cache);
+      if (sha256(cached) === expected) return cached;
+    }
+  } catch {
+    // No cache entry, or one that can't be read.
   }
   const sources =
     options.sources ??

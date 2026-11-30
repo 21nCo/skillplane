@@ -158,3 +158,28 @@ test("judges a compressed response by its decoded size", async () => {
     cache.done();
   }
 });
+
+test("treats an oversized or unreadable cache entry as a miss and repairs it", async () => {
+  const good = scratch();
+  const cache = scratch();
+  try {
+    const body = Buffer.from(":root {}\n");
+    const expected = sha256(body);
+    writeFileSync(join(good.dir, "tokens.css"), body);
+    // A cache entry far bigger than the pinned file: never read in full, never trusted.
+    writeFileSync(join(cache.dir, `${expected}-tokens.css`), Buffer.alloc(64 * 1024));
+    const data = await fetchVerified("tokens.css", expected, {
+      sources: [good.dir],
+      cacheDir: cache.dir,
+      maxBytes: body.length,
+    });
+    assert.equal(data.toString("utf8"), body.toString("utf8"));
+    assert.equal(
+      readFileSync(join(cache.dir, `${expected}-tokens.css`)).length,
+      body.length,
+    );
+  } finally {
+    good.done();
+    cache.done();
+  }
+});
