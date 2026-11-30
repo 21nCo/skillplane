@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -124,6 +125,34 @@ test("cuts a download off once it passes the expected size", async () => {
       }),
       /more than the expected 1000 bytes/,
     );
+  } finally {
+    server.close();
+    cache.done();
+  }
+});
+
+test("judges a compressed response by its decoded size", async () => {
+  // Random bytes don't compress: gzip makes them larger than the file the listing pins.
+  const body = randomBytes(436);
+  const encoded = gzipSync(body);
+  assert.ok(encoded.length > body.length);
+  const server = createServer((request, response) => {
+    response.writeHead(200, {
+      "content-encoding": "gzip",
+      "content-length": String(encoded.length),
+    });
+    response.end(encoded);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const cache = scratch();
+  try {
+    const { port } = server.address();
+    const data = await fetchVerified("favicon.svg", sha256(body), {
+      sources: [`http://127.0.0.1:${port}/`],
+      cacheDir: cache.dir,
+      maxBytes: body.length,
+    });
+    assert.equal(data.length, body.length);
   } finally {
     server.close();
     cache.done();

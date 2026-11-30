@@ -48,9 +48,9 @@ for (const [name, { sha256: expected }] of Object.entries(listing.files)) {
 }
 
 // Favicons, app icons, OG cards and the logo, by the names sites and frameworks give them (Next.js's metadata files
-// included), not every file that merely starts with "icon".
+// included, numbered or not: icon1.png, opengraph-image2.png), not every file that merely starts with "icon".
 const ICON_NAME =
-  /(^|\/)(favicon[^/]*|apple-touch-icon[^/]*|apple-icon(-\d+)?|android-chrome[^/]*|mstile[^/]*|icon(-\d+(x\d+)?)?|icon-maskable[^/]*|social-card[^/]*|og-image[^/]*|opengraph-image(-\d+)?|twitter-image(-\d+)?|skillplane-logo[^/]*|skillplane-mark[^/]*)\.(png|ico|svg|jpe?g|webp|gif)$/i;
+  /(^|\/)(favicon[^/]*|apple-touch-icon[^/]*|apple-icon(\d+|-\d+)?|android-chrome[^/]*|mstile[^/]*|icon(\d+|-\d+(x\d+)?)?|icon-maskable[^/]*|social-card[^/]*|og-image[^/]*|opengraph-image(\d+|-\d+)?|twitter-image(\d+|-\d+)?|skillplane-logo[^/]*|skillplane-mark[^/]*)\.(png|ico|svg|jpe?g|webp|gif)$/i;
 // Docs pages (MD and MDX) can carry inline SVG, JSX styles and colours too.
 const SOURCE = new Set([
   ".md",

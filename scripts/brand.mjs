@@ -240,20 +240,26 @@ async function fetchBytes(url, maxBytes) {
   try {
     const response = await fetch(url, { signal: controller.signal, redirect: "error" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    // content-length counts encoded bytes; only an unencoded response can be judged by it up front.
+    const encoding = (
+      response.headers.get("content-encoding") ?? "identity"
+    ).toLowerCase();
     const declared = Number(response.headers.get("content-length"));
-    if (declared > maxBytes)
+    if (encoding === "identity" && declared > maxBytes) {
       throw new Error(`${declared} bytes, more than the expected ${maxBytes}`);
+    }
     const chunks = [];
     let total = 0;
     for await (const chunk of response.body ?? []) {
       total += chunk.byteLength;
-      if (total > maxBytes) {
-        controller.abort();
-        throw new Error(`more than the expected ${maxBytes} bytes`);
-      }
+      if (total > maxBytes) throw new Error(`more than the expected ${maxBytes} bytes`);
       chunks.push(chunk);
     }
     return Buffer.concat(chunks);
+  } catch (error) {
+    // Stop the request (and any body still streaming) before the next source is tried.
+    controller.abort();
+    throw error;
   } finally {
     clearTimeout(timer);
   }
