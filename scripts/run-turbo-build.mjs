@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 const workspaceAliases = new Map([
   ["app", "@skillplane/app"],
@@ -27,18 +26,6 @@ for (let index = 0; index < input.length; index += 1) {
     argumentsForTurbo.push(argument);
   }
 }
-
-// The pinned brand files are git-ignored outputs no Turbo task restores: write them before every build, so a
-// build replayed from cache still leaves the app's icons and the MCP Worker's assets in place for Wrangler. Every
-// deploy path (pnpm deploy:*, and the deploy scripts run directly) builds through here.
-const brand = spawnSync(
-  process.execPath,
-  [fileURLToPath(new URL("./brand.mjs", import.meta.url))],
-  {
-    stdio: "inherit",
-  },
-);
-if (brand.status !== 0) process.exit(brand.status ?? 1);
 
 const result = spawnSync(
   "pnpm",

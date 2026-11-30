@@ -610,6 +610,11 @@ export async function deployDevelopment(options = {}) {
   const bucket = ensureDevelopmentBucket({ env: cloudflareEnvironment });
   const buildEnvironment = { ...cloudflareEnvironment };
   delete buildEnvironment.CLOUDFLARE_API_TOKEN;
+  // The pinned brand files are git-ignored outputs no cached build restores; Wrangler bundles them from source.
+  run("pnpm", ["brand"], {
+    env: buildEnvironment,
+    failureMessage: "Pinned Skillplane brand files could not be written",
+  });
   run("pnpm", ["build"], {
     env: buildEnvironment,
     failureMessage: "Development monorepo build failed",

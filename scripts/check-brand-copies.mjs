@@ -73,10 +73,10 @@ const SOURCE = new Set([
 // #rgb, #rgba, #rrggbb and #rrggbbaa, but not a fragment link such as href="#ad5cf6".
 const HEX =
   /(?<![\w&])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![0-9a-zA-Z_-])/g;
-// rgb() and rgba() with integer channels (an optional + sign), all comma-separated or all space-separated:
+// rgb() and rgba() with numeric channels (an optional + sign and decimals, rounded as CSS does), all comma-separated or all space-separated:
 // rgb(173 92 246 / 26%), rgba(173, 92, 246, 0.3). Not a method or property call such as grid.rgb(173, 92, 246).
 const RGB =
-  /(?<!\.\s*)(?<![\w$])rgba?\(\s*(?:\+?(\d{1,3})\s*,\s*\+?(\d{1,3})\s*,\s*\+?(\d{1,3})\s*(?=[,)])|\+?(\d{1,3})\s+\+?(\d{1,3})\s+\+?(\d{1,3})\s*(?=[/)]))/gi;
+  /(?<!\.\s*)(?<![\w$])rgba?\(\s*(?:\+?(\d{1,3}(?:\.\d+)?)\s*,\s*\+?(\d{1,3}(?:\.\d+)?)\s*,\s*\+?(\d{1,3}(?:\.\d+)?)\s*(?=[,)])|\+?(\d{1,3}(?:\.\d+)?)\s+\+?(\d{1,3}(?:\.\d+)?)\s+\+?(\d{1,3}(?:\.\d+)?)\s*(?=[/)]))/gi;
 // Link and url() values (href="./#id", an SVG paint server in url(#id)) aren't colours, even split across lines.
 const FRAGMENT =
   /\b(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|\burl\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi;
@@ -136,7 +136,7 @@ for (const file of tracked) {
   for (const match of colourText.matchAll(RGB)) {
     const channels = (
       match[1] !== undefined ? match.slice(1, 4) : match.slice(4, 7)
-    ).map(Number);
+    ).map((channel) => Math.round(Number(channel)));
     if (channels.some((c) => c > 255)) continue;
     const hex = `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
     if (colors.has(hex)) {
