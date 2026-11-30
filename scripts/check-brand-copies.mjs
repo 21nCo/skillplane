@@ -82,9 +82,9 @@ const FRAGMENT =
   /\b(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|\burl\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi;
 // Markdown link and image destinations aren't colours either: inline ones, [text](#ad5cf6 "title") with any title
 // quoting and one level of parentheses in the URL, and reference definitions, [accent]: #ad5cf6. A call such as
-// formatters[mode]("#ad5cf6") isn't a link: a destination never starts with a quote. Only MD and MDX files have them.
+// formatters[mode]( "#ad5cf6") isn't a link: a destination is never empty and never starts with a quote. Only MD and MDX files have them.
 const MARKDOWN_LINK =
-  /\]\(\s*(?!["'])(?:[^()\s]|\([^()\s]*\))*(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
+  /\]\(\s*(?!["'])(?:[^()\s]|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
 
 const tracked = execFileSync("git", ["ls-files", "-z", "--", ...paths], {
   cwd: repoRoot,
