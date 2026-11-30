@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
@@ -205,18 +206,27 @@ test("still returns verified bytes when the cache can't be written", async () =>
   }
 });
 
-test("reads a relative source folder from the repository root", async () => {
+test("reads a relative source folder from the repository root, from any working directory", () => {
   const good = scratch();
   const cache = scratch();
   try {
     const body = Buffer.from(":root {}\n");
     writeFileSync(join(good.dir, "tokens.css"), body);
     const root = fileURLToPath(new URL("..", import.meta.url));
-    const data = await fetchVerified("tokens.css", sha256(body), {
-      sources: [relative(root, good.dir)],
-      cacheDir: cache.dir,
+    // A child process started in a package folder, as Turbo runs each package's script.
+    const code = `
+      const { fetchVerified } = await import(${JSON.stringify(new URL("./brand.mjs", import.meta.url).href)});
+      const data = await fetchVerified("tokens.css", ${JSON.stringify(sha256(body))}, {
+        sources: [${JSON.stringify(relative(root, good.dir))}],
+        cacheDir: ${JSON.stringify(cache.dir)},
+      });
+      process.stdout.write(data.toString("utf8"));
+    `;
+    const output = execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+      cwd: join(root, "packages", "ui"),
+      encoding: "utf8",
     });
-    assert.equal(data.toString("utf8"), body.toString("utf8"));
+    assert.equal(output, body.toString("utf8"));
   } finally {
     good.done();
     cache.done();
