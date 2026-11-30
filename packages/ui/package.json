@@ -13,14 +13,14 @@
     "./styles/tailwind.css": "./src/styles/tailwind.css"
   },
   "scripts": {
-    "build": "svelte-check --tsconfig ./tsconfig.json && vite build --config vite.config.ts --outDir dist",
-    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
-    "test:unit": "vitest run tests/unit",
-    "test:a11y": "playwright test --config playwright.config.ts tests/a11y",
-    "test:visual": "playwright test --config playwright.config.ts tests/visual"
+    "build": "node ../../scripts/brand.mjs && svelte-check --tsconfig ./tsconfig.json && vite build --config vite.config.ts --outDir dist",
+    "typecheck": "node ../../scripts/brand.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "test:unit": "node ../../scripts/brand.mjs && vitest run tests/unit",
+    "test:a11y": "node ../../scripts/brand.mjs && playwright test --config playwright.config.ts tests/a11y",
+    "test:visual": "node ../../scripts/brand.mjs && playwright test --config playwright.config.ts tests/visual"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "catalog:",
+    "@21n/fonts": "catalog:",
     "@mdfn/extensions": "0.1.0",
     "@mdfn/markdown": "0.1.0",
     "@mdfn/render": "0.1.0",

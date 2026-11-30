@@ -249,6 +249,10 @@ export async function deployTopology(options = {}) {
   const secrets = new Map(
     selected.map((output) => [output.id, secretsFor(output, rendered.manifest)]),
   );
+  // The pinned brand files are git-ignored outputs no cached build restores; Wrangler bundles them from source.
+  run("pnpm", ["brand"], {
+    failureMessage: "Pinned Skillplane brand files could not be written",
+  });
   run("pnpm", ["build"], { failureMessage: "Production monorepo build failed" });
   // Private cells and projectors must exist before the public gateways bind them.
   selected.sort(

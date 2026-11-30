@@ -115,6 +115,13 @@ jobs:
       - name: Install dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Fetch the pinned brand files
+        # Release tags cut before the brand files moved to the CDN carry their own icons and have no brand script.
+        run: |
+          if [ -f scripts/brand.mjs ]; then
+            pnpm brand
+          fi
+
       - name: Build reviewed native dependencies
         run: pnpm rebuild esbuild protobufjs sharp workerd
 

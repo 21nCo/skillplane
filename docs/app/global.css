@@ -19,11 +19,15 @@ body {
 
 .skillplane-logo {
   display: block;
-  width: 2rem;
-  height: 2rem;
+  width: 1.85rem;
+  height: auto;
   flex-shrink: 0;
-  object-fit: contain;
-  filter: drop-shadow(0 0 0.75rem rgb(168 68 243 / 32%));
+}
+
+/* Fumadocs marks the dark theme with .dark on the root element. */
+.dark .skillplane-logo-light,
+:root:not(.dark) .skillplane-logo-dark {
+  display: none;
 }
 
 ::selection {

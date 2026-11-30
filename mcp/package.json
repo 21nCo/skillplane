@@ -5,13 +5,13 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --config wrangler.jsonc --port 5701 --persist-to ../.data/wrangler/mcp",
-    "build": "wrangler deploy --config wrangler.jsonc --dry-run --outdir dist",
-    "typecheck": "tsc --project tsconfig.json --noEmit",
-    "test:unit": "vitest run src",
-    "test:integration": "vitest run --passWithNoTests --exclude 'dist/**' tests/integration",
-    "test:security": "vitest run --no-file-parallelism --passWithNoTests --exclude 'dist/**' tests/security",
-    "deploy:check": "wrangler deploy --config wrangler.jsonc --dry-run --outdir dist-worker"
+    "dev": "node ../scripts/brand.mjs && wrangler dev --config wrangler.jsonc --port 5701 --persist-to ../.data/wrangler/mcp",
+    "build": "node ../scripts/brand.mjs && wrangler deploy --config wrangler.jsonc --dry-run --outdir dist",
+    "typecheck": "node ../scripts/brand.mjs && tsc --project tsconfig.json --noEmit",
+    "test:unit": "node ../scripts/brand.mjs && vitest run src",
+    "test:integration": "node ../scripts/brand.mjs && vitest run --passWithNoTests --exclude 'dist/**' tests/integration",
+    "test:security": "node ../scripts/brand.mjs && vitest run --no-file-parallelism --passWithNoTests --exclude 'dist/**' tests/security",
+    "deploy:check": "node ../scripts/brand.mjs && wrangler deploy --config wrangler.jsonc --dry-run --outdir dist-worker"
   },
   "dependencies": {
     "@mcpfn/auth": "0.0.5",

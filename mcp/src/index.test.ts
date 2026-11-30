@@ -62,6 +62,7 @@ describe("MCP OAuth discovery", () => {
     ["/apple-touch-icon.png", "image/png"],
     ["/icon-192.png", "image/png"],
     ["/icon-512.png", "image/png"],
+    ["/skillplane-mark.png", "image/png"],
     ["/skillplane-logo-gradient-transparent.png", "image/png"],
   ])("serves the branded asset at %s", async (path, contentType) => {
     const response = await app.request(path);
@@ -78,11 +79,17 @@ describe("MCP OAuth discovery", () => {
     await expect(response.text()).resolves.toContain('href="/favicon.ico"');
   });
 
-  it("renders the gradient logo on the MCP landing page", async () => {
+  it("renders the brand mark on the MCP landing page", async () => {
     const response = await app.request("/");
     expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toContain(
-      'src="/skillplane-logo-gradient-transparent.png"',
-    );
+    await expect(response.text()).resolves.toContain('src="/skillplane-mark.png"');
+  });
+
+  it("serves the same mark at the previous logo's address", async () => {
+    const mark = await (await app.request("/skillplane-mark.png")).arrayBuffer();
+    const previous = await (
+      await app.request("/skillplane-logo-gradient-transparent.png")
+    ).arrayBuffer();
+    expect(Buffer.from(previous).equals(Buffer.from(mark))).toBe(true);
   });
 });

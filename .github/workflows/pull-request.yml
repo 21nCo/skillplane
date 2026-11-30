@@ -34,6 +34,9 @@ jobs:
       - name: Install dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Fetch the pinned brand files
+        run: pnpm brand
+
       - name: Build reviewed native dependencies
         run: pnpm rebuild esbuild
 
@@ -62,6 +65,9 @@ jobs:
 
       - name: Lint design system
         run: pnpm lint:design-system
+
+      - name: No committed brand copies or hard-coded brand colours
+        run: pnpm brand:check
 
       - name: Verify canonical bundles across timezones
         run: |
@@ -111,6 +117,9 @@ jobs:
 
       - name: Install dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Fetch the pinned brand files
+        run: pnpm brand
 
       - name: Build reviewed native dependencies
         run: pnpm rebuild esbuild

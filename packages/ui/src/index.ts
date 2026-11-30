@@ -1,5 +1,6 @@
 export { default as Badge } from "./components/Badge.svelte";
 export { default as BrandMark } from "./components/BrandMark.svelte";
+export { THEME_COLOR } from "./brand/marks.js";
 export { default as Button } from "./components/Button.svelte";
 export { default as CommandMenu } from "./components/CommandMenu.svelte";
 export { default as DataTable } from "./components/DataTable.svelte";

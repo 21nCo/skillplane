@@ -11,6 +11,7 @@ const localRuntimeTests = spawnSync(
   process.execPath,
   [
     "--test",
+    "scripts/brand.test.mjs",
     "scripts/lib/local-postgres-port.test.mjs",
     "scripts/lib/local-wrangler-config.test.mjs",
     "scripts/lib/local-worker-vars.test.mjs",
