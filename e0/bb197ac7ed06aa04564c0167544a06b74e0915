@@ -1,0 +1,25 @@
+package.json
+  s_d9eb13673e2604::t_a7ac500e5fb161 46,81,83-84,90-91
+scripts/brand.mjs
+  s_d9eb13673e2604::t_1a6e7593f8f204 243-246,248,250,255,259-262
+scripts/brand.test.mjs
+  s_d9eb13673e2604::t_73da4c8e0c9377 2,4,133-160
+scripts/check-brand-copies.mjs
+  s_d9eb13673e2604::t_05e82b140da16e 51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e0bb197ac7ed06aa04564c0167544a06b74e0915",
+  "prompts": {},
+  "sessions": {
+    "s_d9eb13673e2604": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d25ef7ef-bd36-4c55-b523-d8b7274d479b",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
