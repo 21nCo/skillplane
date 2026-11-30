@@ -38,8 +38,19 @@
     height: auto;
   }
 
+  /* The same scheme the brand tokens pick: data-theme on the root element, else the system preference. */
   :global([data-theme="light"]) .scheme-dark,
   :global(:root:not([data-theme="light"])) .scheme-light {
     display: none;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :global(:root:not([data-theme])) .scheme-dark {
+      display: none;
+    }
+
+    :global(:root:not([data-theme])) .scheme-light {
+      display: contents;
+    }
   }
 </style>

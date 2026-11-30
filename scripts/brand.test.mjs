@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,4 +102,30 @@ test("generates the marks module without titles, labels or fixed sizes", () => {
   assert.match(module, /skillplane-mark-gradient-light/);
   assert.doesNotMatch(module, /<title>|role=|width=/);
   assert.match(module, /export const THEME_COLOR = "#0b0810";/);
+});
+
+test("cuts a download off once it passes the expected size", async () => {
+  const body = Buffer.alloc(4096, 1);
+  const server = createServer((request, response) => {
+    // No content-length: the body is streamed in chunks, so only the running total can stop it.
+    response.writeHead(200, { "content-type": "application/octet-stream" });
+    response.write(body.subarray(0, 2048));
+    response.end(body.subarray(2048));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const cache = scratch();
+  try {
+    const { port } = server.address();
+    await assert.rejects(
+      fetchVerified("tokens.css", sha256(body), {
+        sources: [`http://127.0.0.1:${port}/`],
+        cacheDir: cache.dir,
+        maxBytes: 1000,
+      }),
+      /more than the expected 1000 bytes/,
+    );
+  } finally {
+    server.close();
+    cache.done();
+  }
 });

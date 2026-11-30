@@ -77,7 +77,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 /** The pinned version's files.json, verified against FILES_JSON_SHA256. */
 export async function brandListing() {
   const listing = JSON.parse(
-    (await fetchVerified("files.json", FILES_JSON_SHA256)).toString("utf8"),
+    (
+      await fetchVerified("files.json", FILES_JSON_SHA256, { maxBytes: 1024 * 1024 })
+    ).toString("utf8"),
   );
   if (listing.product !== "skillplane" || listing.version !== BRAND_VERSION) {
     throw new Error(
@@ -93,7 +95,10 @@ async function main() {
   for (const name of new Set([...Object.keys(BRAND_OUTPUTS), ...READ_ONLY])) {
     const expected = listing.files?.[name]?.sha256;
     if (!expected) throw new Error(`skillplane brand ${BRAND_VERSION} has no ${name}`);
-    files.set(name, await fetchVerified(name, expected));
+    files.set(
+      name,
+      await fetchVerified(name, expected, { maxBytes: listing.files[name].bytes }),
+    );
   }
 
   let written = 0;
@@ -184,6 +189,7 @@ function sha256(data) {
 /**
  * A brand file with the expected SHA-256: from the cache, else from the first source that has it (a URL or a folder).
  * Defaults: SKILLPLANE_BRAND_SOURCE or BRAND_SOURCES, cached under node_modules/.cache/skillplane-brand/.
+ * A download is cut off once it passes `maxBytes` (default 16 MiB), so a bad response can't exhaust memory.
  */
 export async function fetchVerified(name, expected, options = {}) {
   const cacheDir =
@@ -203,7 +209,10 @@ export async function fetchVerified(name, expected, options = {}) {
   for (const source of sources) {
     try {
       const data = /^https?:\/\//.test(source)
-        ? await fetchBytes(new URL(name, source.endsWith("/") ? source : `${source}/`))
+        ? await fetchBytes(
+            new URL(name, source.endsWith("/") ? source : `${source}/`),
+            options.maxBytes ?? 16 * 1024 * 1024,
+          )
         : readFileSync(join(source, name));
       const actual = sha256(data);
       if (actual === expected) {
@@ -222,13 +231,32 @@ export async function fetchVerified(name, expected, options = {}) {
   );
 }
 
-async function fetchBytes(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(15_000),
-    redirect: "error",
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+async function fetchBytes(url, maxBytes) {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("timed out after 15 s")),
+    15_000,
+  );
+  try {
+    const response = await fetch(url, { signal: controller.signal, redirect: "error" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const declared = Number(response.headers.get("content-length"));
+    if (declared > maxBytes)
+      throw new Error(`${declared} bytes, more than the expected ${maxBytes}`);
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of response.body ?? []) {
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        controller.abort();
+        throw new Error(`more than the expected ${maxBytes} bytes`);
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Writes through a temporary file and a rename, so a build reading the file in parallel never sees half of it. */

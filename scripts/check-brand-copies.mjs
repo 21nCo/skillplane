@@ -29,7 +29,9 @@ const colors = new Set();
 const isGrey = (hex) =>
   hex.slice(1, 3) === hex.slice(3, 5) && hex.slice(3, 5) === hex.slice(5, 7);
 for (const [name, { sha256: expected }] of Object.entries(listing.files)) {
-  const data = await fetchVerified(name, expected);
+  const data = await fetchVerified(name, expected, {
+    maxBytes: listing.files[name].bytes,
+  });
   hashes.set(expected, `${BRAND_VERSION}/${name}`);
   if (name.endsWith(".svg")) {
     for (const match of data.toString("utf8").matchAll(/\sd="([^"]{24,})"/g))
@@ -45,9 +47,14 @@ for (const [name, { sha256: expected }] of Object.entries(listing.files)) {
   }
 }
 
+// Favicons, app icons, OG cards and the logo, by the names sites and frameworks give them (Next.js's metadata files
+// included), not every file that merely starts with "icon".
 const ICON_NAME =
-  /(^|\/)(favicon[^/]*|apple-touch-icon[^/]*|apple-icon[^/]*|android-chrome[^/]*|mstile[^/]*|icon(-\d+)?[^/]*|icon-maskable[^/]*|social-card[^/]*|og-image[^/]*|skillplane-logo[^/]*|skillplane-mark[^/]*)\.(png|ico|svg|jpe?g|webp)$/i;
+  /(^|\/)(favicon[^/]*|apple-touch-icon[^/]*|apple-icon(-\d+)?|android-chrome[^/]*|mstile[^/]*|icon(-\d+(x\d+)?)?|icon-maskable[^/]*|social-card[^/]*|og-image[^/]*|opengraph-image(-\d+)?|twitter-image(-\d+)?|skillplane-logo[^/]*|skillplane-mark[^/]*)\.(png|ico|svg|jpe?g|webp|gif)$/i;
+// Docs pages (MD and MDX) can carry inline SVG, JSX styles and colours too.
 const SOURCE = new Set([
+  ".md",
+  ".mdx",
   ".css",
   ".scss",
   ".svelte",

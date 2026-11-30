@@ -56,6 +56,11 @@ describe("appearance contract", () => {
     const brand = await readFile(join(packageRoot, "src/brand/tokens.css"), "utf8");
     const dark = declarations(brand.slice(0, brand.indexOf("@media")));
     const light = declarations(brand.slice(brand.indexOf(':root[data-theme="light"]')));
+    // The light palette under the system preference is the same as the one data-theme="light" picks.
+    const mediaLight = declarations(
+      brand.slice(brand.indexOf("@media"), brand.indexOf(':root[data-theme="light"]')),
+    );
+    expect(Object.fromEntries(mediaLight)).toEqual(Object.fromEntries(light));
     for (const tokens of [dark, light]) {
       const role = (name: string) => tokens.get(`skillplane-ui-${name}`) ?? "";
       expect(contrast(role("canvas"), role("text"))).toBeGreaterThanOrEqual(7);

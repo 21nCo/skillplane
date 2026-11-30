@@ -113,12 +113,23 @@
   --shadow: rgb(0 0 0 / 30%);
 }
 
+/* Light shadows follow the same scheme as the brand colours: data-theme, else the system preference. */
 :root[data-theme="light"] {
   color-scheme: light;
   --sp-shadow-sm: 0 1px 2px rgb(35 19 46 / 8%);
   --sp-shadow-md: 0 10px 30px rgb(35 19 46 / 12%);
   --sp-shadow-lg: 0 24px 80px rgb(35 19 46 / 18%);
   --shadow: rgb(35 19 46 / 10%);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --sp-shadow-sm: 0 1px 2px rgb(35 19 46 / 8%);
+    --sp-shadow-md: 0 10px 30px rgb(35 19 46 / 12%);
+    --sp-shadow-lg: 0 24px 80px rgb(35 19 46 / 18%);
+    --shadow: rgb(35 19 46 / 10%);
+  }
 }
 
 :root[data-density="comfortable"] {
