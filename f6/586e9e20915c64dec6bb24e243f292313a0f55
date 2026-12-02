@@ -1,0 +1,66 @@
+scripts/lib/production-deployment.mjs
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 93-94
+  s_bc8e1b6c4a5d13::t_d448cca7287fb0 95-96
+.env.example
+  s_bc8e1b6c4a5d13::t_3c80e43d717ce1 36,38,40
+app/svelte.config.js
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 4-6,49
+scripts/deploy-topology.mjs
+  s_bc8e1b6c4a5d13::t_5cd225752ceace 257-261
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 12,92-93
+docs/operations/tagged-releases.md
+  s_bc8e1b6c4a5d13::t_3c80e43d717ce1 60-64
+.github/workflows/deploy-cloudflare-tag.yml
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 169-170
+scripts/topology-deployment.test.mjs
+  s_bc8e1b6c4a5d13::t_af3c5c6f4f58a8 304-308
+  s_bc8e1b6c4a5d13::t_e31626196434b1 365-383,389-391,399,401
+  s_bc8e1b6c4a5d13::t_a6162c82012aae 393
+  s_bc8e1b6c4a5d13::t_94ec0279665e66 3,234,245-258,270-271,277,299-303,309-313,319-340,345-356,361-364,384-388,392,394-398
+  s_bc8e1b6c4a5d13::t_26d68a19e661ab 314-318,341-344,357-360
+  s_bc8e1b6c4a5d13::t_96756759a54a34 400
+docs/content/docs/guides/self-hosting.mdx
+  s_bc8e1b6c4a5d13::t_a6162c82012aae 51
+  s_bc8e1b6c4a5d13::t_3c80e43d717ce1 13,52,54-59
+app/turbo.json
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 1-8
+scripts/render-topology-config.mjs
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 4,9,67,84-99
+app/src/lib/analytics/posthog-origin.mjs
+  s_bc8e1b6c4a5d13::t_a6162c82012aae 1-3,16
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 4-15,17-26
+app/tests/unit/posthog.test.ts
+  s_bc8e1b6c4a5d13::t_3c80e43d717ce1 10-13,16,45-48,51,57-60,63-66,75-87
+  s_bc8e1b6c4a5d13::t_a6162c82012aae 61-62
+  s_bc8e1b6c4a5d13::t_26d68a19e661ab 52-54
+  s_db6bd93c8a3200::t_44c395953e447b 55-56,88-89
+scripts/deploy-topology.test.mjs
+  s_bc8e1b6c4a5d13::t_40e6602b5379a2 82
+  s_bc8e1b6c4a5d13::t_94ec0279665e66 80-81,83-94
+app/src/lib/analytics/posthog.config.ts
+  s_bc8e1b6c4a5d13::t_fb45c5e18347d6 2,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6586e9e20915c64dec6bb24e243f292313a0f55",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_db6bd93c8a3200": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a238e5-5000-7a61-9883-be2bab01e21c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
