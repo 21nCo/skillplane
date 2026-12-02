@@ -1,0 +1,21 @@
+CONTRIBUTING.md
+  s_5c9aa706635a07::t_8c344e391fafa7 11-12
+packages/local-runtime/README.md
+  s_5c9aa706635a07::t_cbf6d34cbf16d7 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a6ab87b9d893cbbf4c175ac47df55686b805fa0",
+  "prompts": {},
+  "sessions": {
+    "s_5c9aa706635a07": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_5c9aa706635a07",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

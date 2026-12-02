@@ -1,0 +1,19 @@
+packages/local-runtime/README.md
+  s_29d169c042cc04::t_0cc4edc0fdbac8 3-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "827b7fb396c86bb8593371033e73404455826ef9",
+  "prompts": {},
+  "sessions": {
+    "s_29d169c042cc04": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1d423fcb-c765-412a-b4c2-5962ac01eba1",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

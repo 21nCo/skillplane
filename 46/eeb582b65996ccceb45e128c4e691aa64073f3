@@ -1,0 +1,21 @@
+CONTRIBUTING.md
+  s_bf0544926f22ca::t_3a6e478dc271f9 17,19
+docs/CLA.md
+  s_bf0544926f22ca::t_237558581728fb 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46eeb582b65996ccceb45e128c4e691aa64073f3",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+packages/ui/src/workbench/main.ts
+  s_4cbee9ed0a30f7::t_847fe23aef92ae 3,9-10
+packages/ui/static/_headers
+  s_bf0544926f22ca::t_2915edbfa5a615 1-2
+packages/ui/src/workbench/AppScreen.svelte
+  s_bf0544926f22ca::t_80d1fd2ec2018a 1-322
+packages/ui/src/workbench/brand-options.ts
+  s_bf0544926f22ca::t_a9943f993a7af5 1-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6940a45005004a305a2a17b2399367555923ea4",
+  "prompts": {},
+  "sessions": {
+    "s_4cbee9ed0a30f7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d14-c120-7c41-8acd-bb4217540d06",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

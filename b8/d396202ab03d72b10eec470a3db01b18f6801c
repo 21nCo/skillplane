@@ -1,0 +1,19 @@
+README.md
+  s_08a0ecc3c7fb47::t_c9308897df80dd 308,314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8d396202ab03d72b10eec470a3db01b18f6801c",
+  "prompts": {},
+  "sessions": {
+    "s_08a0ecc3c7fb47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228e1-17c1-7d31-a21e-b2e8e0223a6b",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

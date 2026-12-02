@@ -1,0 +1,21 @@
+packages/local-runtime/README.md
+  s_d9eb13673e2604::t_3bf14aaccba45c 1,3-9,25-32,165-169,172
+packages/local-runtime/package.json
+  s_d9eb13673e2604::t_ba185813ffd3b1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d7d5d8002e91ea765b55b9e79c206d23b396d8b",
+  "prompts": {},
+  "sessions": {
+    "s_d9eb13673e2604": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d25ef7ef-bd36-4c55-b523-d8b7274d479b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
