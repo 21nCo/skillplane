@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { register } from "fumadocs-mdx/node";
+import htmlParser from "next/dist/compiled/node-html-parser/index.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -13,16 +14,9 @@ test("the rendered security docs link to private reporting and the repository po
     macro: false,
   });
   const { default: SecurityPage } = await import("../content/docs/security.mdx");
-  const links = new Set();
-  renderToStaticMarkup(
-    createElement(SecurityPage, {
-      components: {
-        a(props) {
-          links.add(props.href);
-          return createElement("a", props);
-        },
-      },
-    }),
+  const document = htmlParser.parse(renderToStaticMarkup(createElement(SecurityPage)));
+  const links = new Set(
+    document.querySelectorAll("a[href]").map((anchor) => anchor.getAttribute("href")),
   );
   for (const url of [
     "https://github.com/21nCo/skillplane/security/advisories/new",
