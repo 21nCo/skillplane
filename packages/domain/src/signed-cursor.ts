@@ -3,10 +3,13 @@ import { DomainError } from "./errors.js";
 
 const ttlMs = 15 * 60 * 1_000;
 
+type FilterScalar = boolean | number | string | null;
+type CursorFilters = Readonly<Record<string, FilterScalar | readonly FilterScalar[]>>;
+
 export interface SignedCursorScope {
   readonly purpose: string;
   readonly workspaceId: string | null;
-  readonly filters: unknown;
+  readonly filters: CursorFilters;
 }
 
 type Boundary = Readonly<Record<string, unknown>>;
@@ -51,8 +54,41 @@ async function signingKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-async function hashScope(scope: SignedCursorScope): Promise<string> {
-  const value = new TextEncoder().encode(stableJson(scope));
+function isFilterScalar(value: unknown): value is FilterScalar {
+  return (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+function isCursorFilters(value: unknown): value is CursorFilters {
+  if (!value || typeof value !== "object") return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return (
+    (prototype === Object.prototype || prototype === null) &&
+    Object.values(value).every((filter) =>
+      Array.isArray(filter)
+        ? Array.from(filter).every(isFilterScalar)
+        : isFilterScalar(filter),
+    )
+  );
+}
+
+async function hashScope({
+  purpose,
+  workspaceId,
+  filters,
+}: SignedCursorScope): Promise<string> {
+  if (!isCursorFilters(filters)) {
+    throw new DomainError(
+      "CURSOR_INVALID",
+      "Cursor filters must contain JSON scalars or lists of scalars",
+      400,
+    );
+  }
+  const value = new TextEncoder().encode(stableJson({ purpose, workspaceId, filters }));
   return encodeBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", value)));
 }
 

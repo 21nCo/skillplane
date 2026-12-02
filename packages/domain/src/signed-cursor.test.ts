@@ -1,6 +1,11 @@
-import { createHmac } from "node:crypto";
+import { stableJson } from "@skillplane/storage";
+import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { decodeSignedCursor, encodeSignedCursor } from "./signed-cursor.js";
+import {
+  decodeSignedCursor,
+  encodeSignedCursor,
+  type SignedCursorScope,
+} from "./signed-cursor.js";
 
 const testSecret = "test-cursor-secret-do-not-use-in-production";
 const now = new Date("2026-08-01T00:00:00.000Z");
@@ -85,20 +90,47 @@ describe("signed cursors", () => {
     });
   });
 
+  it.each([
+    { kind: undefined },
+    { date: new Date("2026-08-01T00:00:00.000Z") },
+    { page: Infinity },
+    { values: Array<string>(1) },
+  ])("rejects unsupported filters from an untyped caller", async (filters) => {
+    const untyped = { ...scope, filters } as unknown as SignedCursorScope;
+    await expect(
+      encodeSignedCursor(testSecret, untyped, boundary, now),
+    ).rejects.toMatchObject({
+      code: "CURSOR_INVALID",
+      message: "Cursor filters must contain JSON scalars or lists of scalars",
+    });
+  });
+
   it("rejects a cursor signed with the previous MCP envelope and key", async () => {
+    const legacyScope = {
+      ...scope,
+      purpose: "skills_list",
+      filters: {
+        workspaceId: scope.workspaceId,
+        visibility: ["public"],
+        state: "active",
+      },
+    };
+    const filterHash = createHash("sha256")
+      .update(stableJson(legacyScope.filters))
+      .digest("base64url");
     const body = Buffer.from(
-      JSON.stringify({
+      stableJson({
         version: 1,
-        purpose: scope.purpose,
-        filterHash: "test-legacy-filter-hash",
-        boundary,
+        purpose: legacyScope.purpose,
+        filterHash,
+        boundary: { pageCursor: "test-page-cursor" },
         expiresAt: now.getTime() + 15 * 60 * 1_000,
       }),
     );
     const signature = createHmac("sha256", testSecret).update(body).digest("base64url");
     const cursor = `${body.toString("base64url")}.${signature}`;
     await expect(
-      decodeSignedCursor(testSecret, cursor, scope, now),
+      decodeSignedCursor(testSecret, cursor, legacyScope, now),
     ).rejects.toMatchObject({
       code: "CURSOR_INVALID",
     });
