@@ -155,7 +155,10 @@ describe("MCP Streamable HTTP conformance", () => {
 
     const malformed = await oauthConnection.client.callTool({
       name: "skills_list",
-      arguments: { workspace_id: environment.owner.workspaceId },
+      arguments: {
+        workspace: { id: environment.owner.workspaceId },
+        workspace_id: environment.owner.workspaceId,
+      },
     });
     expect(malformed.isError).toBe(true);
     const text = malformed.content.find((item) => item.type === "text");

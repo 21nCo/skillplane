@@ -1,5 +1,5 @@
 import type { SchemaEngine } from "@mcpfn/core";
-import { createSchemaCompiler } from "@mcpfn/core";
+import { createSchemaCompiler, schemaEngine } from "@mcpfn/core";
 import { McpFnTestClient, type McpFnClientProfileContractCase } from "@mcpfn/testing";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -23,6 +23,10 @@ import { createRoutedMcpApplication } from "../../src/workspace-routing.js";
  * once per McpFn schema engine: Ajv under Node and @cfworker/json-schema, which
  * production Cloudflare Workers select.
  */
+
+// These cases enumerate the full tool catalog. Schema compilation and SDK
+// contract checks can take over 30 seconds while CI runs other packages.
+export const CATALOG_TEST = { timeout: 60_000 };
 
 export const RESOURCE = "https://mcp.skillplane.dev/mcp";
 export const GENERIC_CLIENT_ID = "dcr-client:agent-example";
@@ -249,8 +253,10 @@ export function rawCall({ app, token }: Harness, body: unknown): Promise<Respons
 export type McpFnTarget = McpFnClientProfileContractCase["target"];
 export type McpFnTransport = Awaited<ReturnType<McpFnTarget["open"]>>["transport"];
 
-/** Drives the production Hono app, including McpFn auth, in process. */
-export function appTarget({ app, token }: Harness): McpFnTarget {
+function streamableTarget(
+  fetch: (request: Request) => Response | Promise<Response>,
+  token?: string,
+): McpFnTarget {
   return {
     kind: "skillplane-app",
     describe: () => ({ kind: "skillplane-app" }),
@@ -258,11 +264,18 @@ export function appTarget({ app, token }: Harness): McpFnTarget {
       // The SDK declares sessionId as optional while McpFn's handle type uses
       // exact optional properties; the runtime object is the same transport.
       transport: new StreamableHTTPClientTransport(new URL(RESOURCE), {
-        requestInit: { headers: { authorization: `Bearer ${token}` } },
-        fetch: async (input, init) => app.fetch(new Request(input, init)),
+        ...(token
+          ? { requestInit: { headers: { authorization: `Bearer ${token}` } } }
+          : {}),
+        fetch: async (input, init) => fetch(new Request(input, init)),
       }) as unknown as McpFnTransport,
     }),
   };
+}
+
+/** Drives the production Hono app, including McpFn auth, in process. */
+export function appTarget({ app, token }: Harness): McpFnTarget {
+  return streamableTarget((request) => app.fetch(request), token);
 }
 
 export async function connect(
@@ -422,7 +435,7 @@ const UNKNOWN_WORKSPACE_ID_ISSUES = [
   },
 ];
 
-/** McpFn 0.0.5 omits an empty property name; Skillplane restores it. */
+/** McpFn omits an empty property name; Skillplane restores it. */
 const EMPTY_NAME_ISSUES = [
   {
     path: "/",
@@ -464,18 +477,20 @@ function structuralIssues(issues: readonly Record<string, unknown>[]) {
 }
 
 export function describeDiagnosticContract(engine: SchemaEngine): void {
+  // Ajv stops after the first error to bound validation work.
+  const missingWorkspaceIssues = UNKNOWN_WORKSPACE_ID_ISSUES.slice(1);
+  const unknownWorkspaceIdIssues =
+    engine === "ajv" ? missingWorkspaceIssues : UNKNOWN_WORKSPACE_ID_ISSUES;
   describe(`pre-handler diagnostics on the ${engine} schema engine`, () => {
     afterEach(() => {
       vi.restoreAllMocks();
     });
 
     it("validates tool input with this engine", () => {
-      const registry = skillplaneMcpDeclaration.registry as unknown as {
-        readonly schemaCompiler: { readonly engine: SchemaEngine };
-      };
-      expect(registry.schemaCompiler.engine).toBe(engine);
+      expect(schemaEngine).toBe(engine);
     });
 
+    // This case makes twenty tool calls across the two identity fixtures.
     it("accepts both nested selectors and the flat alias on discovery tools for every identity", async () => {
       for (const principal of [
         { kind: "oauth", clientId: GENERIC_CLIENT_ID },
@@ -513,7 +528,10 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
             { workspace: { id: WORKSPACE.id }, workspaceId: WORKSPACE.id },
             "workspaceId",
           ],
-          [{ workspace_id: WORKSPACE.id }, "workspace_id"],
+          [
+            { workspace: { id: WORKSPACE.id }, workspace_id: WORKSPACE.id },
+            "workspace_id",
+          ],
         ] as const) {
           for (const [tool, extra] of [
             ["skills_list", {}],
@@ -534,9 +552,9 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         }
         await client.close();
       }
-    });
+    }, 15_000);
 
-    it("emits one redacted, correlated diagnostic naming the rejected property", async () => {
+    it("emits one redacted, correlated diagnostic for an invalid workspace selector", async () => {
       const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
       const logs = captureInfoLogs();
       const response = await rawCall(
@@ -552,7 +570,7 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         code: "MCPFN_INVALID_ARGUMENTS",
         message: "Invalid arguments for skills_list",
         details: {
-          issues: UNKNOWN_WORKSPACE_ID_ISSUES,
+          issues: unknownWorkspaceIdIssues,
           lifecycleStage: "input-validation",
           profile: { id: OAUTH_CLIENT_PROFILES.claude.id, version: "1" },
         },
@@ -570,7 +588,7 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
           code: "MCPFN_INVALID_ARGUMENTS",
           actorType: "user",
           actorId: "user:test",
-          issues: structuralIssues(UNKNOWN_WORKSPACE_ID_ISSUES),
+          issues: structuralIssues(unknownWorkspaceIdIssues),
         },
       ]);
       expect(logs.join("\n")).not.toContain(SECRET_VALUE);
@@ -578,29 +596,61 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
       expect(target.audit).toEqual([]);
     });
 
-    it("never echoes invalid values or reports a declared property as unknown", async () => {
+    it.each([
+      { args: { limit: BOUND_VIOLATION }, issues: DECLARED_VALUE_ISSUES.slice(0, 1) },
+      { args: { visibility: [SECRET_VALUE] }, issues: DECLARED_VALUE_ISSUES.slice(1) },
+    ])(
+      "never echoes invalid values or reports a declared property as unknown",
+      async ({ args, issues }) => {
+        const target = harness({ kind: "oauth", clientId: GENERIC_CLIENT_ID });
+        const logs = captureInfoLogs();
+        const response = await rawCall(
+          target,
+          toolCall("skills_list", {
+            workspace: { id: WORKSPACE.id },
+            ...args,
+          }),
+        );
+        const { body, error } = await protocolToolError(response);
+        expect(error.details.issues).toEqual(issues);
+        const events = diagnosticEvents(logs);
+        expect(events).toHaveLength(1);
+        expect(events[0]?.issues).toEqual(structuralIssues(issues));
+        for (const text of [body, logs.join("\n")]) {
+          expect(text).not.toContain(String(BOUND_VIOLATION));
+          expect(text).not.toContain(SECRET_VALUE);
+          expect(text).not.toContain('"rejectedProperty":"limit"');
+          expect(text).not.toContain('"rejectedProperty": "limit"');
+        }
+        expect(target.workspaceReads).toEqual([]);
+      },
+    );
+
+    it("reports unknown selector keys in the response and its diagnostic event", async () => {
       const target = harness({ kind: "oauth", clientId: GENERIC_CLIENT_ID });
       const logs = captureInfoLogs();
       const response = await rawCall(
         target,
         toolCall("skills_list", {
-          workspace: { id: WORKSPACE.id },
-          limit: BOUND_VIOLATION,
-          visibility: [SECRET_VALUE],
+          workspace: { id: WORKSPACE.id, extra: SECRET_VALUE },
         }),
       );
       const { body, error } = await protocolToolError(response);
-      expect(error.details.issues).toEqual(DECLARED_VALUE_ISSUES);
-      const events = diagnosticEvents(logs);
-      expect(events).toHaveLength(1);
-      expect(events[0]?.issues).toEqual(structuralIssues(DECLARED_VALUE_ISSUES));
-      for (const text of [body, logs.join("\n")]) {
-        expect(text).not.toContain(String(BOUND_VIOLATION));
-        expect(text).not.toContain(SECRET_VALUE);
-        expect(text).not.toContain('"rejectedProperty":"limit"');
-        expect(text).not.toContain('"rejectedProperty": "limit"');
-      }
-      expect(target.workspaceReads).toEqual([]);
+      expect(error.details.issues).toContainEqual(
+        expect.objectContaining({
+          instancePath: "/workspace",
+          keyword: "additionalProperties",
+          rejectedProperty: "extra",
+        }),
+      );
+      expect(diagnosticEvents(logs)).toEqual([
+        expect.objectContaining({
+          requestId: response.headers.get("x-skillplane-request-id"),
+          issues: structuralIssues(error.details.issues),
+        }),
+      ]);
+      expect(body).not.toContain(SECRET_VALUE);
+      expect(logs.join("\n")).not.toContain(SECRET_VALUE);
     });
 
     it("names a rejected property whose name is empty", async () => {
@@ -635,8 +685,8 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         throw new Error("An unroutable call must not reach a cell");
       });
       for (const [args, issues] of [
-        [{ workspace_id: SECRET_VALUE }, UNKNOWN_WORKSPACE_ID_ISSUES],
-        [{}, UNKNOWN_WORKSPACE_ID_ISSUES.slice(1)],
+        [{ workspace_id: SECRET_VALUE }, unknownWorkspaceIdIssues],
+        [{}, missingWorkspaceIssues],
       ] as const) {
         for (const [tool, extra] of [
           ["skills_list", {}],
@@ -697,7 +747,6 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
           toolCall("skills_list", {
             workspace: { id: WORKSPACE.id },
             limit: BOUND_VIOLATION,
-            visibility: [SECRET_VALUE],
           }),
         ),
         gatewayBindings(async (request) => {
@@ -712,13 +761,13 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
       const requestId = response.headers.get("x-skillplane-request-id");
       expect(requestId).toMatch(/^mcp-request:[0-9a-f-]{36}$/u);
       const { body, error } = await protocolToolError(response);
-      expect(error.details.issues).toEqual(DECLARED_VALUE_ISSUES);
+      expect(error.details.issues).toEqual(DECLARED_VALUE_ISSUES.slice(0, 1));
       expect(body).not.toContain(String(BOUND_VIOLATION));
       expect(diagnosticEvents(logs)).toEqual([
         expect.objectContaining({
           requestId,
           tool: "skills_list",
-          issues: structuralIssues(DECLARED_VALUE_ISSUES),
+          issues: structuralIssues(DECLARED_VALUE_ISSUES.slice(0, 1)),
         }),
       ]);
       expect(gateway.workspaceReads).toEqual([]);
@@ -735,57 +784,71 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         ) as Record<string, unknown>;
       }
 
-      it("fails on the pre-fix path that published the canonical schema to OAuth clients", async () => {
-        const validate = createSchemaCompiler(engine).compile(
-          incident.effectiveInputSchema,
-        );
-        expect(validate(incidentArguments())).toBe(false);
+      it(
+        "fails on the pre-fix path that published the canonical schema to OAuth clients",
+        CATALOG_TEST,
+        async () => {
+          const validate = createSchemaCompiler(engine).compile(
+            incident.effectiveInputSchema,
+          );
+          expect(validate(incidentArguments())).toBe(false);
 
-        // The pre-fix runtime: the canonical declaration with no client profile
-        // and no pre-validation normalization.
-        const server = skillplaneMcpDeclaration.createServer({
-          context: () => runtimeFor(oauthIdentity(CLAUDE_MCP_CLIENT_ID)),
-        });
-        const client = await McpFnTestClient.connect(server);
-        const listed = await client.listTools();
-        const published = listed.find(
-          (tool) => tool.name === incident.tool,
-        )?.inputSchema;
-        // kind (SKI-23) is an optional input added after the incident, with a default.
-        const properties = { ...published?.properties };
-        delete properties.kind;
-        expect({ ...published, properties }).toEqual(incident.effectiveInputSchema);
-        const rejected = toolError(
-          await client.callTool(incident.tool, incidentArguments()),
-        );
-        expect(rejected.error.code).toBe("MCPFN_INVALID_ARGUMENTS");
-        expect(rejected.error.details.issues).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ rejectedProperty: "workspaceId" }),
-            expect.objectContaining({ missingProperty: "caller" }),
-          ]),
-        );
-        await client.close();
-      });
+          // The pre-fix runtime: the canonical declaration with no client profile
+          // and no pre-validation normalization.
+          const server = skillplaneMcpDeclaration.createServer({
+            context: () => runtimeFor(oauthIdentity(CLAUDE_MCP_CLIENT_ID)),
+          });
+          // HTTP serializes the catalog before the SDK compiles its output schemas.
+          const handler = await server.createWebStandardHandler({
+            enableJsonResponse: true,
+          });
+          const client = await McpFnTestClient.connectTarget(streamableTarget(handler));
+          const listed = await client.listTools();
+          const published = listed.find(
+            (tool) => tool.name === incident.tool,
+          )?.inputSchema;
+          // kind (SKI-23) is an optional input added after the incident, with a default.
+          const properties = { ...published?.properties };
+          delete properties.kind;
+          expect({ ...published, properties }).toEqual(incident.effectiveInputSchema);
+          const rejected = toolError(
+            await client.callTool(incident.tool, incidentArguments()),
+          );
+          expect(rejected.error.code).toBe("MCPFN_INVALID_ARGUMENTS");
+          expect(rejected.error.details.issues).toEqual(
+            engine === "ajv"
+              ? [expect.objectContaining({ missingProperty: "workspace" })]
+              : expect.arrayContaining([
+                  expect.objectContaining({ rejectedProperty: "workspaceId" }),
+                  expect.objectContaining({ missingProperty: "caller" }),
+                ]),
+          );
+          await client.close();
+        },
+      );
 
-      it("reaches skills_list and returns the seeded skills through the corrected profile", async () => {
-        const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
-        const client = await connect(target, { name: "claude-ai", version: "1" });
-        const tool = (await client.listTools()).find(
-          (entry) => entry.name === incident.tool,
-        );
-        expect(tool?.inputSchema).not.toHaveProperty("properties.caller");
-        const result = await client.callTool(incident.tool, incidentArguments());
-        expect(result.isError, JSON.stringify(result)).not.toBe(true);
-        expect(result.structuredContent).toMatchObject({
-          workspace: { id: WORKSPACE.id },
-          skills: [{ id: SKILL.id, name: SKILL.name }],
-        });
-        expect(target.audit[0]?.caller).toMatchObject(
-          OAUTH_CLIENT_PROFILES.claude.caller,
-        );
-        await client.close();
-      });
+      it(
+        "reaches skills_list and returns the seeded skills through the corrected profile",
+        CATALOG_TEST,
+        async () => {
+          const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
+          const client = await connect(target, { name: "claude-ai", version: "1" });
+          const tool = (await client.listTools()).find(
+            (entry) => entry.name === incident.tool,
+          );
+          expect(tool?.inputSchema).not.toHaveProperty("properties.caller");
+          const result = await client.callTool(incident.tool, incidentArguments());
+          expect(result.isError, JSON.stringify(result)).not.toBe(true);
+          expect(result.structuredContent).toMatchObject({
+            workspace: { id: WORKSPACE.id },
+            skills: [{ id: SKILL.id, name: SKILL.name }],
+          });
+          expect(target.audit[0]?.caller).toMatchObject(
+            OAUTH_CLIENT_PROFILES.claude.caller,
+          );
+          await client.close();
+        },
+      );
     });
   });
 }

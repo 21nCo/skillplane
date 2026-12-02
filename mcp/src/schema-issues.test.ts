@@ -1,5 +1,6 @@
 import { createSchemaCompiler, formatMcpFnSchemaIssues } from "@mcpfn/core";
 import { describe, expect, it } from "vitest";
+import { DECLARED_CALLER } from "../tests/support/client-profile-contract.js";
 import { normalizeMcpSchemaIssues } from "./schema-issues.js";
 import { skillplaneMcpDeclaration } from "./server.js";
 
@@ -24,22 +25,28 @@ const FIXTURES: readonly (readonly [string, Record<string, unknown>])[] = [
   ["skills_list", { workspace: { slug: BOUND } }],
 ];
 
-function issuesFor(engine: "ajv" | "cfworker", tool: string, args: unknown) {
+function issuesFor(
+  engine: "ajv" | "cfworker",
+  tool: string,
+  args: Record<string, unknown>,
+) {
   const schema = skillplaneMcpDeclaration.registry.getListedTool(tool)?.inputSchema;
   if (!schema) throw new Error(`${tool} is not registered`);
   const validate = createSchemaCompiler(engine).compile(schema);
-  expect(validate(args)).toBe(false);
-  return normalizeMcpSchemaIssues(formatMcpFnSchemaIssues(validate.errors));
+  expect(validate({ caller: DECLARED_CALLER, ...args })).toBe(false);
+  return normalizeMcpSchemaIssues(formatMcpFnSchemaIssues(validate.errors), schema);
 }
 
 describe("schema issue normalization", () => {
   it.each(FIXTURES)(
-    "reports identical value-free issues on both engines for %s",
+    "reports value-free issues on both engines for %s",
     (tool, args) => {
       const ajv = issuesFor("ajv", tool, args);
       const cfworker = issuesFor("cfworker", tool, args);
-      expect(cfworker).toEqual(ajv);
-      const text = JSON.stringify(cfworker);
+      // Ajv stops early, while the Workers compiler can report other failures.
+      expect(ajv.length).toBeGreaterThan(0);
+      expect(cfworker).toEqual(expect.arrayContaining(ajv));
+      const text = JSON.stringify([ajv, cfworker]);
       // A property name the caller sent may be named, never a property value.
       expect(text).not.toContain(String(BOUND));
       expect(text).not.toContain(SECRET);
@@ -47,46 +54,50 @@ describe("schema issue normalization", () => {
     },
   );
 
-  it("names only undeclared properties as rejected", () => {
+  it("preserves the additional Workers diagnostic when Ajv stops early", () => {
+    const args = { workspace_id: SECRET };
+    expect(issuesFor("ajv", "skills_list", args).map((issue) => issue.keyword)).toEqual(
+      ["required"],
+    );
     expect(
-      issuesFor("cfworker", "skills_list", { workspace: { id: "w" }, limit: BOUND }),
-    ).not.toContainEqual(expect.objectContaining({ rejectedProperty: "limit" }));
-    expect(
-      issuesFor("cfworker", "skills_list", { workspace: { id: "w", extra: SECRET } }),
-    ).toEqual(
-      expect.arrayContaining([
+      issuesFor("cfworker", "skills_list", args).map((issue) => issue.keyword),
+    ).toEqual(["additionalProperties", "required"]);
+  });
+
+  it.each(["ajv", "cfworker"] as const)(
+    "names only undeclared properties with %s",
+    (engine) => {
+      expect(
+        issuesFor(engine, "skills_list", { workspace: { id: "w" }, limit: BOUND }),
+      ).not.toContainEqual(expect.objectContaining({ rejectedProperty: "limit" }));
+      expect(
+        issuesFor(engine, "skills_list", { workspace: { id: "w", extra: SECRET } }),
+      ).toContainEqual(
         expect.objectContaining({
+          instancePath: "/workspace",
           schemaPath: "#/properties/workspace/anyOf/0/additionalProperties",
           rejectedProperty: "extra",
         }),
-      ]),
-    );
-  });
+      );
+    },
+  );
 
-  it("restores an empty rejected property name on both engines", () => {
-    for (const engine of ["ajv", "cfworker"] as const) {
-      expect(
-        issuesFor(engine, "skills_list", { workspace: { id: "w", "": SECRET } }),
-      ).toEqual([
-        expect.objectContaining({ missingProperty: "caller" }),
-        expect.objectContaining({
-          instancePath: "/workspace",
-          schemaPath: "#/properties/workspace/anyOf/0/additionalProperties",
-          rejectedProperty: "",
-        }),
-        expect.objectContaining({
-          instancePath: "/workspace",
-          schemaPath: "#/properties/workspace/anyOf/1/additionalProperties",
-          rejectedProperty: "",
-        }),
-        expect.objectContaining({
-          instancePath: "/workspace",
-          schemaPath: "#/properties/workspace/anyOf/1/required",
-          missingProperty: "slug",
-        }),
-      ]);
-    }
-  });
+  it.each(["ajv", "cfworker"] as const)(
+    "restores an empty rejected property name with %s",
+    (engine) => {
+      for (const [branch, selector] of [{ id: "w" }, { slug: "w" }].entries()) {
+        expect(
+          issuesFor(engine, "skills_list", { workspace: { ...selector, "": SECRET } }),
+        ).toContainEqual(
+          expect.objectContaining({
+            instancePath: "/workspace",
+            schemaPath: `#/properties/workspace/anyOf/${branch}/additionalProperties`,
+            rejectedProperty: "",
+          }),
+        );
+      }
+    },
+  );
 
   it("never reports a property declared by a sibling selector branch as unknown", () => {
     for (const engine of ["ajv", "cfworker"] as const) {

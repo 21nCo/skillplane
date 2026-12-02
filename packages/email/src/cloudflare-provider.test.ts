@@ -80,18 +80,29 @@ describe("CloudflareEmailProvider", () => {
       from: "no-reply@auth.skillplane.dev",
       to: ["alice@example.test"],
       subject: "Attachment",
-      html: "<p>Attached.</p>",
+      text: "Attached.",
       attachments: [
         {
           filename: "notes.txt",
           content: "skillplane",
         },
+        {
+          filename: "bytes.bin",
+          content: new Uint8Array([1, 2, 3]),
+        },
       ],
     });
+    expect(messages[0]?.text).toBe("Attached.");
     expect(messages[0]?.attachments).toEqual([
       {
         content: Buffer.from("skillplane").toString("base64"),
         filename: "notes.txt",
+        type: "application/octet-stream",
+        disposition: "attachment",
+      },
+      {
+        content: "AQID",
+        filename: "bytes.bin",
         type: "application/octet-stream",
         disposition: "attachment",
       },

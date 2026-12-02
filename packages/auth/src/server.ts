@@ -18,6 +18,7 @@ import {
   revokeApiKeyById,
 } from "authfn/core/api-keys";
 import type { DatabaseClient } from "@skillplane/db";
+import { SERVICE_PRINCIPAL_SCOPES } from "@skillplane/domain";
 import { createAuthApplication } from "./app.js";
 import type { OtpRateLimiter } from "./rate-limit.js";
 import { AUTH_COOKIE_CONFIG } from "./session.js";
@@ -92,6 +93,14 @@ export interface SkillplaneAuthServer {
   getSchema(): ReturnType<AuthFnServer["getSchema"]>;
 }
 
+const apiKeyScopes: Record<string, string[]> = {};
+for (const scope of SERVICE_PRINCIPAL_SCOPES) {
+  const separator = scope.indexOf(":");
+  const owner = scope.slice(0, separator);
+  apiKeyScopes[owner] ??= [];
+  apiKeyScopes[owner].push(scope.slice(separator + 1));
+}
+
 function safeEvent(event: AuthFnEvent): SafeAuthEvent {
   return {
     type: event.type,
@@ -113,6 +122,7 @@ export function createSkillplaneAuthServer(
   const apiKeyConfig = {
     database: input.database.adapter,
     namespace: "authfn",
+    scopes: apiKeyScopes,
   } as const;
   const oauth = createSkillplaneOAuth({
     ...input.oauth,
@@ -134,6 +144,7 @@ export function createSkillplaneAuthServer(
     namespace: "authfn",
     basePath: "/auth",
     plugins,
+    scopes: apiKeyScopes,
     cookie: AUTH_COOKIE_CONFIG,
     accountLinking: {
       otpSignUpExistingUser: true,

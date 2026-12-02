@@ -33,6 +33,7 @@
     "@authfn/multi-region": "catalog:",
     "@skillplane/authfn-mcp-oauth": "workspace:*",
     "@skillplane/db": "workspace:*",
+    "@skillplane/domain": "workspace:*",
     "authfn": "catalog:",
     "hono": "catalog:",
     "pg": "catalog:"

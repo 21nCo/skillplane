@@ -1,4 +1,4 @@
-import type { McpFnSchemaIssue } from "@mcpfn/core";
+import type { McpFnJsonSchema, McpFnSchemaIssue } from "@mcpfn/core";
 
 export const INVALID_ARGUMENTS_CODE = "MCPFN_INVALID_ARGUMENTS";
 
@@ -34,7 +34,7 @@ function structuralMessage(issue: McpFnSchemaIssue): string {
 }
 
 /**
- * McpFn 0.0.5 treats an empty property name as absent. Both engines name every
+ * McpFn treats an empty property name as absent. Both engines name every
  * property an `additionalProperties` schema rejects, so a rejection without a
  * name rejected the property named "".
  */
@@ -46,41 +46,53 @@ function restoreEmptyPropertyName(issue: McpFnSchemaIssue): McpFnSchemaIssue {
     : issue;
 }
 
-const COMBINATOR_BRANCH = /^(.*\/(?:anyOf|oneOf))\/(\d+)\/additionalProperties$/u;
+const COMBINATOR_BRANCH = /^(.*\/(?:anyOf|oneOf))\/\d+\/additionalProperties$/u;
 
-/**
- * True when an `anyOf`/`oneOf` branch rejects a property that a sibling branch
- * accepted. Every branch of a failed combinator reports all of its failures,
- * so the property is declared there and is not unknown to the tool.
- */
-function acceptedBySiblingBranch(
-  issue: McpFnSchemaIssue,
-  issues: readonly McpFnSchemaIssue[],
-  leaves: readonly McpFnSchemaIssue[],
-): boolean {
-  const group = COMBINATOR_BRANCH.exec(issue.schemaPath)?.[1];
-  if (group === undefined) return false;
-  const branches = new Set(
-    issues.flatMap((other) => {
-      if (!other.schemaPath.startsWith(`${group}/`)) return [];
-      const branch = /^\d+(?=\/|$)/u.exec(other.schemaPath.slice(group.length + 1));
-      return branch ? [branch[0]] : [];
-    }),
+function schemaAt(schema: unknown, pointer: string): unknown {
+  for (const segment of pointer.split("/").slice(1)) {
+    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (typeof schema !== "object" || schema === null || !Object.hasOwn(schema, key)) {
+      return undefined;
+    }
+    schema = (schema as Record<string, unknown>)[key];
+  }
+  return schema;
+}
+
+function declaresProperty(schema: unknown, property: string): boolean {
+  return (
+    isJsonObject(schema) &&
+    isJsonObject(schema.properties) &&
+    Object.hasOwn(schema.properties, property)
   );
-  return [...branches].some(
-    (branch) =>
-      !leaves.some(
-        (other) =>
-          other.keyword === "additionalProperties" &&
-          other.instancePath === issue.instancePath &&
-          other.schemaPath === `${group}/${branch}${ADDITIONAL_PROPERTIES}` &&
-          other.rejectedProperty === issue.rejectedProperty,
-      ),
+}
+
+/** An engine may stop at another failure before it checks unknown properties. */
+function rejectedPropertyIsDeclared(
+  issue: McpFnSchemaIssue,
+  schema: McpFnJsonSchema | undefined,
+): boolean {
+  const property = issue.rejectedProperty;
+  if (
+    !schema ||
+    issue.keyword !== "additionalProperties" ||
+    property === undefined ||
+    !issue.schemaPath.endsWith(ADDITIONAL_PROPERTIES)
+  ) {
+    return false;
+  }
+  const parent = issue.schemaPath.slice(0, -ADDITIONAL_PROPERTIES.length);
+  if (declaresProperty(schemaAt(schema, parent), property)) return true;
+  const group = COMBINATOR_BRANCH.exec(issue.schemaPath)?.[1];
+  const branches = group === undefined ? undefined : schemaAt(schema, group);
+  return (
+    Array.isArray(branches) &&
+    branches.some((branch) => declaresProperty(branch, property))
   );
 }
 
 /**
- * Reduces McpFn validation issues to the same value-free leaf failures on both
+ * Reduces McpFn validation issues to value-free leaf failures on both
  * schema engines. Ajv runs under Node; @cfworker/json-schema runs on Workers
  * and additionally reports the subschema that contained a failure, a boolean
  * `false` schema, and an `additionalProperties` failure for a declared property
@@ -90,6 +102,7 @@ function acceptedBySiblingBranch(
  */
 export function normalizeMcpSchemaIssues(
   reported: readonly McpFnSchemaIssue[],
+  schema?: McpFnJsonSchema,
 ): McpFnSchemaIssue[] {
   const issues = reported.map(restoreEmptyPropertyName);
   const rejectedLocations = new Set(
@@ -99,23 +112,10 @@ export function normalizeMcpSchemaIssues(
         : [],
     ),
   );
-  const declaredLeaves = issues.filter((issue) => {
-    if (issue.keyword === "false") return !rejectedLocations.has(issue.instancePath);
-    if (
-      issue.keyword !== "additionalProperties" ||
-      issue.rejectedProperty === undefined ||
-      !issue.schemaPath.endsWith(ADDITIONAL_PROPERTIES)
-    ) {
-      return true;
-    }
-    // A property is declared when some failure lies inside its own subschema.
-    const declared = `${issue.schemaPath.slice(0, -ADDITIONAL_PROPERTIES.length)}/properties/${pointerSegment(issue.rejectedProperty)}/`;
-    return !issues.some((other) => other.schemaPath.startsWith(declared));
-  });
-  const leaves = declaredLeaves.filter(
-    (issue) =>
-      issue.keyword !== "additionalProperties" ||
-      !acceptedBySiblingBranch(issue, issues, declaredLeaves),
+  const leaves = issues.filter((issue) =>
+    issue.keyword === "false"
+      ? !rejectedLocations.has(issue.instancePath)
+      : !rejectedPropertyIsDeclared(issue, schema),
   );
   return leaves
     .filter(
@@ -183,7 +183,10 @@ function schemaIssue(value: unknown): McpFnSchemaIssue | null {
 }
 
 /** Rewrites McpFn's invalid-arguments payload in place; true when it changed. */
-function normalizeInvalidArgumentsPayload(payload: unknown): boolean {
+function normalizeInvalidArgumentsPayload(
+  payload: unknown,
+  schema?: McpFnJsonSchema,
+): boolean {
   if (
     !isJsonObject(payload) ||
     payload.ok !== false ||
@@ -197,6 +200,7 @@ function normalizeInvalidArgumentsPayload(payload: unknown): boolean {
   const issues = payload.error.details.issues.map(schemaIssue);
   payload.error.details.issues = normalizeMcpSchemaIssues(
     issues.filter((issue): issue is McpFnSchemaIssue => issue !== null),
+    schema,
   );
   return true;
 }
@@ -208,10 +212,12 @@ function normalizeInvalidArgumentsPayload(payload: unknown): boolean {
  */
 export function normalizeInvalidArgumentsResult(
   result: Record<string, unknown>,
+  schema?: McpFnJsonSchema,
 ): boolean {
   if (result.isError !== true) return false;
   let changed = false;
-  if (normalizeInvalidArgumentsPayload(result.structuredContent)) changed = true;
+  if (normalizeInvalidArgumentsPayload(result.structuredContent, schema))
+    changed = true;
   if (!Array.isArray(result.content)) return changed;
   for (const item of result.content) {
     if (!isJsonObject(item) || item.type !== "text" || typeof item.text !== "string") {
@@ -223,7 +229,7 @@ export function normalizeInvalidArgumentsResult(
     } catch {
       continue;
     }
-    if (normalizeInvalidArgumentsPayload(payload)) {
+    if (normalizeInvalidArgumentsPayload(payload, schema)) {
       item.text = JSON.stringify(payload, null, 2);
       changed = true;
     }

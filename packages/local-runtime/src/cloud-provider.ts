@@ -1,6 +1,5 @@
 import type { UsageEvent } from "./analytics.js";
 import { requireValue } from "./contracts.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -110,7 +109,7 @@ export class McpTransport implements CloudTransport {
             signal: AbortSignal.timeout(15000),
             redirect: "error",
           },
-        }) as unknown as Transport,
+        }),
       );
       const result = await client.callTool({ name, arguments: args }, undefined, {
         timeout: 15000,

@@ -19,6 +19,7 @@ import {
 } from "./client-profiles.js";
 import {
   appTarget,
+  CATALOG_TEST,
   connect,
   DECLARED_CALLER,
   describeDiagnosticContract,
@@ -137,11 +138,6 @@ const CATALOG_PROFILES = [
   },
 ] as const;
 
-// McpFn compiles every tool schema of a profile's effective catalog, about one
-// second per profile on an idle host. CI runs workspace packages in parallel,
-// so the catalog tests get an explicit bound instead of the 5 s default.
-const CATALOG_TEST = { timeout: 20_000 };
-
 async function listedTools(target: ReturnType<typeof harness>): Promise<Tool[]> {
   const client = await connect(target, { name: "claude-ai", version: "1" });
   try {
@@ -242,62 +238,70 @@ describe("authenticated client profiles", () => {
     }
   });
 
-  it("keeps projection and enrichment symmetric for every production profile", async () => {
-    await assertProfileSymmetry(
-      profileById(OAUTH_CLIENT_PROFILES.claude.id),
-      oauthIdentity(CLAUDE_MCP_CLIENT_ID),
-    );
-    await assertProfileSymmetry(
-      profileById(OAUTH_CLIENT_PROFILES.linear.id),
-      oauthIdentity(LINEAR_MCP_CLIENT_ID),
-    );
-    await assertProfileSymmetry(
-      profileById(OAUTH_CLIENT_PROFILES.generic.id),
-      oauthIdentity(GENERIC_CLIENT_ID),
-    );
-    await assertProfileSymmetry(
-      profileById("skillplane/service-principal"),
-      SERVICE_IDENTITY,
-    );
-  });
+  it(
+    "keeps projection and enrichment symmetric for every production profile",
+    CATALOG_TEST,
+    async () => {
+      await assertProfileSymmetry(
+        profileById(OAUTH_CLIENT_PROFILES.claude.id),
+        oauthIdentity(CLAUDE_MCP_CLIENT_ID),
+      );
+      await assertProfileSymmetry(
+        profileById(OAUTH_CLIENT_PROFILES.linear.id),
+        oauthIdentity(LINEAR_MCP_CLIENT_ID),
+      );
+      await assertProfileSymmetry(
+        profileById(OAUTH_CLIENT_PROFILES.generic.id),
+        oauthIdentity(GENERIC_CLIENT_ID),
+      );
+      await assertProfileSymmetry(
+        profileById("skillplane/service-principal"),
+        SERVICE_IDENTITY,
+      );
+    },
+  );
 
-  it("fails the symmetry check when projection and enrichment diverge", async () => {
-    const generic = profileById(OAUTH_CLIENT_PROFILES.generic.id);
-    const identity = oauthIdentity(GENERIC_CLIENT_ID);
-    const withoutProjection = { ...generic };
-    delete withoutProjection.projectCatalog;
-    const withoutOwnership = { ...generic };
-    delete withoutOwnership.serverOwnedArguments;
-    await expect(
-      assertProfileSymmetry(
-        { ...generic, enrichArguments: ({ arguments: args }) => args },
-        identity,
-      ),
-    ).rejects.toMatchObject({ code: "MCPFN_MISSING_TRUSTED_CONTEXT" });
-    await expect(
-      assertProfileSymmetry(withoutProjection, identity),
-    ).rejects.toMatchObject({
-      code: "MCPFN_PROFILE_ASYMMETRIC",
-    });
-    await expect(
-      assertProfileSymmetry(withoutOwnership, identity),
-    ).rejects.toMatchObject({
-      code: "MCPFN_PROFILE_ASYMMETRIC",
-    });
-    await expect(
-      assertProfileSymmetry(
-        {
-          ...generic,
-          enrichArguments: ({ arguments: args }) => ({
-            ...args,
-            caller: DECLARED_CALLER,
-            limit: 1,
-          }),
-        },
-        identity,
-      ),
-    ).rejects.toMatchObject({ code: "MCPFN_PROFILE_ARGUMENT_MUTATION" });
-  });
+  it(
+    "fails the symmetry check when projection and enrichment diverge",
+    CATALOG_TEST,
+    async () => {
+      const generic = profileById(OAUTH_CLIENT_PROFILES.generic.id);
+      const identity = oauthIdentity(GENERIC_CLIENT_ID);
+      const withoutProjection = { ...generic };
+      delete withoutProjection.projectCatalog;
+      const withoutOwnership = { ...generic };
+      delete withoutOwnership.serverOwnedArguments;
+      await expect(
+        assertProfileSymmetry(
+          { ...generic, enrichArguments: ({ arguments: args }) => args },
+          identity,
+        ),
+      ).rejects.toMatchObject({ code: "MCPFN_MISSING_TRUSTED_CONTEXT" });
+      await expect(
+        assertProfileSymmetry(withoutProjection, identity),
+      ).rejects.toMatchObject({
+        code: "MCPFN_PROFILE_ASYMMETRIC",
+      });
+      await expect(
+        assertProfileSymmetry(withoutOwnership, identity),
+      ).rejects.toMatchObject({
+        code: "MCPFN_PROFILE_ASYMMETRIC",
+      });
+      await expect(
+        assertProfileSymmetry(
+          {
+            ...generic,
+            enrichArguments: ({ arguments: args }) => ({
+              ...args,
+              caller: DECLARED_CALLER,
+              limit: 1,
+            }),
+          },
+          identity,
+        ),
+      ).rejects.toMatchObject({ code: "MCPFN_PROFILE_ARGUMENT_MUTATION" });
+    },
+  );
 
   it("fails closed when trusted OAuth context is missing", async () => {
     const claude = profileById(OAUTH_CLIENT_PROFILES.claude.id);
@@ -493,6 +497,12 @@ describe("pre-validation normalization", () => {
       { query: "q", workspace: { id: WORKSPACE.id } },
     ]);
     expect(prepared.calledTools).toEqual(new Set(["skills_list", "skills_search"]));
+    expect(prepared.toolCallsById).toEqual(
+      new Map([
+        [1, "skills_list"],
+        [2, "skills_search"],
+      ]),
+    );
   });
 
   it("narrows the catalog only for requests made entirely of tool calls", async () => {

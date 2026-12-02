@@ -50,7 +50,10 @@ const urls = {};
 let admin;
 let migrations;
 
-const controlRewound = ["0051_control_composition_visibility.sql"];
+const controlRewound = [
+  "0051_control_composition_visibility.sql",
+  "0057_control_authfn_otp_email_index.sql",
+];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
   "0053_regional_git_sources.sql",
@@ -134,8 +137,10 @@ async function rewind() {
       ALTER TABLE public_skill_version_lifecycle
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
+      DROP INDEX idx_authfn_otp_challenges_email_created_at;
       DELETE FROM skillplane_schema_migrations
-       WHERE id = '0051_control_composition_visibility.sql';
+       WHERE id IN ('0051_control_composition_visibility.sql',
+                    '0057_control_authfn_otp_email_index.sql');
       COMMIT;`),
   );
   const artifactKindRollback = await readFile(

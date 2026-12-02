@@ -2,6 +2,7 @@ import type {
   McpFnClientProfile,
   McpFnClientProfileEvidence,
   McpFnClientProfilesOptions,
+  McpFnJsonSchema,
   McpFnVerifiedClientIdentity,
 } from "@mcpfn/core";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -184,6 +185,8 @@ export const SKILLPLANE_CLIENT_PROFILES: readonly McpFnClientProfile<McpToolRunt
     servicePrincipalProfile,
   ];
 
+type InputSchemaForTool = (tool: string) => McpFnJsonSchema | undefined;
+
 const PRE_HANDLER_STAGES = new Set<McpFnClientProfileEvidence["stage"]>([
   "profile-resolution",
   "catalog-projection",
@@ -199,6 +202,7 @@ const PRE_HANDLER_STAGES = new Set<McpFnClientProfileEvidence["stage"]>([
 export function skillplaneDiagnosticEvidence(input: {
   readonly requestId: string;
   readonly identity: McpIdentity;
+  readonly inputSchemaForTool: InputSchemaForTool;
 }): (event: McpFnClientProfileEvidence) => void {
   return (event) => {
     if (event.outcome !== "failed" || !PRE_HANDLER_STAGES.has(event.stage)) return;
@@ -212,7 +216,10 @@ export function skillplaneDiagnosticEvidence(input: {
       code: event.code ?? "MCPFN_TOOL_ERROR",
       actorType: input.identity.actorType,
       actorId: input.identity.actorId,
-      issues: normalizeMcpSchemaIssues(event.issues ?? []).slice(0, 20),
+      issues: normalizeMcpSchemaIssues(
+        event.issues ?? [],
+        event.tool === undefined ? undefined : input.inputSchemaForTool(event.tool),
+      ).slice(0, 20),
     });
   };
 }
@@ -304,6 +311,16 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function inputSchemaForResponse(
+  id: unknown,
+  toolCallsById: ReadonlyMap<string | number, string>,
+  inputSchemaForTool: InputSchemaForTool,
+): McpFnJsonSchema | undefined {
+  if (typeof id !== "string" && typeof id !== "number") return undefined;
+  const tool = toolCallsById.get(id);
+  return tool === undefined ? undefined : inputSchemaForTool(tool);
+}
+
 /**
  * The single post-McpFn wire step: Linear catalog compaction and value-free
  * invalid-argument issues. The body is parsed only when one of them applies.
@@ -311,6 +328,8 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 export async function finalizeMcpProtocolResponse(
   response: Response,
   identity: McpIdentity,
+  toolCallsById: ReadonlyMap<string | number, string>,
+  inputSchemaForTool: InputSchemaForTool,
 ): Promise<Response> {
   if (!response.headers.get("content-type")?.includes("application/json")) {
     return response;
@@ -336,7 +355,12 @@ export async function finalizeMcpProtocolResponse(
       result.tools = compactLinearToolCatalog(result.tools as Tool[]);
       changed = true;
     }
-    if (normalizeInvalidArgumentsResult(result)) changed = true;
+    const schema = inputSchemaForResponse(
+      message.id,
+      toolCallsById,
+      inputSchemaForTool,
+    );
+    if (normalizeInvalidArgumentsResult(result, schema)) changed = true;
   }
   if (!changed) return new Response(body, response);
   const headers = new Headers(response.headers);
@@ -392,10 +416,13 @@ export interface PreparedMcpRequest {
    * catalog for every call.
    */
   readonly calledTools: ReadonlySet<string> | null;
+  readonly toolCallsById: ReadonlyMap<string | number, string>;
 }
 
-function calledToolNames(messages: readonly unknown[]): ReadonlySet<string> | null {
+function inspectToolCalls(messages: readonly unknown[]) {
   const names = new Set<string>();
+  const toolCallsById = new Map<string | number, string>();
+  let allToolCalls = messages.length > 0;
   for (const message of messages) {
     if (
       !isJsonObject(message) ||
@@ -403,11 +430,15 @@ function calledToolNames(messages: readonly unknown[]): ReadonlySet<string> | nu
       !isJsonObject(message.params) ||
       typeof message.params.name !== "string"
     ) {
-      return null;
+      allToolCalls = false;
+      continue;
     }
     names.add(message.params.name);
+    if (typeof message.id === "number" || typeof message.id === "string") {
+      toolCallsById.set(message.id, message.params.name);
+    }
   }
-  return names.size > 0 ? names : null;
+  return { calledTools: allToolCalls ? names : null, toolCallsById };
 }
 
 /**
@@ -423,25 +454,25 @@ export async function prepareMcpToolCallRequest(
     request.method !== "POST" ||
     !request.headers.get("content-type")?.includes("application/json")
   ) {
-    return { request, calledTools: null };
+    return { request, calledTools: null, toolCallsById: new Map() };
   }
   let payload: unknown;
   try {
     payload = await request.clone().json();
   } catch {
-    return { request, calledTools: null };
+    return { request, calledTools: null, toolCallsById: new Map() };
   }
   const messages = Array.isArray(payload) ? payload : [payload];
-  const calledTools = calledToolNames(messages);
+  const toolCalls = inspectToolCalls(messages);
   let changed = false;
   for (const message of messages) {
     if (normalizeToolCall(message, identity)) changed = true;
   }
-  if (!changed) return { request, calledTools };
+  if (!changed) return { request, ...toolCalls };
   const headers = new Headers(request.headers);
   headers.delete("content-length");
   return {
     request: new Request(request, { body: JSON.stringify(payload), headers }),
-    calledTools,
+    ...toolCalls,
   };
 }
