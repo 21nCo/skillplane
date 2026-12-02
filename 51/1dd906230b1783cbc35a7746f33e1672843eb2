@@ -1,0 +1,31 @@
+app/turbo.json
+  s_bc8e1b6c4a5d13::t_1578619720c1da 6
+app/tests/unit/posthog.test.ts
+  s_bc8e1b6c4a5d13::t_78c0b7c67e8707 93-95,108-110
+scripts/deploy-topology.mjs
+  s_bc8e1b6c4a5d13::t_78c0b7c67e8707 257-258
+app/vite.config.ts
+  s_bc8e1b6c4a5d13::t_1578619720c1da 3,6,47-56,61-67,72
+app/svelte-options.mjs
+  s_bc8e1b6c4a5d13::t_1578619720c1da 25,28-29,51
+app/src/lib/analytics/posthog.client.ts
+  s_bc8e1b6c4a5d13::t_78c0b7c67e8707 8-11
+scripts/topology-deployment.test.mjs
+  s_bc8e1b6c4a5d13::t_78c0b7c67e8707 393-395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "511dd906230b1783cbc35a7746f33e1672843eb2",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

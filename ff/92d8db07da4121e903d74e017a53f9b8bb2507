@@ -1,0 +1,53 @@
+.github/workflows/deploy-cloudflare-tag.yml
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 139-145
+docs/operations/deployment.md
+  s_bc8e1b6c4a5d13::t_c3607a48fffd65 109-114,124-126
+app/src/lib/analytics/posthog.config.ts
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 1-2,6-12
+  s_bc8e1b6c4a5d13::t_bce2ec49628dd4 13
+scripts/topology-deployment.test.mjs
+  s_bc8e1b6c4a5d13::t_7986fa8050a6d3 366-367,369-372
+  s_bc8e1b6c4a5d13::t_43310c2d0f89fa 365,368,373-385,392-394,396-399,403,408-413
+app/src/lib/analytics/posthog.client.ts
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 8,29
+scripts/render-topology-config.mjs
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 38-39
+app/src/lib/analytics/posthog-origin.mjs
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 2-7,13,16,34-48
+scripts/lib/development-deployment.mjs
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 614-617
+app/tests/unit/posthog.test.ts
+  s_bc8e1b6c4a5d13::t_7986fa8050a6d3 2,82-84,87
+  s_bc8e1b6c4a5d13::t_c3607a48fffd65 3-6,12,66,81,85-86,88-105
+  s_db6bd93c8a3200::t_db8131e1b6d768 106-107
+scripts/lib/development-topology-deployment.mjs
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 15,576-579
+docs/content/docs/guides/self-hosting.mdx
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 51
+app/svelte.config.js
+  s_bc8e1b6c4a5d13::t_92e5c53f438939 4,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff92d8db07da4121e903d74e017a53f9b8bb2507",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_db6bd93c8a3200": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a238e5-5000-7a61-9883-be2bab01e21c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
