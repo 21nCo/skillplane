@@ -71,6 +71,18 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
 }) => {
   await authenticate(context);
   await page.setViewportSize({ width: 1440, height: 900 });
+  const legacyReads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "GET" && path.startsWith("/api/v1/analytics/")) {
+      legacyReads.push(path);
+    }
+  });
+  const snapshotResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/datafn/query" &&
+      response.request().postDataJSON()?.resource === "analyticsSnapshots",
+  );
   await page.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
   await expect(
     page.getByRole("heading", { name: "Workspace analytics" }),
@@ -79,6 +91,8 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
   await expect(page.getByText("11", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Caller-declared agents").first()).toBeVisible();
   await expect(page.getByText("Codex Desktop")).toBeVisible();
+  expect((await snapshotResponse).ok()).toBe(true);
+  expect(legacyReads).toEqual([]);
   await expectAccessible(page);
   await page.screenshot({
     path: resolve(screenshotDirectory, "workspace-analytics-desktop-dark.png"),
@@ -125,8 +139,8 @@ test("@analytics exposes an actionable error and retry state", async ({
 }) => {
   await authenticate(context);
   let fail = true;
-  await page.route("**/api/v1/analytics/workspaces/**", async (route) => {
-    if (!fail) {
+  await page.route("**/datafn/query", async (route) => {
+    if (!fail || route.request().postDataJSON()?.resource !== "analyticsSnapshots") {
       await route.continue();
       return;
     }

@@ -561,6 +561,18 @@ export const skillplaneDatafnSchema = defineSchema({
         "updatedAt",
       ]),
     },
+    {
+      name: "analyticsSnapshots",
+      version: 1,
+      fields: [
+        id,
+        { name: "skillId", type: "string", required: true, readonly: true },
+        { name: "from", type: "string", required: true, readonly: true },
+        { name: "to", type: "string", required: true, readonly: true },
+        { name: "snapshot", type: "json", required: true, readonly: true },
+      ],
+      permissions: readOnly(["id", "skillId", "from", "to", "snapshot"]),
+    },
   ],
   relations: [
     {
@@ -569,6 +581,20 @@ export const skillplaneDatafnSchema = defineSchema({
       type: "many-one",
       relation: "currentVersion",
       fkField: "currentPublishedVersionId",
+    },
+    {
+      from: "skillContexts",
+      to: "contextKnowledgeRevisions",
+      type: "many-one",
+      relation: "currentKnowledge",
+      fkField: "currentKnowledgeRevisionId",
+    },
+    {
+      from: "contextNotes",
+      to: "contextNoteRevisions",
+      type: "many-one",
+      relation: "currentRevision",
+      fkField: "currentRevisionId",
     },
   ],
 });

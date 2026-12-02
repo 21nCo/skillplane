@@ -1,5 +1,13 @@
 import { apiRequest, SkillplaneApiError } from "$lib/api/client.js";
 import { withWorkspaceDatafnReadClient } from "$lib/datafn/client.js";
+import {
+  dateString,
+  optionalDateString,
+  optionalString,
+  recordValue,
+  requiredString,
+  type DatafnRecord,
+} from "$lib/datafn/records.js";
 import type {
   AmendmentPolicyDecision,
   CallerDeclaration,
@@ -14,47 +22,6 @@ import type {
   SkillVersionStatus,
   SkillVisibility,
 } from "./types.js";
-
-type DatafnRecord = Readonly<Record<string, unknown>>;
-
-function requiredString(row: DatafnRecord, field: string): string {
-  const value = row[field];
-  if (typeof value !== "string") {
-    throw new Error(`DataFn returned an invalid ${field} field`);
-  }
-  return value;
-}
-
-function optionalString(row: DatafnRecord, field: string): string | null {
-  const value = row[field];
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "string") {
-    throw new Error(`DataFn returned an invalid ${field} field`);
-  }
-  return value;
-}
-
-function dateString(row: DatafnRecord, field: string): string {
-  const value = row[field];
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
-    return new Date(value).toISOString();
-  }
-  throw new Error(`DataFn returned an invalid ${field} field`);
-}
-
-function optionalDateString(row: DatafnRecord, field: string): string | null {
-  return row[field] === null || row[field] === undefined
-    ? null
-    : dateString(row, field);
-}
-
-function recordValue(row: DatafnRecord, field: string): Record<string, unknown> {
-  const value = row[field];
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 function arrayValue(row: DatafnRecord, field: string): readonly unknown[] {
   const value = row[field];

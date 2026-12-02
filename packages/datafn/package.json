@@ -33,6 +33,7 @@
     "@datafn/server": "catalog:",
     "@skillplane/db": "workspace:*",
     "@skillplane/domain": "workspace:*",
+    "@skillplane/observability": "workspace:*",
     "@superfunctions/db": "catalog:",
     "authfn": "catalog:",
     "pg": "catalog:"

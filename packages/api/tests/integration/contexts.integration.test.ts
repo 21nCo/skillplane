@@ -38,6 +38,24 @@ async function data<T>(response: Response): Promise<T> {
   return envelope.data;
 }
 
+async function datafnRows(
+  tenant: TenantFixture,
+  workspaceId: string,
+  resource: string,
+  query: Record<string, unknown>,
+): Promise<Record<string, unknown>[]> {
+  const response = await app.request("/datafn/query", {
+    method: "POST",
+    headers: headers(tenant, workspaceId),
+    body: JSON.stringify({ resource, version: 1, ...query }),
+  });
+  const payload = (await response.json()) as {
+    readonly result: { readonly data: Record<string, unknown>[] };
+  };
+  expect(response.status, JSON.stringify(payload)).toBe(200);
+  return payload.result.data;
+}
+
 beforeAll(async () => {
   databaseUrl = await resolveTestDatabaseUrl();
   await migrateDatabase(databaseUrl);
@@ -80,6 +98,59 @@ afterAll(async () => {
 });
 
 describe("context knowledge and shared note API", () => {
+  it("returns the same analytics snapshot through DataFn for each workspace role", async () => {
+    const from = "2026-01-01";
+    const to = "2026-01-03";
+    await services.database.pool.query(
+      `INSERT INTO analytics_daily_summary
+         (workspace_id, skill_id, day, event_count, retrieval_count, failure_count)
+       VALUES ($1, '', $3, 5, 4, 1), ($2, '', $3, 9, 9, 0)`,
+      [owner.workspaceId, outsider.workspaceId, from],
+    );
+    await services.database.pool.query(
+      `INSERT INTO analytics_daily_dimensions
+         (workspace_id, day, dimension_type, dimension_value, event_count, unique_principal_count)
+       VALUES ($1, $3, 'agent', 'Test agent', 4, 1),
+              ($2, $3, 'agent', 'Other workspace agent', 9, 1)`,
+      [owner.workspaceId, outsider.workspaceId, from],
+    );
+    await services.database.pool.query(
+      "INSERT INTO analytics_rollup_runs (workspace_id, day, source_event_count) VALUES ($1, $2, 5)",
+      [owner.workspaceId, from],
+    );
+    for (const tenant of [owner, editor, viewer]) {
+      const legacy = await app.request(
+        `/api/v1/analytics/workspaces/${owner.workspaceId}?from=${from}&to=${to}`,
+        { headers: headers(tenant) },
+      );
+      expect(legacy.status).toBe(200);
+      const { analytics } = await data<{ analytics: unknown }>(legacy);
+      const rows = await datafnRows(tenant, owner.workspaceId, "analyticsSnapshots", {
+        select: ["snapshot"],
+        filters: { skillId: "", from, to },
+        limit: 1,
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.snapshot).toEqual(analytics);
+      expect(rows[0]?.snapshot).toMatchObject({
+        totals: { eventCount: 5, retrievalCount: 4, failureCount: 1 },
+        dimensions: [{ type: "agent", value: "Test agent", trust: "caller-declared" }],
+      });
+    }
+    const outsiderQuery = await app.request("/datafn/query", {
+      method: "POST",
+      headers: headers(outsider, owner.workspaceId),
+      body: JSON.stringify({
+        resource: "analyticsSnapshots",
+        version: 1,
+        filters: { skillId: "", from, to },
+        limit: 1,
+      }),
+    });
+    expect(outsiderQuery.ok).toBe(false);
+    expect(await outsiderQuery.text()).not.toContain("Test agent");
+  });
+
   it("persists immutable, idempotent, conflict-safe context and note streams", async () => {
     const contextKey = `context-create-${suffix}`;
     const createBody = {
@@ -421,6 +492,71 @@ describe("context knowledge and shared note API", () => {
       title: createNoteBody.title,
       body: createNoteBody.body,
     });
+
+    for (const tenant of [owner, editor, viewer]) {
+      const legacy = await app.request(
+        `/api/v1/skills/${owner.skillId}/contexts/by-slug/btnextjs`,
+        { headers: headers(tenant) },
+      );
+      expect(legacy.status).toBe(200);
+      const { context } = await data<{
+        context: { id: string; currentKnowledgeRevision: number; type: string };
+      }>(legacy);
+      const contexts = await datafnRows(tenant, owner.workspaceId, "skillContexts", {
+        select: ["id", "contextType", "currentKnowledge.revision"],
+        filters: { skillId: owner.skillId, slug: "btnextjs" },
+        limit: 1,
+      });
+      expect(contexts).toMatchObject([
+        {
+          id: context.id,
+          contextType: context.type,
+          currentKnowledge: { revision: context.currentKnowledgeRevision },
+        },
+      ]);
+      const notes = await datafnRows(tenant, owner.workspaceId, "contextNotes", {
+        select: ["id", "currentRevision.revision", "currentRevision.body"],
+        filters: { contextId: context.id },
+        limit: 1,
+      });
+      expect(notes).toMatchObject([
+        {
+          id: note.id,
+          currentRevision: {
+            revision: revisions[0]?.revision,
+            body: revisions[0]?.body,
+          },
+        },
+      ]);
+      const noteHistoryRows = await datafnRows(
+        tenant,
+        owner.workspaceId,
+        "contextNoteRevisions",
+        {
+          select: ["revision", "baseRevisionId", "title", "body"],
+          filters: { noteId: note.id },
+          sort: ["-revision", "id"],
+        },
+      );
+      expect(noteHistoryRows).toMatchObject(
+        revisions.map(({ revision, baseRevisionId, title, body }) => ({
+          revision,
+          ...(baseRevisionId === null ? {} : { baseRevisionId }),
+          title,
+          body,
+        })),
+      );
+    }
+    const foreignContexts = await datafnRows(
+      outsider,
+      outsider.workspaceId,
+      "skillContexts",
+      {
+        select: ["id", "currentKnowledge.*"],
+        filters: { id: created.context.id },
+      },
+    );
+    expect(foreignContexts).toEqual([]);
 
     const viewerWrite = await app.request(
       `/api/v1/contexts/${created.context.id}/notes`,
