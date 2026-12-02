@@ -1,0 +1,76 @@
+packages/email/src/cloudflare-provider.test.ts
+  s_b638d2df679985::t_e73e7adbf013b7 83,89-92,95,103-105
+  s_b638d2df679985::t_5ec40cf9ff5adc 106-108
+mcp/package.json
+  s_b638d2df679985::t_35bb7ea9c0eceb 17-18,35
+mcp/tests/conformance/mcp.conformance.test.ts
+  s_b638d2df679985::t_6a2f702916965c 158-161
+packages/db/src/schema/authfn.ts
+  s_b638d2df679985::t_e73e7adbf013b7 73-77
+packages/auth/package.json
+  s_b638d2df679985::t_2324f5b84176a0 36
+app/package.json
+  s_b638d2df679985::t_00ec028f755578 20-23
+docs/operations/mcpfn.md
+  s_b638d2df679985::t_60677d7ccd40c2 112,115
+  s_b638d2df679985::t_69a6ed34f4f2dd 116
+  s_b638d2df679985::t_1dd36bc7d405c2 26-28,44-53
+  s_b638d2df679985::t_9a555bd392732b 118-120
+mcp/src/schema-issues.ts
+  s_b638d2df679985::t_69a6ed34f4f2dd 52-53
+  s_b638d2df679985::t_60677d7ccd40c2 37,82
+pnpm-workspace.yaml
+  s_b638d2df679985::t_35bb7ea9c0eceb 25,36-40,42-44,49,54,70
+packages/email/src/cloudflare-provider.ts
+  s_b638d2df679985::t_e73e7adbf013b7 75,78,103
+packages/auth/src/server.ts
+  s_b638d2df679985::t_2324f5b84176a0 21,96-102,124,146
+packages/db/migrations/0057_control_authfn_otp_email_index.sql
+  s_b638d2df679985::t_e73e7adbf013b7 1-4
+mcp/src/schema-issues.test.ts
+  s_b638d2df679985::t_69a6ed34f4f2dd 75-76,78-79
+  s_b638d2df679985::t_60677d7ccd40c2 3,28-32,36,42,46-48,82
+mcp/tests/support/client-profile-contract.ts
+  s_b638d2df679985::t_60677d7ccd40c2 2,434,476-479,486,526-529,552,568,586,656-657,784-789
+  s_b638d2df679985::t_69a6ed34f4f2dd 252-255,263-266,272-274,594-622,732,738,766-770
+  s_b638d2df679985::t_650e1b4f9c2b9f 275-276
+mcp/src/index.ts
+  s_b638d2df679985::t_562bf54fdc3b68 557,583-585
+  s_b638d2df679985::t_6a2f702916965c 490,588
+packages/authfn-mcp-oauth/package.json
+  s_b638d2df679985::t_35bb7ea9c0eceb 25
+packages/ui/package.json
+  s_b638d2df679985::t_00ec028f755578 24-26
+.conduct/authfn-schema.lock.json
+  s_b638d2df679985::t_2126f32d657d76 2,4-6,15-16
+mcp/tests/conformance/mcp.official-conformance.test.ts
+  s_b638d2df679985::t_d8d345fd0c39d6 34-45
+pnpm-lock.yaml
+  s_b638d2df679985::t_eeb0086857b783 13-14,16-17,22-23,25-26,34-35,37-38,40-41,43-44,55-56,130-131,158,160,175,241,244,246-247,249-250,252-253,255-256,377-378,380-381,384,387,426-427,451,483-484,509,512,515,522-524,526-527,554-555,564,566-567,602,605,621,624,627,636,638-639,661,664,667,679,681-682,740-741,744,757,858-859,895-896,898-899,901-902,1035-1036,1038-1039,1044-1045,1047-1048,1253-1255,1342-1343,1345-1346,1349-1350,2519-2520,2528-2529,2531-2535,2537-2538,2541-2546,2554-2555,2558-2559,2562-2563,2566-2567,2570-2571,2574-2575,2578-2579,2582-2583,2591-2592,3440-3441,3473-3474,3479,3485,3488-3489,3494-3495,3506-3507,3531-3536,3540-3545,4085-4086,4726-4727,6304-6305,6982,6985,6991,6993,6996,7002,7021,7024,7030,7032,7035-7036,7042,7283,7285-7286,7289,7608-7609,7727,7729,7733,7735,7737-7740,7745,8568,8570,8572,8574,8584,8586,8588-8590,8600,8603-8611,8614,8619,8621-8624,8639,8641,8643,8645,8647-8648,8662,8664,8666,8668,8676,8678,8680,8689-8691,8695,8697-8700,8735,8759-8782,8924,8926,9610,9623,9627,9629-9630,9632,9638,9640,9650,9652,9719-9736,9739-9742,10203,10257,10259-10261,10263-10265,10271,10946,12903,12906-12907
+.conduct/verification/SKI-6/official-conformance-summary.json
+  s_bc8e1b6c4a5d13::t_193068c6f798c7 198,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1bf99607dc82690e9c4c738181b266869b83604a",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
