@@ -10,6 +10,7 @@ import {
   requireDevelopmentHyperdriveId,
 } from "./lib/development-deployment.mjs";
 import {
+  buildVersionVariables,
   isMain,
   portablePath,
   requireEnvironment,
@@ -90,6 +91,7 @@ export async function renderDevelopmentTopologyConfigs(options = {}) {
     options.postHogProjectToken ?? developmentPostHogProjectToken();
   const configs = await createCloudflareTopologyConfigs({
     manifest,
+    buildVariables: buildVersionVariables(),
     controlHyperdriveId,
     publicBucketName,
     cells,

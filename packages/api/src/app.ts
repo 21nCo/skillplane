@@ -1,6 +1,7 @@
 import { registerSkillGroupRoutes } from "./routes/skill-groups.js";
 import { registerGitSourceRoutes } from "./routes/git-sources.js";
 import { registerCompositionRoutes } from "./routes/composition.js";
+import { buildVersionResponse } from "@skillplane/config";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "./context.js";
@@ -28,6 +29,7 @@ import { registerOAuthConnectionRoutes } from "./routes/oauth-connections.js";
 import { registerPublicStatsRoutes } from "./routes/public-stats.js";
 import { registerAnalyticsRoutes } from "./routes/analytics.js";
 import { registerAuditRoutes } from "./routes/audit.js";
+import { apiVersionPath } from "./version.js";
 
 export const MIDDLEWARE_ORDER = [
   "request-id",
@@ -87,6 +89,8 @@ export function createApiApp(options: ApiOptions = {}) {
     "*",
     observe("observability", observabilityMiddleware(), options.middlewareObserver),
   );
+  // Build metadata is available without initializing authentication or storage.
+  app.get(apiVersionPath, (context) => buildVersionResponse(context.env));
   app.use(
     "*",
     observe(

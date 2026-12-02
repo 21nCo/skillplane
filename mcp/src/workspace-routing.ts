@@ -7,7 +7,11 @@ import {
   createWorkspaceRoutingAssertions,
   logWorkspaceRoutingEvent,
 } from "@skillplane/control-plane";
-import { parseRuntimeConfig, type RuntimeBindings } from "@skillplane/config";
+import {
+  buildVersionResponse,
+  parseRuntimeConfig,
+  type RuntimeBindings,
+} from "@skillplane/config";
 import { McpToolError } from "@skillplane/mcp-schema";
 import type { ApiServiceProvider, ApiServices } from "@skillplane/api";
 import {
@@ -385,6 +389,9 @@ export function createRoutedMcpApplication<Context>(input: {
 }): McpApplication<Context> {
   return {
     async fetch(incoming, bindings, context) {
+      if (incoming.method === "GET" && new URL(incoming.url).pathname === "/version") {
+        return buildVersionResponse(bindings);
+      }
       const runtime = parseRuntimeConfig(bindings, { authentication: "oauth-only" });
       const request =
         runtime.deployment.role === "cell" ? incoming : cleanPublicRequest(incoming);

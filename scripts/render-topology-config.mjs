@@ -2,10 +2,12 @@
 
 import { resolve } from "node:path";
 import {
+  buildVersionVariables,
   isMain,
   portablePath,
   productionPostHogHost,
   productionPostHogProxyHost,
+  productionReleaseTag,
   publicTurnstileSiteKey,
   requireEnvironment,
   requireHyperdriveId,
@@ -65,6 +67,9 @@ export async function renderTopologyDeploymentConfigs(options = {}) {
   );
   const configs = await createCloudflareTopologyConfigs({
     manifest,
+    buildVariables: buildVersionVariables(
+      process.env.SKILLPLANE_RELEASE_TAG?.trim() ? productionReleaseTag() : "",
+    ),
     controlHyperdriveId,
     publicBucketName,
     cells,

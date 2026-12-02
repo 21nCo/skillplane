@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { describe, it } from "node:test";
 import {
   createCloudflareTopologyConfigs,
@@ -229,7 +230,7 @@ describe("multi-cell Cloudflare topology adapter", () => {
   });
 });
 
-it("reports bucket identities matching every generated Worker binding", async () => {
+it("reports bucket identities and build metadata on every generated Worker", async (t) => {
   const { renderTopologyDeploymentConfigs } =
     await import("./render-topology-config.mjs");
   const manifest = await readProductionTopology();
@@ -242,6 +243,16 @@ it("reports bucket identities matching every generated Worker binding", async ()
       },
     ]),
   );
+  const tag = "skillplane-cloudflare-v0.0.0-test";
+  const originalTag = process.env.SKILLPLANE_RELEASE_TAG;
+  t.after(() => {
+    if (originalTag === undefined) delete process.env.SKILLPLANE_RELEASE_TAG;
+    else process.env.SKILLPLANE_RELEASE_TAG = originalTag;
+  });
+  process.env.SKILLPLANE_RELEASE_TAG = tag;
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
   const rendered = await renderTopologyDeploymentConfigs({
     manifest,
     cells,
@@ -258,7 +269,12 @@ it("reports bucket identities matching every generated Worker binding", async ()
       Object.entries(cells).map(([region, cell]) => [region, cell.bucketName]),
     ),
   );
+  const builtAt = rendered.outputs[0].config.vars.SKILLPLANE_BUILT_AT;
+  assert.equal(new Date(builtAt).toISOString(), builtAt);
   for (const output of rendered.outputs) {
+    assert.equal(output.config.vars.SKILLPLANE_RELEASE_TAG, tag);
+    assert.equal(output.config.vars.SKILLPLANE_SOURCE_COMMIT, commit);
+    assert.equal(output.config.vars.SKILLPLANE_BUILT_AT, builtAt);
     const names = (output.config.r2_buckets ?? [])
       .map((binding) => binding.bucket_name)
       .sort();

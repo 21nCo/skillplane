@@ -158,6 +158,7 @@ export async function createCloudflareTopologyConfigs(input) {
     throw new Error("A production Turnstile site key is required");
   }
   const sharedVariables = {
+    ...input.buildVariables,
     RUNTIME_ENV: runtimeEnvironment,
     DATABASE_ADAPTER: "postgres",
     OAUTH_ISSUER: manifest.public.appAuthority,
@@ -287,6 +288,7 @@ export async function createCloudflareTopologyConfigs(input) {
             ? {
                 datafn: {
                   ...workerBase(names.datafn(cell.regionId), "datafn", {
+                    ...input.buildVariables,
                     SKILLPLANE_TOPOLOGY: topology,
                     SKILLPLANE_REGION_ID: cell.regionId,
                     SKILLPLANE_ROLE: "cell",

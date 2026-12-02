@@ -1,5 +1,6 @@
 import { DatafnRoutingError } from "@datafn/server";
 import { parseRuntimeConfig, type RuntimeBindings } from "@skillplane/config";
+import { apiVersionPath } from "./version.js";
 import {
   createPostgresResourceRoutingDirectory,
   createPostgresRoutingReplayStore,
@@ -332,6 +333,12 @@ export function createRoutedApiApplication(input: {
 }): FetchApplication {
   return {
     async fetch(incoming, bindings) {
+      if (
+        incoming.method === "GET" &&
+        new URL(incoming.url).pathname === apiVersionPath
+      ) {
+        return await input.local.fetch(incoming, bindings);
+      }
       const runtime = parseRuntimeConfig(
         bindings,
         bindings.SKILLPLANE_ROLE === "cell" ? { authentication: "oauth-only" } : {},

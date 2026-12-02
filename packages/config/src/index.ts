@@ -6,6 +6,7 @@ import {
 } from "@skillplane/control-plane";
 
 export type RuntimeEnvironment = "local" | "preview" | "production";
+export { buildVersionResponse } from "./build-version.js";
 
 export interface HyperdriveBinding {
   readonly connectionString: string;
@@ -47,6 +48,9 @@ export interface RuntimeBindings {
   readonly OAUTH_ISSUER?: string;
   readonly OAUTH_RESOURCE?: string;
   readonly SKILLPLANE_ROLE?: string;
+  readonly SKILLPLANE_RELEASE_TAG?: string;
+  readonly SKILLPLANE_SOURCE_COMMIT?: string;
+  readonly SKILLPLANE_BUILT_AT?: string;
   readonly SKILLPLANE_REGION_ID?: string;
   readonly SKILLPLANE_TOPOLOGY?: string;
   readonly WORKSPACE_ROUTING_KEYS?: string;

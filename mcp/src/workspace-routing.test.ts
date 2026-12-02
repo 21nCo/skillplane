@@ -7,6 +7,50 @@ import {
   resolveMcpWorkspaceBatch,
 } from "./workspace-routing.js";
 
+it.each([
+  {
+    bindings: {
+      SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
+      SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
+      SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+      RUNTIME_ENV: "production",
+    },
+    version: {
+      tag: "skillplane-cloudflare-v0.0.0-test",
+      commit: "b".repeat(40),
+      builtAt: "2026-07-26T00:00:00.000Z",
+    },
+  },
+  {
+    bindings: {
+      SKILLPLANE_RELEASE_TAG: "",
+      SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
+      SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+    },
+    version: { tag: null, commit: "b".repeat(40), builtAt: "2026-07-26T00:00:00.000Z" },
+  },
+  { bindings: {}, version: { tag: null, commit: null, builtAt: null } },
+])(
+  "serves the public Worker version without initializing the MCP server",
+  async ({ bindings, version }) => {
+    const unexpected = () => {
+      throw new Error("Version must not initialize MCP services");
+    };
+    const app = createRoutedMcpApplication({
+      local: { fetch: unexpected },
+      services: unexpected,
+    });
+    const response = await app.fetch(new Request("http://localhost/version"), bindings);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      ...version,
+      repository: "https://github.com/21nCo/skillplane",
+    });
+  },
+);
+
 function call(name: string, arguments_: Record<string, unknown> = {}) {
   return new Request("https://mcp.skillplane.dev/mcp", {
     method: "POST",

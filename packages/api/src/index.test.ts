@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createApiApp, MIDDLEWARE_ORDER } from "./index.js";
+import { describe, expect, it, vi } from "vitest";
+import { createApiApp, createRoutedApiApplication, MIDDLEWARE_ORDER } from "./index.js";
 
 const fixedNow = () => new Date("2026-07-26T00:00:00.000Z");
 const fixedRequestId = () => "req_phase_01";
@@ -14,6 +14,46 @@ const readyResult = {
 } as const;
 
 describe("createApiApp", () => {
+  it.each([
+    {
+      bindings: {
+        SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
+        SKILLPLANE_SOURCE_COMMIT: "a".repeat(40),
+        SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+        RUNTIME_ENV: "production",
+      },
+      version: {
+        tag: "skillplane-cloudflare-v0.0.0-test",
+        commit: "a".repeat(40),
+        builtAt: "2026-07-26T00:00:00.000Z",
+      },
+    },
+    { bindings: {}, version: { tag: null, commit: null, builtAt: null } },
+  ])(
+    "serves the public version before runtime and service setup",
+    async ({ bindings, version }) => {
+      const services = vi.fn(() => {
+        throw new Error("Version must not initialize services");
+      });
+      const app = createRoutedApiApplication({
+        local: createApiApp({ getServices: services }),
+        services,
+      });
+      const response = await app.fetch(
+        new Request("http://localhost/api/v1/version"),
+        bindings,
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual({
+        ...version,
+        repository: "https://github.com/21nCo/skillplane",
+      });
+      expect(services).not.toHaveBeenCalled();
+    },
+  );
+
   it("serves liveness without calling dependency readiness", async () => {
     let readinessCalled = false;
     const app = createApiApp({

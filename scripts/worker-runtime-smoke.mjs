@@ -6,6 +6,7 @@
 // or a RequestInit value that workerd rejects. Requires a built app
 // (`pnpm build` or `pnpm deploy:check`).
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -29,6 +30,12 @@ const database = process.env.SKILLPLANE_SMOKE_DATABASE_URL;
 async function appWorker() {
   if (!existsSync(`${app}.svelte-kit/cloudflare/_worker.js`))
     throw new Error("Build the app before running the Worker smoke test");
+  const version = {
+    tag: "skillplane-cloudflare-v0.0.0-test",
+    commit: "a".repeat(40),
+    builtAt: "2026-07-26T00:00:00.000Z",
+    repository: "https://github.com/21nCo/skillplane",
+  };
   const worker = await unstable_startWorker({
     config: `${app}wrangler.jsonc`,
     build: { bundle: true },
@@ -40,6 +47,9 @@ async function appWorker() {
         DATABASE_ADAPTER: "postgres",
         DATABASE_URL: database ?? "postgres://smoke:smoke@127.0.0.1:9/skillplane",
         AUTH_MODE: "disabled",
+        SKILLPLANE_RELEASE_TAG: version.tag,
+        SKILLPLANE_SOURCE_COMMIT: version.commit,
+        SKILLPLANE_BUILT_AT: version.builtAt,
       }).map(([name, value]) => [name, { type: "plain_text", value }]),
     ),
     dev: {
@@ -52,6 +62,16 @@ async function appWorker() {
   });
   try {
     await worker.ready;
+    for (const path of ["/version", "/api/v1/version"]) {
+      const response = await worker.fetch(`http://localhost${path}`);
+      const body = await response.json();
+      check(
+        response.status === 200 &&
+          response.headers.get("cache-control") === "no-store" &&
+          isDeepStrictEqual(body, version),
+        `app Worker GET ${path} exposes exactly the build metadata -> ${response.status}`,
+      );
+    }
     // A Worker that fails at module load or throws past the app answers with
     // workerd's plain "Internal Error" (Cloudflare 1101), never an app envelope.
     const handled = (status, body) =>

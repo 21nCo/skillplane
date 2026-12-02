@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  buildVersionVariables,
   capture,
   captureWrangler,
   parseDirectPostgresUrl,
@@ -415,6 +416,7 @@ export async function renderDevelopmentConfigs(options = {}) {
   const siteKey = options.siteKey ?? developmentSiteKey();
   const postHogProjectToken =
     options.postHogProjectToken ?? developmentPostHogProjectToken();
+  const buildVariables = buildVersionVariables();
   const rendered = {};
   for (const [kind, worker] of Object.entries(developmentWorkers)) {
     const template = JSON.parse(await readFile(worker.template, "utf8"));
@@ -439,6 +441,7 @@ export async function renderDevelopmentConfigs(options = {}) {
       hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdriveId }],
       vars: {
         ...template.vars,
+        ...buildVariables,
         ...(kind === "app"
           ? {
               PUBLIC_TURNSTILE_SITE_KEY: siteKey,
