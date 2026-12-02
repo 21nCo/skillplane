@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
+  existsSync,
   mkdtempSync,
   rmSync,
   realpathSync,
@@ -22,6 +24,74 @@ beforeAll(() => {
   execFileSync(process.execPath, ["build.mjs"], { cwd: packageRoot });
 });
 describe("packaged global CLI", () => {
+  it("prints the package version from a standalone executable", () => {
+    const root = mkdtempSync(join(tmpdir(), "skillplane-cli-version-"));
+    roots.push(root);
+    const standalone = join(root, "skillplane.mjs");
+    copyFileSync(cli, standalone);
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    for (const flag of ["--version", "-v"]) {
+      const text = execFileSync(process.execPath, [standalone, flag], {
+        encoding: "utf8",
+      });
+      expect(text.trim()).toBe(manifest.version);
+    }
+  });
+
+  it("prints scoped help for the root and every command without creating state", () => {
+    const root = mkdtempSync(join(tmpdir(), "skillplane-cli-help-"));
+    roots.push(root);
+    const state = join(root, "unused-state");
+    const commands = [
+      "init",
+      "configure",
+      "profile",
+      "profile add",
+      "profile list",
+      "list",
+      "create",
+      "amend",
+      "candidates",
+      "decide",
+      "retrieve",
+      "export",
+      "export --git",
+      "import",
+      "sync",
+      "resolve",
+      "approve-trust",
+      "instructions",
+      "instructions adopt",
+      "rollback",
+      "uninstall",
+      "doctor",
+      "usage",
+      "usage-upload",
+      "usage-record",
+      "usage-consent",
+    ];
+    for (const flag of ["--help", "-h"]) {
+      const run = (command: string[]) =>
+        execFileSync(process.execPath, [cli, "--home", state, ...command, flag], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      const rootHelp = run([]);
+      expect(rootHelp).toContain("--version, -v");
+      for (const command of commands) {
+        const text = run(command.split(" "));
+        expect(rootHelp, command).toContain(`  ${command} `);
+        expect(text, command).toContain(`  ${command} `);
+        if (command !== "doctor")
+          expect(text, command).not.toContain("  doctor [--online]");
+      }
+      expect(run(["profile", "add"])).not.toContain("  profile list ");
+    }
+    expect(existsSync(state)).toBe(false);
+  }, 30_000);
+
   it("installs and completes offline initialization, creation, invocation, export and diagnostics", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-")));
     roots.push(root);
