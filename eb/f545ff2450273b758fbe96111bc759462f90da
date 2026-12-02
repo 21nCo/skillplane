@@ -1,0 +1,19 @@
+mcp/src/client-profiles.test.ts
+  s_b638d2df679985::t_ce6ff1bb95a1b2 245-266,268-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebf545ff2450273b758fbe96111bc759462f90da",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
