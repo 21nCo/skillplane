@@ -1,0 +1,24 @@
+mcp/tests/support/client-profile-contract.ts
+  s_b638d2df679985::t_69a6ed34f4f2dd 799-804,844
+  s_b638d2df679985::t_60677d7ccd40c2 818-823
+  s_b638d2df679985::t_bd70b5e0229241 27-30,786-793,795-798,805-817,824-843,845-850
+mcp/src/client-profiles.test.ts
+  s_b638d2df679985::t_ce6ff1bb95a1b2 241-262,264-304
+  s_b638d2df679985::t_a264a1cdfc86cc 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8d2f297ca85148de22914a53b6115bfa8f21c2c",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
