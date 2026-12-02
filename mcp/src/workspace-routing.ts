@@ -7,7 +7,11 @@ import {
   createWorkspaceRoutingAssertions,
   logWorkspaceRoutingEvent,
 } from "@skillplane/control-plane";
-import { parseRuntimeConfig, type RuntimeBindings } from "@skillplane/config";
+import {
+  buildVersionResponse,
+  parseRuntimeConfig,
+  type RuntimeBindings,
+} from "@skillplane/config";
 import { McpToolError } from "@skillplane/mcp-schema";
 import type { ApiServiceProvider, ApiServices } from "@skillplane/api";
 import {
@@ -383,7 +387,7 @@ export function createRoutedMcpApplication<Context>(input: {
   readonly local: McpApplication<Context>;
   readonly services: ApiServiceProvider;
 }): McpApplication<Context> {
-  return {
+  const routed: McpApplication<Context> = {
     async fetch(incoming, bindings, context) {
       const runtime = parseRuntimeConfig(bindings, { authentication: "oauth-only" });
       const request =
@@ -511,6 +515,18 @@ export function createRoutedMcpApplication<Context>(input: {
           "Workspace routing is temporarily unavailable",
         ).response();
       }
+    },
+  };
+  return {
+    fetch(incoming, bindings, context) {
+      if (
+        (incoming.method === "GET" || incoming.method === "HEAD") &&
+        new URL(incoming.url).pathname === "/version"
+      ) {
+        const response = buildVersionResponse(bindings);
+        return incoming.method === "HEAD" ? new Response(null, response) : response;
+      }
+      return routed.fetch(incoming, bindings, context);
     },
   };
 }

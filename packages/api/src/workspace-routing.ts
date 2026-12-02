@@ -1,5 +1,6 @@
 import { DatafnRoutingError } from "@datafn/server";
 import { parseRuntimeConfig, type RuntimeBindings } from "@skillplane/config";
+import { versionPaths } from "./version.js";
 import {
   createPostgresResourceRoutingDirectory,
   createPostgresRoutingReplayStore,
@@ -330,7 +331,7 @@ export function createRoutedApiApplication(input: {
   readonly local: FetchApplication;
   readonly services: ApiServiceProvider;
 }): FetchApplication {
-  return {
+  const routed: FetchApplication = {
     async fetch(incoming, bindings) {
       const runtime = parseRuntimeConfig(
         bindings,
@@ -505,6 +506,17 @@ export function createRoutedApiApplication(input: {
       } finally {
         await input.services.release?.(services);
       }
+    },
+  };
+  return {
+    fetch(incoming, bindings) {
+      if (
+        (incoming.method === "GET" || incoming.method === "HEAD") &&
+        versionPaths.includes(new URL(incoming.url).pathname)
+      ) {
+        return input.local.fetch(cleanPublicRequest(incoming), bindings);
+      }
+      return routed.fetch(incoming, bindings);
     },
   };
 }

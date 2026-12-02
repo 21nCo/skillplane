@@ -7,6 +7,62 @@ import {
   resolveMcpWorkspaceBatch,
 } from "./workspace-routing.js";
 
+it.each([
+  {
+    scenario: "with release metadata",
+    bindings: {
+      SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
+      SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
+      SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+      RUNTIME_ENV: "production",
+    },
+    version: {
+      tag: "skillplane-cloudflare-v0.0.0-test",
+      commit: "b".repeat(40),
+      builtAt: "2026-07-26T00:00:00.000Z",
+    },
+  },
+  {
+    scenario: "with an empty development tag",
+    bindings: {
+      SKILLPLANE_RELEASE_TAG: "",
+      SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
+      SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+    },
+    version: { tag: null, commit: "b".repeat(40), builtAt: "2026-07-26T00:00:00.000Z" },
+  },
+  {
+    scenario: "without metadata",
+    bindings: {},
+    version: { tag: null, commit: null, builtAt: null },
+  },
+])(
+  "serves the public Worker version $scenario without initializing the MCP server",
+  async ({ bindings, version }) => {
+    const unexpected = () => {
+      throw new Error("Version must not initialize MCP services");
+    };
+    const app = createRoutedMcpApplication({
+      local: { fetch: unexpected },
+      services: unexpected,
+    });
+    const url = "http://localhost/version";
+    const response = await app.fetch(new Request(url), bindings);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      ...version,
+      repository: "https://github.com/21nCo/skillplane",
+    });
+
+    const head = await app.fetch(new Request(url, { method: "HEAD" }), bindings);
+    expect(head.status).toBe(200);
+    expect(head.headers.get("cache-control")).toBe("no-store");
+    expect(await head.text()).toBe("");
+  },
+);
+
 function call(name: string, arguments_: Record<string, unknown> = {}) {
   return new Request("https://mcp.skillplane.dev/mcp", {
     method: "POST",

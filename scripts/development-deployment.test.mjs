@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { topologySecrets } from "./lib/development-topology-secrets.mjs";
 import { developmentTopologyDatabases } from "./lib/development-topology-deployment.mjs";
@@ -68,6 +69,11 @@ describe("development deployment isolation", () => {
     assert.notEqual(developmentIssuer, productionIssuer);
     assert.notEqual(developmentResource, productionResource);
     assert.deepEqual(Object.keys(rendered.configs).sort(), ["app", "mcp"]);
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+    const builtAt = rendered.configs.app.vars.SKILLPLANE_BUILT_AT;
+    assert.equal(new Date(builtAt).toISOString(), builtAt);
     for (const [kind, config] of Object.entries(rendered.configs)) {
       assert.equal(config.name, developmentWorkers[kind].name);
       assert.equal(config.hyperdrive[0].id, id);
@@ -75,6 +81,9 @@ describe("development deployment isolation", () => {
       assert.equal(config.vars.OAUTH_ISSUER, developmentIssuer);
       assert.equal(config.vars.OAUTH_RESOURCE, developmentResource);
       assert.equal(config.vars.RUNTIME_ENV, "preview");
+      assert.equal(config.vars.SKILLPLANE_RELEASE_TAG, "");
+      assert.equal(config.vars.SKILLPLANE_SOURCE_COMMIT, commit);
+      assert.equal(config.vars.SKILLPLANE_BUILT_AT, builtAt);
       assert.notEqual(config.name, workers[kind].name);
     }
     assert.equal(

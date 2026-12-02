@@ -6,6 +6,7 @@ import {
 } from "@skillplane/control-plane";
 
 export type RuntimeEnvironment = "local" | "preview" | "production";
+export { buildVersionResponse } from "./build-version.js";
 
 export interface HyperdriveBinding {
   readonly connectionString: string;
@@ -47,6 +48,9 @@ export interface RuntimeBindings {
   readonly OAUTH_ISSUER?: string;
   readonly OAUTH_RESOURCE?: string;
   readonly SKILLPLANE_ROLE?: string;
+  readonly SKILLPLANE_RELEASE_TAG?: string;
+  readonly SKILLPLANE_SOURCE_COMMIT?: string;
+  readonly SKILLPLANE_BUILT_AT?: string;
   readonly SKILLPLANE_REGION_ID?: string;
   readonly SKILLPLANE_TOPOLOGY?: string;
   readonly WORKSPACE_ROUTING_KEYS?: string;
@@ -264,10 +268,15 @@ function parseEmailSender(
         ? "no-reply@skillplane-auth.21n.dev"
         : "no-reply@auth-dev.skillplane.dev";
   const normalized = value?.trim();
-  const address = normalized
-    ? (/^[^<>\r\n]+\s*<([^\s<>@]+@[^\s<>@]+)>$/.exec(normalized)?.[1] ??
-      /^([^\s<>@]+@[^\s<>@]+)$/.exec(normalized)?.[1])
-    : undefined;
+  const openingBracket = normalized?.indexOf("<") ?? -1;
+  let address = normalized;
+  if (normalized && openingBracket >= 0) {
+    const displayName = normalized.slice(0, openingBracket).trimEnd();
+    address =
+      displayName && !/[>\r\n]/u.test(displayName) && normalized.endsWith(">")
+        ? normalized.slice(openingBracket + 1, -1)
+        : undefined;
+  }
   if (!normalized || address?.toLowerCase() !== expectedAddress) {
     missing.push("SKILLPLANE_OTP_FROM");
     return null;
