@@ -68,6 +68,7 @@ describe("migration chain", () => {
       "0054_regional_artifact_kind.sql",
       "0055_regional_background_jobs.sql",
       "0056_regional_github_installations.sql",
+      "0057_control_authfn_otp_email_index.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -77,7 +78,11 @@ describe("migration chain", () => {
       expect(migration.sql.trim().length).toBeGreaterThan(100);
       expect(migration.roles.length).toBeGreaterThan(0);
     }
-    expect(migrations.at(-1)?.roles).toEqual(["combined", "regional"]);
+    expect(
+      migrations.find(
+        (migration) => migration.id === "0057_control_authfn_otp_email_index.sql",
+      )?.roles,
+    ).toEqual(["combined", "control"]);
   });
 
   it("guards destructive test reset targets", () => {

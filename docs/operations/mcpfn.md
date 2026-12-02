@@ -111,7 +111,8 @@ and also reports enclosing subschemas and an `additionalProperties` failure for
 a declared property whose value was invalid. `mcp/src/schema-issues.ts`
 reduces both engines' issues to leaf failures, rebuilds each message
 from structural fields only, and sorts them. It also drops an `anyOf` branch's
-rejection of a property that a sibling branch declares, and restores the empty
+rejection of a property that a sibling branch declares in the registered
+schema, and restores the empty
 property name `""`, which McpFn omits. Ajv stops at the first failure, so Node
 can report fewer issues for the same invalid call. The client result and the
 evidence event both use this normalized form, so a declared property is never

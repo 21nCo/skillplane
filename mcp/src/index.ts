@@ -43,7 +43,7 @@ import {
 } from "./client-profiles.js";
 import { verifyDownloadGrant } from "./downloads.js";
 import { McpCursorCodec } from "./pagination.js";
-import { createSkillplaneMcpServer } from "./server.js";
+import { createSkillplaneMcpServer, skillplaneMcpDeclaration } from "./server.js";
 import { resolveSkill, resolveVersion } from "./tools/resolve.js";
 import { loadExactCanonicalBundle } from "./tools/retrieve.js";
 import { createRoutedMcpApplication } from "./workspace-routing.js";
@@ -56,6 +56,8 @@ import {
 
 const MCP_ISSUER = "https://app.skillplane.dev";
 const MCP_RESOURCE = "https://mcp.skillplane.dev/mcp";
+const inputSchemaForTool = (tool: string) =>
+  skillplaneMcpDeclaration.registry.getListedTool(tool)?.inputSchema;
 
 const BRAND_CACHE_CONTROL = "public, max-age=604800, immutable";
 
@@ -505,8 +507,11 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             return statelessMethodNotAllowedResponse();
           }
           const requestId = `mcp-request:${crypto.randomUUID()}`;
-          const { request: protocolRequest, calledTools } =
-            await prepareMcpToolCallRequest(request, identity);
+          const {
+            request: protocolRequest,
+            calledTools,
+            toolCallsById,
+          } = await prepareMcpToolCallRequest(request, identity);
           const runtime = createRuntime(
             currentServices,
             identity,
@@ -516,7 +521,11 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             requestId,
           );
           const server = createSkillplaneMcpServer(runtime, {
-            evidence: skillplaneDiagnosticEvidence({ requestId, identity }),
+            evidence: skillplaneDiagnosticEvidence({
+              requestId,
+              identity,
+              inputSchemaForTool,
+            }),
             calledTools,
           });
           const posthog = resolvePostHog(context.env);
@@ -537,7 +546,12 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
           });
           const response = await protocolHandler(protocolRequest, handleOptions);
           const protocolResponse = secureProtocolResponse(
-            await finalizeMcpProtocolResponse(response, identity),
+            await finalizeMcpProtocolResponse(
+              response,
+              identity,
+              toolCallsById,
+              inputSchemaForTool,
+            ),
           );
           // Correlates client-visible failures with mcp.tool.rejected_before_handler.
           protocolResponse.headers.set("x-skillplane-request-id", requestId);

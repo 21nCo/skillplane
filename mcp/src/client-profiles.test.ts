@@ -493,6 +493,12 @@ describe("pre-validation normalization", () => {
       { query: "q", workspace: { id: WORKSPACE.id } },
     ]);
     expect(prepared.calledTools).toEqual(new Set(["skills_list", "skills_search"]));
+    expect(prepared.toolCallsById).toEqual(
+      new Map([
+        [1, "skills_list"],
+        [2, "skills_search"],
+      ]),
+    );
   });
 
   it("narrows the catalog only for requests made entirely of tool calls", async () => {

@@ -621,6 +621,33 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
       },
     );
 
+    it("reports unknown selector keys in the response and its diagnostic event", async () => {
+      const target = harness({ kind: "oauth", clientId: GENERIC_CLIENT_ID });
+      const logs = captureInfoLogs();
+      const response = await rawCall(
+        target,
+        toolCall("skills_list", {
+          workspace: { id: WORKSPACE.id, extra: SECRET_VALUE },
+        }),
+      );
+      const { body, error } = await protocolToolError(response);
+      expect(error.details.issues).toContainEqual(
+        expect.objectContaining({
+          instancePath: "/workspace",
+          keyword: "additionalProperties",
+          rejectedProperty: "extra",
+        }),
+      );
+      expect(diagnosticEvents(logs)).toEqual([
+        expect.objectContaining({
+          requestId: response.headers.get("x-skillplane-request-id"),
+          issues: structuralIssues(error.details.issues),
+        }),
+      ]);
+      expect(body).not.toContain(SECRET_VALUE);
+      expect(logs.join("\n")).not.toContain(SECRET_VALUE);
+    });
+
     it("names a rejected property whose name is empty", async () => {
       const target = harness({ kind: "oauth", clientId: GENERIC_CLIENT_ID });
       const logs = captureInfoLogs();

@@ -34,7 +34,7 @@ function issuesFor(
   if (!schema) throw new Error(`${tool} is not registered`);
   const validate = createSchemaCompiler(engine).compile(schema);
   expect(validate({ caller: DECLARED_CALLER, ...args })).toBe(false);
-  return normalizeMcpSchemaIssues(formatMcpFnSchemaIssues(validate.errors));
+  return normalizeMcpSchemaIssues(formatMcpFnSchemaIssues(validate.errors), schema);
 }
 
 describe("schema issue normalization", () => {
@@ -53,35 +53,38 @@ describe("schema issue normalization", () => {
     },
   );
 
-  it("names only undeclared properties as rejected", () => {
-    expect(
-      issuesFor("cfworker", "skills_list", { workspace: { id: "w" }, limit: BOUND }),
-    ).not.toContainEqual(expect.objectContaining({ rejectedProperty: "limit" }));
-    expect(
-      issuesFor("cfworker", "skills_list", { workspace: { id: "w", extra: SECRET } }),
-    ).toEqual(
-      expect.arrayContaining([
+  it.each(["ajv", "cfworker"] as const)(
+    "names only undeclared properties with %s",
+    (engine) => {
+      expect(
+        issuesFor(engine, "skills_list", { workspace: { id: "w" }, limit: BOUND }),
+      ).not.toContainEqual(expect.objectContaining({ rejectedProperty: "limit" }));
+      expect(
+        issuesFor(engine, "skills_list", { workspace: { id: "w", extra: SECRET } }),
+      ).toContainEqual(
         expect.objectContaining({
+          instancePath: "/workspace",
           schemaPath: "#/properties/workspace/anyOf/0/additionalProperties",
           rejectedProperty: "extra",
         }),
-      ]),
-    );
-  });
+      );
+    },
+  );
 
-  it("restores an empty rejected property name on both engines", () => {
-    for (const engine of ["ajv", "cfworker"] as const) {
+  it.each(["ajv", "cfworker"] as const)(
+    "restores an empty rejected property name with %s",
+    (engine) => {
       expect(
-        issuesFor(engine, "skills_list", { workspace: { id: "w" }, "": SECRET }),
+        issuesFor(engine, "skills_list", { workspace: { id: "w", "": SECRET } }),
       ).toContainEqual(
         expect.objectContaining({
-          instancePath: "/",
-          schemaPath: "#/additionalProperties",
+          instancePath: "/workspace",
+          schemaPath: "#/properties/workspace/anyOf/0/additionalProperties",
           rejectedProperty: "",
         }),
       );
-    }
-  });
+    },
+  );
 
   it("never reports a property declared by a sibling selector branch as unknown", () => {
     for (const engine of ["ajv", "cfworker"] as const) {
