@@ -1,0 +1,19 @@
+mcp/tests/support/client-profile-contract.ts
+  s_b638d2df679985::t_b73edb7db6a0da 493,555
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aec2b687047d9a075c27d8e2c954892b833e9783",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
