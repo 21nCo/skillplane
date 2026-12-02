@@ -10,8 +10,8 @@ test("the repository publishes its private reporting channels and disclosure ter
   for (const detail of [
     contact,
     advisoryUrl,
-    "90 days",
-    "14 days",
+    "within 90 days",
+    "within 14 days",
     "https://skillplane.dev/security",
   ]) {
     assert.ok(policy.includes(detail), `Security policy must include ${detail}`);
