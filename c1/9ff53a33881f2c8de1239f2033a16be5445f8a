@@ -1,0 +1,19 @@
+docs/tests/security-policy.test.mjs
+  s_bc8e1b6c4a5d13::t_1887b1199ac717 2,4,8-19,21,24-26,28-31,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c19ff53a33881f2c8de1239f2033a16be5445f8a",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
