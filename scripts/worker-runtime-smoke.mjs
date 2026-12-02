@@ -9,6 +9,7 @@ import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { devNull } from "node:os";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig, unstable_startWorker } from "wrangler";
 
@@ -113,16 +114,25 @@ async function appWorker() {
 
 async function appWorkerWithOnlyAssets() {
   const config = unstable_readConfig({ config: `${app}wrangler.jsonc` });
-  await withAppWorker(
-    { config: { ...config, vars: {}, r2_buckets: [] }, envFiles: [] },
-    (worker) =>
-      checkAppVersion(worker, {
-        tag: null,
-        commit: null,
-        builtAt: null,
-        repository: "https://github.com/21nCo/skillplane",
-      }),
-  );
+  const includeProcessEnv = process.env.CLOUDFLARE_INCLUDE_PROCESS_ENV;
+  process.env.CLOUDFLARE_INCLUDE_PROCESS_ENV = "false";
+  try {
+    // A named empty input also disables Wrangler's .dev.vars fallback.
+    await withAppWorker(
+      { config: { ...config, vars: {}, r2_buckets: [] }, envFiles: [devNull] },
+      (worker) =>
+        checkAppVersion(worker, {
+          tag: null,
+          commit: null,
+          builtAt: null,
+          repository: "https://github.com/21nCo/skillplane",
+        }),
+    );
+  } finally {
+    if (includeProcessEnv === undefined)
+      delete process.env.CLOUDFLARE_INCLUDE_PROCESS_ENV;
+    else process.env.CLOUDFLARE_INCLUDE_PROCESS_ENV = includeProcessEnv;
+  }
 }
 
 function blobSha(bytes) {
