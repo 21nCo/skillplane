@@ -331,14 +331,8 @@ export function createRoutedApiApplication(input: {
   readonly local: FetchApplication;
   readonly services: ApiServiceProvider;
 }): FetchApplication {
-  return {
+  const routed: FetchApplication = {
     async fetch(incoming, bindings) {
-      if (
-        incoming.method === "GET" &&
-        new URL(incoming.url).pathname === apiVersionPath
-      ) {
-        return await input.local.fetch(incoming, bindings);
-      }
       const runtime = parseRuntimeConfig(
         bindings,
         bindings.SKILLPLANE_ROLE === "cell" ? { authentication: "oauth-only" } : {},
@@ -512,6 +506,17 @@ export function createRoutedApiApplication(input: {
       } finally {
         await input.services.release?.(services);
       }
+    },
+  };
+  return {
+    fetch(incoming, bindings) {
+      if (
+        incoming.method === "GET" &&
+        new URL(incoming.url).pathname === apiVersionPath
+      ) {
+        return input.local.fetch(incoming, bindings);
+      }
+      return routed.fetch(incoming, bindings);
     },
   };
 }

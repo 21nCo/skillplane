@@ -387,11 +387,8 @@ export function createRoutedMcpApplication<Context>(input: {
   readonly local: McpApplication<Context>;
   readonly services: ApiServiceProvider;
 }): McpApplication<Context> {
-  return {
+  const routed: McpApplication<Context> = {
     async fetch(incoming, bindings, context) {
-      if (incoming.method === "GET" && new URL(incoming.url).pathname === "/version") {
-        return buildVersionResponse(bindings);
-      }
       const runtime = parseRuntimeConfig(bindings, { authentication: "oauth-only" });
       const request =
         runtime.deployment.role === "cell" ? incoming : cleanPublicRequest(incoming);
@@ -518,6 +515,14 @@ export function createRoutedMcpApplication<Context>(input: {
           "Workspace routing is temporarily unavailable",
         ).response();
       }
+    },
+  };
+  return {
+    fetch(incoming, bindings, context) {
+      if (incoming.method === "GET" && new URL(incoming.url).pathname === "/version") {
+        return buildVersionResponse(bindings);
+      }
+      return routed.fetch(incoming, bindings, context);
     },
   };
 }

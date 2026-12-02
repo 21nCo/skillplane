@@ -51,16 +51,18 @@ async function withAppWorker(options, verify) {
 }
 
 async function checkAppVersion(worker, version) {
-  for (const path of ["/version", "/api/v1/version"]) {
-    const response = await worker.fetch(`http://localhost${path}`);
-    const body = await response.json();
-    check(
-      response.status === 200 &&
-        response.headers.get("cache-control") === "no-store" &&
-        isDeepStrictEqual(body, version),
-      `app Worker GET ${path} returns ${version.commit ? "bound" : "empty"} build metadata -> ${response.status}`,
-    );
-  }
+  await Promise.all(
+    ["/version", "/api/v1/version"].map(async (path) => {
+      const response = await worker.fetch(`http://localhost${path}`);
+      const body = await response.json();
+      check(
+        response.status === 200 &&
+          response.headers.get("cache-control") === "no-store" &&
+          isDeepStrictEqual(body, version),
+        `app Worker GET ${path} returns ${version.commit ? "bound" : "empty"} build metadata -> ${response.status}`,
+      );
+    }),
+  );
 }
 
 async function appWorker() {
