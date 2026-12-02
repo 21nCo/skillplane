@@ -49,10 +49,11 @@ with compatibility date `2026-05-03`.
 AuthFn 0.11.0 keeps service API keys explicitly unowned with `userId: null`.
 The AuthFn scope registry uses Skillplane's existing service-principal scopes.
 The workspace override keeps the AuthFn plugins on a single runtime and
-preserves their error classes. Schema version 3 adds an OTP lookup index on
-the control database for recent challenges across OTP purposes. The migration
-allows up to five seconds to acquire the lock and thirty seconds to build the
-index. PostgreSQL rolls back the migration if either timeout is reached.
+preserves their error classes. Schema version 3 adds an OTP lookup index to
+the control and combined databases for recent challenges across OTP purposes.
+The migration allows up to five seconds to acquire the lock and thirty seconds
+to build the index. PostgreSQL rolls back the migration if either timeout is
+reached.
 
 For the SKI-19 rollout, verify real local workerd readiness in addition to
 bundling. Then run the full `pnpm deploy:dev:topology` path, including MCP,
