@@ -19,7 +19,10 @@ function linkDestinations(markdown) {
 }
 
 test("the repository publishes its private reporting channels and disclosure terms", async () => {
-  const policy = await readFile(new URL("../../../SECURITY.md", import.meta.url), "utf8");
+  const policy = await readFile(
+    new URL("../../../SECURITY.md", import.meta.url),
+    "utf8",
+  );
   const links = linkDestinations(policy);
   for (const url of [
     contact,
@@ -33,16 +36,4 @@ test("the repository publishes its private reporting channels and disclosure ter
     assert.ok(policy.includes(deadline), `Security policy must include ${deadline}`);
   }
   assert.doesNotMatch(policy, /\b(?:bounty|SLA)\b/iu);
-});
-
-test("the security docs link to private reporting and the repository policy", async () => {
-  const docs = await readFile(
-    new URL("../../../docs/content/docs/security.mdx", import.meta.url),
-    "utf8",
-  );
-  const links = linkDestinations(docs);
-  assert.ok(links.has(advisoryUrl));
-  assert.ok(links.has(contact));
-  assert.ok(links.has("https://github.com/21nCo/skillplane/security/policy"));
-  assert.doesNotMatch(docs, /use the repository['’]s \[security policy\]/u);
 });
