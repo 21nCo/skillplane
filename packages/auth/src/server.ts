@@ -97,7 +97,8 @@ const apiKeyScopes: Record<string, string[]> = {};
 for (const scope of SERVICE_PRINCIPAL_SCOPES) {
   const separator = scope.indexOf(":");
   const owner = scope.slice(0, separator);
-  (apiKeyScopes[owner] ??= []).push(scope.slice(separator + 1));
+  apiKeyScopes[owner] ??= [];
+  apiKeyScopes[owner].push(scope.slice(separator + 1));
 }
 
 function safeEvent(event: AuthFnEvent): SafeAuthEvent {

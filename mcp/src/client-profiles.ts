@@ -311,6 +311,16 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function inputSchemaForResponse(
+  id: unknown,
+  toolCallsById: ReadonlyMap<string | number, string>,
+  inputSchemaForTool: InputSchemaForTool,
+): McpFnJsonSchema | undefined {
+  if (typeof id !== "string" && typeof id !== "number") return undefined;
+  const tool = toolCallsById.get(id);
+  return tool === undefined ? undefined : inputSchemaForTool(tool);
+}
+
 /**
  * The single post-McpFn wire step: Linear catalog compaction and value-free
  * invalid-argument issues. The body is parsed only when one of them applies.
@@ -345,12 +355,11 @@ export async function finalizeMcpProtocolResponse(
       result.tools = compactLinearToolCatalog(result.tools as Tool[]);
       changed = true;
     }
-    const id = message.id;
-    const tool =
-      typeof id === "string" || typeof id === "number"
-        ? toolCallsById.get(id)
-        : undefined;
-    const schema = tool === undefined ? undefined : inputSchemaForTool(tool);
+    const schema = inputSchemaForResponse(
+      message.id,
+      toolCallsById,
+      inputSchemaForTool,
+    );
     if (normalizeInvalidArgumentsResult(result, schema)) changed = true;
   }
   if (!changed) return new Response(body, response);

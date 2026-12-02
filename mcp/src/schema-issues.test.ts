@@ -43,6 +43,7 @@ describe("schema issue normalization", () => {
     (tool, args) => {
       const ajv = issuesFor("ajv", tool, args);
       const cfworker = issuesFor("cfworker", tool, args);
+      // Ajv stops early, while the Workers compiler can report other failures.
       expect(ajv.length).toBeGreaterThan(0);
       expect(cfworker).toEqual(expect.arrayContaining(ajv));
       const text = JSON.stringify([ajv, cfworker]);
@@ -52,6 +53,16 @@ describe("schema issue normalization", () => {
       expect(text).not.toContain(SECRET.toUpperCase());
     },
   );
+
+  it("preserves the additional Workers diagnostic when Ajv stops early", () => {
+    const args = { workspace_id: SECRET };
+    expect(issuesFor("ajv", "skills_list", args).map((issue) => issue.keyword)).toEqual(
+      ["required"],
+    );
+    expect(
+      issuesFor("cfworker", "skills_list", args).map((issue) => issue.keyword),
+    ).toEqual(["additionalProperties", "required"]);
+  });
 
   it.each(["ajv", "cfworker"] as const)(
     "names only undeclared properties with %s",
@@ -74,15 +85,17 @@ describe("schema issue normalization", () => {
   it.each(["ajv", "cfworker"] as const)(
     "restores an empty rejected property name with %s",
     (engine) => {
-      expect(
-        issuesFor(engine, "skills_list", { workspace: { id: "w", "": SECRET } }),
-      ).toContainEqual(
-        expect.objectContaining({
-          instancePath: "/workspace",
-          schemaPath: "#/properties/workspace/anyOf/0/additionalProperties",
-          rejectedProperty: "",
-        }),
-      );
+      for (const [branch, selector] of [{ id: "w" }, { slug: "w" }].entries()) {
+        expect(
+          issuesFor(engine, "skills_list", { workspace: { ...selector, "": SECRET } }),
+        ).toContainEqual(
+          expect.objectContaining({
+            instancePath: "/workspace",
+            schemaPath: `#/properties/workspace/anyOf/${branch}/additionalProperties`,
+            rejectedProperty: "",
+          }),
+        );
+      }
     },
   );
 

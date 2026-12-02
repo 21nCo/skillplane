@@ -50,7 +50,9 @@ AuthFn 0.11.0 keeps service API keys explicitly unowned with `userId: null`.
 The AuthFn scope registry uses Skillplane's existing service-principal scopes.
 The workspace override keeps the AuthFn plugins on a single runtime and
 preserves their error classes. Schema version 3 adds an OTP lookup index on
-the control database for recent challenges across OTP purposes.
+the control database for recent challenges across OTP purposes. The migration
+allows up to five seconds to acquire the lock and thirty seconds to build the
+index. PostgreSQL rolls back the migration if either timeout is reached.
 
 For the SKI-19 rollout, verify real local workerd readiness in addition to
 bundling. Then run the full `pnpm deploy:dev:topology` path, including MCP,
@@ -210,15 +212,15 @@ material. A locally green conformance run is not a substitute for this proof.
 
 ## Rollback
 
-This migration adds no database migration. App and MCP Worker versions form one
-compatibility set: the app serves the McpFn-backed authorization surface and the
-MCP Worker consumes the corresponding authenticated principal contract. Do not
-roll back only selected source files or add old routes as a fallback.
+App and MCP Worker versions form one compatibility set. The app serves the
+McpFn-backed authorization surface and the MCP Worker consumes the corresponding
+authenticated principal contract. Roll back the recorded Worker pair together.
 
 For a release incident, follow `docs/operations/rollback.md` and use the exact
 recorded Worker versions. Roll back MCP before app, run
 `pnpm smoke:production:release`, and confirm OAuth discovery and an
-authenticated tool call against the restored pair. The content-addressed bundle
-store and PostgreSQL schema remain unchanged. If rollback does not restore the
-flow, roll forward to the recorded release pair and investigate before changing
-token or client records.
+authenticated tool call against the restored pair. Leave the additive OTP
+lookup index from `0057_control_authfn_otp_email_index.sql` and its ledger entry
+in place during a code rollback. If rollback does not restore the flow, roll
+forward to the recorded release pair and investigate before changing token or
+client records.

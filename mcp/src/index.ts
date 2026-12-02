@@ -594,8 +594,8 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
                 ? session.identity.clientId
                 : session.identity.servicePrincipalId,
             scopes: [...session.identity.scopes],
-            // The bearer credential was already verified for this MCP resource.
-            // Workspace scope is carried separately in the authenticated identity.
+            // OAuth verification checks the resource audience. The MCP endpoint
+            // accepts verified service keys under their workspace permissions.
             resourceIds: [resource, ...session.resourceIds],
             ...(session.subject.tenantId ? { tenantId: session.subject.tenantId } : {}),
             ...(session.expiresAt
