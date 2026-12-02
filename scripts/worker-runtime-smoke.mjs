@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { unstable_startWorker } from "wrangler";
+import { unstable_readConfig, unstable_startWorker } from "wrangler";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const app = `${root}app/`;
@@ -27,31 +27,12 @@ const check = (ok, message) => {
 
 const database = process.env.SKILLPLANE_SMOKE_DATABASE_URL;
 
-async function appWorker() {
+async function withAppWorker(options, verify) {
   if (!existsSync(`${app}.svelte-kit/cloudflare/_worker.js`))
     throw new Error("Build the app before running the Worker smoke test");
-  const version = {
-    tag: "skillplane-cloudflare-v0.0.0-test",
-    commit: "a".repeat(40),
-    builtAt: "2026-07-26T00:00:00.000Z",
-    repository: "https://github.com/21nCo/skillplane",
-  };
   const worker = await unstable_startWorker({
-    config: `${app}wrangler.jsonc`,
+    ...options,
     build: { bundle: true },
-    // Local runtime settings. Without SKILLPLANE_SMOKE_DATABASE_URL no database
-    // is reachable: routes that need one must still answer as handled errors.
-    bindings: Object.fromEntries(
-      Object.entries({
-        RUNTIME_ENV: "local",
-        DATABASE_ADAPTER: "postgres",
-        DATABASE_URL: database ?? "postgres://smoke:smoke@127.0.0.1:9/skillplane",
-        AUTH_MODE: "disabled",
-        SKILLPLANE_RELEASE_TAG: version.tag,
-        SKILLPLANE_SOURCE_COMMIT: version.commit,
-        SKILLPLANE_BUILT_AT: version.builtAt,
-      }).map(([name, value]) => [name, { type: "plain_text", value }]),
-    ),
     dev: {
       server: { hostname: "127.0.0.1", port: 0 },
       inspector: false,
@@ -62,37 +43,86 @@ async function appWorker() {
   });
   try {
     await worker.ready;
-    for (const path of ["/version", "/api/v1/version"]) {
-      const response = await worker.fetch(`http://localhost${path}`);
-      const body = await response.json();
-      check(
-        response.status === 200 &&
-          response.headers.get("cache-control") === "no-store" &&
-          isDeepStrictEqual(body, version),
-        `app Worker GET ${path} exposes exactly the build metadata -> ${response.status}`,
-      );
-    }
-    // A Worker that fails at module load or throws past the app answers with
-    // workerd's plain "Internal Error" (Cloudflare 1101), never an app envelope.
-    const handled = (status, body) =>
-      status === 200 ||
-      (database === undefined && status >= 500 && /"code":"[A-Z_]+"/.test(body));
-    for (const [path, accepted] of [
-      ["/auth/session", handled],
-      ["/api/v1/workspaces", (status) => status === 401],
-    ]) {
-      const response = await worker.fetch(`http://localhost${path}`, {
-        redirect: "manual",
-      });
-      const body = await response.text();
-      check(
-        accepted(response.status, body),
-        `app Worker GET ${path} -> ${response.status}${response.status >= 500 ? `: ${body.slice(0, 300)}` : ""}`,
-      );
-    }
+    await verify(worker);
   } finally {
     await worker.dispose();
   }
+}
+
+async function checkAppVersion(worker, version) {
+  for (const path of ["/version", "/api/v1/version"]) {
+    const response = await worker.fetch(`http://localhost${path}`);
+    const body = await response.json();
+    check(
+      response.status === 200 &&
+        response.headers.get("cache-control") === "no-store" &&
+        isDeepStrictEqual(body, version),
+      `app Worker GET ${path} returns ${version.commit ? "bound" : "empty"} build metadata -> ${response.status}`,
+    );
+  }
+}
+
+async function appWorker() {
+  const version = {
+    tag: "skillplane-cloudflare-v0.0.0-test",
+    commit: "a".repeat(40),
+    builtAt: "2026-07-26T00:00:00.000Z",
+    repository: "https://github.com/21nCo/skillplane",
+  };
+  await withAppWorker(
+    {
+      config: `${app}wrangler.jsonc`,
+      // Local runtime settings. Without SKILLPLANE_SMOKE_DATABASE_URL no database
+      // is reachable: routes that need one must still answer as handled errors.
+      bindings: Object.fromEntries(
+        Object.entries({
+          RUNTIME_ENV: "local",
+          DATABASE_ADAPTER: "postgres",
+          DATABASE_URL:
+            database ?? "postgres://smoke:test-password@127.0.0.1:9/skillplane",
+          AUTH_MODE: "disabled",
+          SKILLPLANE_RELEASE_TAG: version.tag,
+          SKILLPLANE_SOURCE_COMMIT: version.commit,
+          SKILLPLANE_BUILT_AT: version.builtAt,
+        }).map(([name, value]) => [name, { type: "plain_text", value }]),
+      ),
+    },
+    async (worker) => {
+      await checkAppVersion(worker, version);
+      // A Worker that fails at module load or throws past the app answers with
+      // workerd's plain "Internal Error" (Cloudflare 1101), never an app envelope.
+      const handled = (status, body) =>
+        status === 200 ||
+        (database === undefined && status >= 500 && /"code":"[A-Z_]+"/.test(body));
+      for (const [path, accepted] of [
+        ["/auth/session", handled],
+        ["/api/v1/workspaces", (status) => status === 401],
+      ]) {
+        const response = await worker.fetch(`http://localhost${path}`, {
+          redirect: "manual",
+        });
+        const body = await response.text();
+        check(
+          accepted(response.status, body),
+          `app Worker GET ${path} -> ${response.status}${response.status >= 500 ? `: ${body.slice(0, 300)}` : ""}`,
+        );
+      }
+    },
+  );
+}
+
+async function appWorkerWithOnlyAssets() {
+  const config = unstable_readConfig({ config: `${app}wrangler.jsonc` });
+  await withAppWorker(
+    { config: { ...config, vars: {}, r2_buckets: [] }, envFiles: [] },
+    (worker) =>
+      checkAppVersion(worker, {
+        tag: null,
+        commit: null,
+        builtAt: null,
+        repository: "https://github.com/21nCo/skillplane",
+      }),
+  );
 }
 
 function blobSha(bytes) {
@@ -326,6 +356,7 @@ async function githubAppSnapshot() {
 
 for (const [name, run] of [
   ["app Worker", appWorker],
+  ["app Worker without runtime configuration", appWorkerWithOnlyAssets],
   ["provider snapshot", providerSnapshot],
   ["GitHub App snapshot", githubAppSnapshot],
 ])

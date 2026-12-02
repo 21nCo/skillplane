@@ -67,6 +67,8 @@ export async function renderTopologyDeploymentConfigs(options = {}) {
   );
   const configs = await createCloudflareTopologyConfigs({
     manifest,
+    // The public Git tag comes from the release workflow. Wrangler also has
+    // its own fallback deployment marker for untagged source.
     buildVariables: buildVersionVariables(
       process.env.SKILLPLANE_RELEASE_TAG?.trim() ? productionReleaseTag() : "",
     ),
