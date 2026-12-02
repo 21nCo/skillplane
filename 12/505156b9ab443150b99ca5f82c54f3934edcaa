@@ -1,0 +1,35 @@
+docs/operations/mcpfn.md
+  s_b638d2df679985::t_dba0a8297417d1 114-115
+mcp/src/client-profiles.test.ts
+  s_b638d2df679985::t_6f842ac259b093 496-501
+mcp/src/client-profiles.ts
+  s_b638d2df679985::t_7b2a80755aa7cb 5,188-189,205,219-222,321-322,348-354,410,413,415-416,424-425,428-430,432,448,454,457,462,467
+mcp/src/index.ts
+  s_b638d2df679985::t_66096338a119c2 46,59-60,510-514,524-528,549-554
+mcp/src/schema-issues.test.ts
+  s_b638d2df679985::t_f86ec49b3331b2 37,56-64,66,70-72,74-76,78,81-82,86-87
+mcp/src/schema-issues.ts
+  s_b638d2df679985::t_ee65d4e95b3d83 1,49,51-71,73,75-85,87-90,105,115-118,186-189,203,215,219-220,232
+mcp/tests/support/client-profile-contract.ts
+  s_b638d2df679985::t_51142a18b3283d 624-650
+packages/db/src/migrate.test.ts
+  s_b638d2df679985::t_3abb9bbac1b500 71,81-85
+packages/db/tests/integration/development-topology-migration.integration.test.mjs
+  s_b638d2df679985::t_1dd086d7680030 53-56,140,142-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12505156b9ab443150b99ca5f82c54f3934edcaa",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
