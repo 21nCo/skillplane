@@ -1,0 +1,36 @@
+docs/operations/mcpfn.md
+  s_b638d2df679985::t_eb923eef188675 216-217
+  s_b638d2df679985::t_112ab5c7f52ab6 222-226
+  s_b638d2df679985::t_7b8cc67f959f60 53-55,215
+docs/operations/mdfn.md
+  s_b638d2df679985::t_112ab5c7f52ab6 26-30
+mcp/src/index.ts
+  s_b638d2df679985::t_112ab5c7f52ab6 597-598
+mcp/src/schema-issues.test.ts
+  s_b638d2df679985::t_112ab5c7f52ab6 46,57,59,61-62,65-66,88-98
+  s_b638d2df679985::t_efe982dcee0fdc 58,60,63-64
+mcp/src/client-profiles.ts
+  s_b638d2df679985::t_d99a0b7d32f8f3 314-323,358-362
+packages/auth/src/server.ts
+  s_b638d2df679985::t_0554b7f83f7c96 100-101
+packages/db/migrations/0057_control_authfn_otp_email_index.sql
+  s_b638d2df679985::t_10c9e70f3f3ac9 3-5,8-9
+packages/local-runtime/src/cloud-provider.ts
+  s_b638d2df679985::t_ffc75a9677a6b1 112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89b5f130131316606ceade072a99c784d1fc1ba4",
+  "prompts": {},
+  "sessions": {
+    "s_b638d2df679985": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-e156-7ae0-8251-eed37362ae93",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
