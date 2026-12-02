@@ -511,10 +511,10 @@ export function createRoutedApiApplication(input: {
   return {
     fetch(incoming, bindings) {
       if (
-        incoming.method === "GET" &&
+        (incoming.method === "GET" || incoming.method === "HEAD") &&
         new URL(incoming.url).pathname === apiVersionPath
       ) {
-        return input.local.fetch(incoming, bindings);
+        return input.local.fetch(cleanPublicRequest(incoming), bindings);
       }
       return routed.fetch(incoming, bindings);
     },

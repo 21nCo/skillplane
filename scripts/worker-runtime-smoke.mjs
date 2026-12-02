@@ -54,7 +54,7 @@ async function checkAppVersion(worker, version) {
   await Promise.all(
     ["/version", "/api/v1/version"].map(async (path) => {
       const response = await worker.fetch(`http://localhost${path}`);
-      const body = await response.json();
+      const body = await response.json().catch(() => null);
       check(
         response.status === 200 &&
           response.headers.get("cache-control") === "no-store" &&

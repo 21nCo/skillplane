@@ -9,6 +9,7 @@ import {
 
 it.each([
   {
+    scenario: "with release metadata",
     bindings: {
       SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
       SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
@@ -22,6 +23,7 @@ it.each([
     },
   },
   {
+    scenario: "with an empty development tag",
     bindings: {
       SKILLPLANE_RELEASE_TAG: "",
       SKILLPLANE_SOURCE_COMMIT: "b".repeat(40),
@@ -29,9 +31,13 @@ it.each([
     },
     version: { tag: null, commit: "b".repeat(40), builtAt: "2026-07-26T00:00:00.000Z" },
   },
-  { bindings: {}, version: { tag: null, commit: null, builtAt: null } },
+  {
+    scenario: "without metadata",
+    bindings: {},
+    version: { tag: null, commit: null, builtAt: null },
+  },
 ])(
-  "serves the public Worker version without initializing the MCP server",
+  "serves the public Worker version $scenario without initializing the MCP server",
   async ({ bindings, version }) => {
     const unexpected = () => {
       throw new Error("Version must not initialize MCP services");

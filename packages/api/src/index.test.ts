@@ -16,6 +16,7 @@ const readyResult = {
 describe("createApiApp", () => {
   it.each([
     {
+      scenario: "with release metadata",
       bindings: {
         SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
         SKILLPLANE_SOURCE_COMMIT: "a".repeat(40),
@@ -28,19 +29,27 @@ describe("createApiApp", () => {
         builtAt: "2026-07-26T00:00:00.000Z",
       },
     },
-    { bindings: {}, version: { tag: null, commit: null, builtAt: null } },
+    {
+      scenario: "without metadata",
+      bindings: {},
+      version: { tag: null, commit: null, builtAt: null },
+    },
   ])(
-    "serves the public version before runtime and service setup",
+    "serves the public version $scenario before runtime and service setup",
     async ({ bindings, version }) => {
       const services = vi.fn(() => {
         throw new Error("Version must not initialize services");
       });
+      const local = createApiApp({ getServices: services });
+      const fetchLocal = vi.fn(local.fetch.bind(local));
       const app = createRoutedApiApplication({
-        local: createApiApp({ getServices: services }),
+        local: { fetch: fetchLocal },
         services,
       });
+      const url = "http://localhost/api/v1/version";
+      const routedWorkspace = "x-skillplane-routed-workspace-id";
       const response = await app.fetch(
-        new Request("http://localhost/api/v1/version"),
+        new Request(url, { headers: { [routedWorkspace]: "workspace:untrusted" } }),
         bindings,
       );
 
@@ -50,6 +59,12 @@ describe("createApiApp", () => {
         ...version,
         repository: "https://github.com/21nCo/skillplane",
       });
+      expect(fetchLocal.mock.calls[0]?.[0].headers.get(routedWorkspace)).toBeNull();
+
+      const head = await app.fetch(new Request(url, { method: "HEAD" }), bindings);
+      expect(head.status).toBe(200);
+      expect(head.headers.get("cache-control")).toBe("no-store");
+      expect(await head.text()).toBe("");
       expect(services).not.toHaveBeenCalled();
     },
   );
