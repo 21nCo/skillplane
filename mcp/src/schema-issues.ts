@@ -34,7 +34,7 @@ function structuralMessage(issue: McpFnSchemaIssue): string {
 }
 
 /**
- * McpFn 0.0.5 treats an empty property name as absent. Both engines name every
+ * McpFn treats an empty property name as absent. Both engines name every
  * property an `additionalProperties` schema rejects, so a rejection without a
  * name rejected the property named "".
  */
@@ -49,9 +49,8 @@ function restoreEmptyPropertyName(issue: McpFnSchemaIssue): McpFnSchemaIssue {
 const COMBINATOR_BRANCH = /^(.*\/(?:anyOf|oneOf))\/(\d+)\/additionalProperties$/u;
 
 /**
- * True when an `anyOf`/`oneOf` branch rejects a property that a sibling branch
- * accepted. Every branch of a failed combinator reports all of its failures,
- * so the property is declared there and is not unknown to the tool.
+ * Suppress a branch-specific rejection when a sibling branch does not report
+ * the same property as unknown. The validator may stop at another failure.
  */
 function acceptedBySiblingBranch(
   issue: McpFnSchemaIssue,
@@ -80,7 +79,7 @@ function acceptedBySiblingBranch(
 }
 
 /**
- * Reduces McpFn validation issues to the same value-free leaf failures on both
+ * Reduces McpFn validation issues to value-free leaf failures on both
  * schema engines. Ajv runs under Node; @cfworker/json-schema runs on Workers
  * and additionally reports the subschema that contained a failure, a boolean
  * `false` schema, and an `additionalProperties` failure for a declared property

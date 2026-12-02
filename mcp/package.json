@@ -14,8 +14,8 @@
     "deploy:check": "node ../scripts/brand.mjs && wrangler deploy --config wrangler.jsonc --dry-run --outdir dist-worker"
   },
   "dependencies": {
-    "@mcpfn/auth": "0.0.5",
-    "@mcpfn/core": "0.0.5",
+    "@mcpfn/auth": "0.1.0",
+    "@mcpfn/core": "0.3.0",
     "@modelcontextprotocol/sdk": "catalog:",
     "@posthog/mcp": "0.10.9",
     "@skillplane/api": "workspace:*",
@@ -32,7 +32,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mcpfn/testing": "0.0.5",
+    "@mcpfn/testing": "0.1.0",
     "@skillplane/db": "workspace:*",
     "@skillplane/testing": "workspace:*",
     "@types/pg": "catalog:",

@@ -22,7 +22,7 @@ overrides:
   fast-jwt: 6.2.4
   # AJV and PostCSS allow these patched versions, but the lockfile predates the
   # corresponding host-confusion and zero-size generator advisories.
-  fast-uri: 3.1.5
+  fast-uri: 3.1.9
   nanoid: 3.3.18
 
 catalog:
@@ -33,25 +33,25 @@ catalog:
   "@types/mdx": 2.0.13
   "@axe-core/playwright": 4.12.1
   "@authfn/core": 0.1.1
-  "@authfn/client": 0.2.1
-  authfn: 0.4.0
-  "@authfn/api-keys": 0.1.2
-  "@authfn/email-otp": 0.1.2
-  "@authfn/multi-region": 0.1.2
+  "@authfn/client": 0.6.1
+  authfn: 0.11.0
+  "@authfn/api-keys": 0.3.3
+  "@authfn/email-otp": 0.2.2
+  "@authfn/multi-region": 0.3.0
   "@cloudflare/workers-types": 5.20260722.1
-  "@datafn/client": 0.1.1
-  "@datafn/core": 0.1.1
-  "@datafn/server": 0.2.0
+  "@datafn/client": 0.1.12
+  "@datafn/core": 0.1.5
+  "@datafn/server": 0.5.1
   "@sveltejs/adapter-cloudflare": 7.2.9
   "@sveltejs/kit": 2.70.1
   "@sveltejs/vite-plugin-svelte": 7.2.0
   "@tailwindcss/vite": 4.3.3
-  "@superfunctions/db": 0.2.1
+  "@superfunctions/db": 0.3.4
   "@types/pg": 8.20.0
   "@types/react": 19.2.14
   "@types/react-dom": 19.2.3
   "@playwright/test": 1.62.0
-  "@modelcontextprotocol/sdk": 1.29.0
+  "@modelcontextprotocol/sdk": 1.32.2
   drizzle-kit: 0.31.10
   drizzle-orm: 0.45.2
   diff: 9.0.0
@@ -67,7 +67,7 @@ catalog:
   posthog-js: 1.415.2
   react: 19.2.8
   react-dom: 19.2.8
-  sendfn: 0.0.2
+  sendfn: 0.0.5
   svelte: 5.56.8
   svelte-check: 4.7.3
   tailwindcss: 4.3.3

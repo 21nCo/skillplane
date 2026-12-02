@@ -21,9 +21,9 @@
   },
   "dependencies": {
     "@21n/fonts": "catalog:",
-    "@mdfn/extensions": "0.1.0",
-    "@mdfn/markdown": "0.1.0",
-    "@mdfn/render": "0.1.0",
+    "@mdfn/extensions": "0.1.1",
+    "@mdfn/markdown": "0.1.1",
+    "@mdfn/render": "0.1.1",
     "phosphor-svelte": "catalog:"
   },
   "devDependencies": {

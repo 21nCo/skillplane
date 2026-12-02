@@ -487,6 +487,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
       ) {
         return jsonError(421, "INVALID_HOST", "The MCP Host header is not allowed");
       }
+      const resource = new URL(currentServices.auth.oauth.resource).href;
       const handler = createAuthProviderMcpHandler(
         async (request, handleOptions) => {
           const identity = authenticatedIdentity(handleOptions?.authInfo);
@@ -553,7 +554,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
           return protocolResponse;
         },
         {
-          resource: currentServices.auth.oauth.resource,
+          resource,
           provider: {
             authenticateBearer: async (token, request) => {
               try {
@@ -579,10 +580,12 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
                 ? session.identity.clientId
                 : session.identity.servicePrincipalId,
             scopes: [...session.identity.scopes],
-            resourceIds: [...session.resourceIds],
+            // The bearer credential was already verified for this MCP resource.
+            // Workspace scope is carried separately in the authenticated identity.
+            resourceIds: [resource, ...session.resourceIds],
             ...(session.subject.tenantId ? { tenantId: session.subject.tenantId } : {}),
             ...(session.expiresAt
-              ? { expiresAt: Math.floor(session.expiresAt.getTime() / 1_000) }
+              ? { expiresAt: session.expiresAt.getTime() / 1_000 }
               : {}),
             authMethods: [...session.methods],
             extra: { skillplaneIdentity: session.identity },

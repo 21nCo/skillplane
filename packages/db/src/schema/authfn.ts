@@ -70,6 +70,11 @@ export const authfnOtpChallenges = pgTable(
       table.purpose,
       table.createdAt,
     ),
+    index("idx_authfn_otp_challenges_email_created_at").on(
+      table.email,
+      table.createdAt,
+      table.id,
+    ),
     index("idx_authfn_otp_challenges_expires_at").on(table.expiresAt),
     check(
       "authfn_otp_challenges_purpose",
