@@ -46,7 +46,8 @@ it.each([
       local: { fetch: unexpected },
       services: unexpected,
     });
-    const response = await app.fetch(new Request("http://localhost/version"), bindings);
+    const url = "http://localhost/version";
+    const response = await app.fetch(new Request(url), bindings);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -54,6 +55,11 @@ it.each([
       ...version,
       repository: "https://github.com/21nCo/skillplane",
     });
+
+    const head = await app.fetch(new Request(url, { method: "HEAD" }), bindings);
+    expect(head.status).toBe(200);
+    expect(head.headers.get("cache-control")).toBe("no-store");
+    expect(await head.text()).toBe("");
   },
 );
 

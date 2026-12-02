@@ -16,12 +16,14 @@ const readyResult = {
 describe("createApiApp", () => {
   it.each([
     {
-      scenario: "with release metadata",
+      scenario: "on a gateway with release metadata",
+      path: "/api/v1/version",
       bindings: {
         SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
         SKILLPLANE_SOURCE_COMMIT: "a".repeat(40),
         SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
         RUNTIME_ENV: "production",
+        SKILLPLANE_ROLE: "gateway",
       },
       version: {
         tag: "skillplane-cloudflare-v0.0.0-test",
@@ -30,13 +32,20 @@ describe("createApiApp", () => {
       },
     },
     {
-      scenario: "without metadata",
+      scenario: "at the app alias on a cell without metadata",
+      path: "/version",
+      bindings: { SKILLPLANE_ROLE: "cell", RUNTIME_ENV: "production" },
+      version: { tag: null, commit: null, builtAt: null },
+    },
+    {
+      scenario: "locally without metadata",
+      path: "/api/v1/version",
       bindings: {},
       version: { tag: null, commit: null, builtAt: null },
     },
   ])(
     "serves the public version $scenario before runtime and service setup",
-    async ({ bindings, version }) => {
+    async ({ path, bindings, version }) => {
       const services = vi.fn(() => {
         throw new Error("Version must not initialize services");
       });
@@ -46,7 +55,7 @@ describe("createApiApp", () => {
         local: { fetch: fetchLocal },
         services,
       });
-      const url = "http://localhost/api/v1/version";
+      const url = `http://localhost${path}`;
       const routedWorkspace = "x-skillplane-routed-workspace-id";
       const headers = {
         [routedWorkspace]: "workspace:untrusted",

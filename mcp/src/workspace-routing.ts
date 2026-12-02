@@ -519,8 +519,12 @@ export function createRoutedMcpApplication<Context>(input: {
   };
   return {
     fetch(incoming, bindings, context) {
-      if (incoming.method === "GET" && new URL(incoming.url).pathname === "/version") {
-        return buildVersionResponse(bindings);
+      if (
+        (incoming.method === "GET" || incoming.method === "HEAD") &&
+        new URL(incoming.url).pathname === "/version"
+      ) {
+        const response = buildVersionResponse(bindings);
+        return incoming.method === "HEAD" ? new Response(null, response) : response;
       }
       return routed.fetch(incoming, bindings, context);
     },
