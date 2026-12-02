@@ -29,7 +29,7 @@ import { registerOAuthConnectionRoutes } from "./routes/oauth-connections.js";
 import { registerPublicStatsRoutes } from "./routes/public-stats.js";
 import { registerAnalyticsRoutes } from "./routes/analytics.js";
 import { registerAuditRoutes } from "./routes/audit.js";
-import { apiVersionPath } from "./version.js";
+import { versionPaths } from "./version.js";
 
 export const MIDDLEWARE_ORDER = [
   "request-id",
@@ -90,7 +90,12 @@ export function createApiApp(options: ApiOptions = {}) {
     observe("observability", observabilityMiddleware(), options.middlewareObserver),
   );
   // Build metadata is available without initializing authentication or storage.
-  app.get(apiVersionPath, (context) => buildVersionResponse(context.env));
+  for (const path of versionPaths) {
+    app.get(path, (context) => {
+      const response = buildVersionResponse(context.env);
+      return context.newResponse(response.body, response);
+    });
+  }
   app.use(
     "*",
     observe(

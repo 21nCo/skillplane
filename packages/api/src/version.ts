@@ -1,1 +1,2 @@
-export const apiVersionPath = "/api/v1/version";
+export const appVersionPath = "/version";
+export const versionPaths: readonly string[] = [appVersionPath, "/api/v1/version"];

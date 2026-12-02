@@ -48,22 +48,28 @@ describe("createApiApp", () => {
       });
       const url = "http://localhost/api/v1/version";
       const routedWorkspace = "x-skillplane-routed-workspace-id";
-      const response = await app.fetch(
-        new Request(url, { headers: { [routedWorkspace]: "workspace:untrusted" } }),
-        bindings,
-      );
+      const headers = {
+        [routedWorkspace]: "workspace:untrusted",
+        "x-request-id": "test-version-request",
+      };
+      const response = await app.fetch(new Request(url, { headers }), bindings);
 
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-request-id")).toBe(headers["x-request-id"]);
       expect(await response.json()).toEqual({
         ...version,
         repository: "https://github.com/21nCo/skillplane",
       });
       expect(fetchLocal.mock.calls[0]?.[0].headers.get(routedWorkspace)).toBeNull();
 
-      const head = await app.fetch(new Request(url, { method: "HEAD" }), bindings);
+      const head = await app.fetch(
+        new Request(url, { method: "HEAD", headers }),
+        bindings,
+      );
       expect(head.status).toBe(200);
       expect(head.headers.get("cache-control")).toBe("no-store");
+      expect(head.headers.get("x-request-id")).toBe(headers["x-request-id"]);
       expect(await head.text()).toBe("");
       expect(services).not.toHaveBeenCalled();
     },
