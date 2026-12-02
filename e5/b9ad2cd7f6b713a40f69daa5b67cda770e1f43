@@ -1,0 +1,20 @@
+scripts/worker-runtime-smoke.mjs
+  s_bc8e1b6c4a5d13::t_af4bb2adcfaaaa 132-133
+  s_bc8e1b6c4a5d13::t_a9bc5209f9f176 12,117-131,134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5b9ad2cd7f6b713a40f69daa5b67cda770e1f43",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
