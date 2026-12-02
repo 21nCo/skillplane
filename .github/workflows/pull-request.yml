@@ -130,6 +130,9 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Check security reporting links in the docs
+        run: node --test --test-timeout=60000 docs/tests/security-docs.test.mjs
+
       - name: Accessibility matrix contract
         run: pnpm exec vitest run tests/accessibility/matrix-contract.test.ts
 

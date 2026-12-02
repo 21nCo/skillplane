@@ -12,6 +12,7 @@ const localRuntimeTests = spawnSync(
   [
     "--test",
     "scripts/brand.test.mjs",
+    "docs/tests/security-policy.test.mjs",
     "scripts/lib/local-postgres-port.test.mjs",
     "scripts/lib/local-wrangler-config.test.mjs",
     "scripts/lib/local-worker-vars.test.mjs",
