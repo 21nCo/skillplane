@@ -61,14 +61,14 @@ export function skillVersionsList(
       const states = canReadCandidates
         ? requestedStates
         : requestedStates.filter((state) => state === "published");
-      const filters = {
-        skillId: skill.id,
-        states,
-        candidateAccess: canReadCandidates,
+      const cursorScope = {
+        purpose: "skill_versions_list",
+        workspaceId: skill.workspaceId,
+        filters: { skillId: skill.id, states, candidateAccess: canReadCandidates },
       };
       const boundary = input.cursor
         ? parseBoundary(
-            await runtime.cursors.decode(input.cursor, "skill_versions_list", filters),
+            await runtime.cursors.decode(input.cursor, cursorScope),
           )
         : null;
       if (states.length === 0) {
@@ -126,7 +126,7 @@ export function skillVersionsList(
           createdAt: version.created_at.toISOString(),
         })),
         nextCursor: last
-          ? await runtime.cursors.encode("skill_versions_list", filters, {
+          ? await runtime.cursors.encode(cursorScope, {
               revision: last.revision,
               id: last.id,
             })

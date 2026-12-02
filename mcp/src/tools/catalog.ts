@@ -122,13 +122,17 @@ export function workspacesList(runtime: McpToolRuntime, input: WorkspacesListInp
     "workspaces_list",
     input.caller,
     async (execution) => {
-      const filters = {
-        actorId: runtime.identity.actorId,
-        credentialId: runtime.identity.credentialId,
+      const cursorScope = {
+        purpose: "workspaces_list",
+        workspaceId: runtime.identity.kind === "service" ? runtime.identity.workspaceId : null,
+        filters: {
+          actorId: runtime.identity.actorId,
+          credentialId: runtime.identity.credentialId,
+        },
       };
       const boundary = input.cursor
         ? workspaceBoundary(
-            await runtime.cursors.decode(input.cursor, "workspaces_list", filters),
+            await runtime.cursors.decode(input.cursor, cursorScope),
           )
         : null;
       const rows = await listWorkspaceRows(runtime, boundary, input.limit);
@@ -139,7 +143,7 @@ export function workspacesList(runtime: McpToolRuntime, input: WorkspacesListInp
         requestId: execution.requestId,
         workspaces,
         nextCursor: pageBoundary
-          ? await runtime.cursors.encode("workspaces_list", filters, {
+          ? await runtime.cursors.encode(cursorScope, {
               updatedAt: pageBoundary.updatedAt,
               id: pageBoundary.id,
             })
@@ -203,18 +207,19 @@ export function skillsList(runtime: McpToolRuntime, input: SkillsListInput) {
         "skills:read",
       ),
     );
-    const filters = {
+    const cursorScope = {
+      purpose: "skills_list",
       workspaceId: workspace.id,
-      state: input.state,
-      visibility: [...input.visibility].sort(),
-      // Skill cursors keep the pre-kind filter shape so cursors issued before
-      // kinds existed keep paging; any other kind is bound into the cursor.
-      ...(input.kind === "skill" ? {} : { kind: input.kind }),
-      actorId: runtime.identity.actorId,
-      credentialId: runtime.identity.credentialId,
+      filters: {
+        state: input.state,
+        visibility: [...input.visibility].sort(),
+        kind: input.kind,
+        actorId: runtime.identity.actorId,
+        credentialId: runtime.identity.credentialId,
+      },
     };
     const cursor = input.cursor
-      ? domainCursor(await runtime.cursors.decode(input.cursor, "skills_list", filters))
+      ? domainCursor(await runtime.cursors.decode(input.cursor, cursorScope))
       : null;
     const page = await runtime.services.skillService.listPage({
       workspaceId: workspace.id,
@@ -268,7 +273,7 @@ export function skillsList(runtime: McpToolRuntime, input: SkillsListInput) {
       },
       skills,
       nextCursor: page.nextCursor
-        ? await runtime.cursors.encode("skills_list", filters, {
+        ? await runtime.cursors.encode(cursorScope, {
             pageCursor: page.nextCursor,
           })
         : null,

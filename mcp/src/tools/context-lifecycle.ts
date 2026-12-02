@@ -176,15 +176,19 @@ export function contextsList(runtime: McpToolRuntime, input: ContextsListInput) 
       allowPublic: false,
       includeArchived: input.state !== "active",
     });
-    const filters = {
-      skillId: skill.id,
-      state: input.state,
-      actorId: runtime.identity.actorId,
-      credentialId: runtime.identity.credentialId,
+    const cursorScope = {
+      purpose: "contexts_list",
+      workspaceId: skill.workspaceId,
+      filters: {
+        skillId: skill.id,
+        state: input.state,
+        actorId: runtime.identity.actorId,
+        credentialId: runtime.identity.credentialId,
+      },
     };
     const boundary = input.cursor
       ? contextBoundary(
-          await runtime.cursors.decode(input.cursor, "contexts_list", filters),
+          await runtime.cursors.decode(input.cursor, cursorScope),
         )
       : null;
     const result = await runtime.services.database.pool.query<ContextListRow>(
@@ -228,7 +232,7 @@ export function contextsList(runtime: McpToolRuntime, input: ContextsListInput) 
       skillId: skill.id,
       contexts,
       nextCursor: last
-        ? await runtime.cursors.encode("contexts_list", filters, {
+        ? await runtime.cursors.encode(cursorScope, {
             updatedAt: last.updatedAt,
             id: last.id,
           })
@@ -394,19 +398,19 @@ export function contextKnowledgeHistory(
       const context = await resolveContext(runtime, execution, skill, input.context, {
         allowArchived: true,
       });
-      const filters = {
-        skillId: skill.id,
-        contextId: context.id,
-        actorId: runtime.identity.actorId,
-        credentialId: runtime.identity.credentialId,
+      const cursorScope = {
+        purpose: "context_knowledge_history",
+        workspaceId: skill.workspaceId,
+        filters: {
+          skillId: skill.id,
+          contextId: context.id,
+          actorId: runtime.identity.actorId,
+          credentialId: runtime.identity.credentialId,
+        },
       };
       const boundary = input.cursor
         ? knowledgeBoundary(
-            await runtime.cursors.decode(
-              input.cursor,
-              "context_knowledge_history",
-              filters,
-            ),
+            await runtime.cursors.decode(input.cursor, cursorScope),
           )
         : null;
       const result = await runtime.services.database.pool.query<KnowledgeHistoryRow>(
@@ -441,7 +445,7 @@ export function contextKnowledgeHistory(
         contextId: context.id,
         revisions,
         nextCursor: last
-          ? await runtime.cursors.encode("context_knowledge_history", filters, {
+          ? await runtime.cursors.encode(cursorScope, {
               revision: last.revision,
               id: last.id,
             })

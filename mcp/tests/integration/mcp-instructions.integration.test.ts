@@ -12,8 +12,7 @@ import {
   type SkillsListOutput,
   type SkillsSearchOutput,
 } from "@skillplane/mcp-schema";
-import { stableJson } from "@skillplane/storage";
-import { createHash, createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -90,51 +89,6 @@ const preKindListOutputSchema = skillsListOutputSchema.extend({
 const preKindSearchOutputSchema = skillsSearchOutputSchema.extend({
   skills: z.array(skillSearchItemSchema.omit({ kind: true }).strict()).max(100),
 });
-
-function decodeJson(value: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<
-    string,
-    unknown
-  >;
-}
-
-function encodeJson(value: unknown): string {
-  return Buffer.from(stableJson(value)).toString("base64url");
-}
-
-// Re-signs a skills_list cursor whose page cursor carries no kind, as every
-// cursor issued before artifact kinds did.
-function withoutKind(cursor: string, secret: string): string {
-  const envelope = decodeJson(cursor.split(".")[0] ?? "");
-  const page = decodeJson(
-    String((envelope.boundary as { pageCursor: string }).pageCursor),
-  );
-  expect(page.kind).toBe("skill");
-  delete page.kind;
-  const body = encodeJson({ ...envelope, boundary: { pageCursor: encodeJson(page) } });
-  const signature = createHmac("sha256", secret)
-    .update(Buffer.from(body, "base64url"))
-    .digest("base64url");
-  return `${body}.${signature}`;
-}
-
-// Re-signs a search cursor with the filter hash a pre-kind deployment issued,
-// after checking that the current hash binds the all-kinds marker.
-function preKindSearchCursor(
-  cursor: string,
-  secret: string,
-  filters: Record<string, unknown>,
-): string {
-  const hash = (value: unknown) =>
-    createHash("sha256").update(stableJson(value)).digest("base64url");
-  const payload = decodeJson(cursor.split(".")[0] ?? "");
-  expect(payload.filterHash).toBe(hash({ ...filters, kind: "*" }));
-  const body = encodeJson({ ...payload, filterHash: hash(filters) });
-  const signature = createHmac("sha256", secret)
-    .update(Buffer.from(body, "base64url"))
-    .digest("base64url");
-  return `${body}.${signature}`;
-}
 
 describe("MCP instructions artifacts", () => {
   it("creates, amends, reviews and publishes instructions that never resolve as skills", async () => {
@@ -595,7 +549,7 @@ describe("MCP instructions artifacts", () => {
     }
   });
 
-  it("continues skill cursors issued before artifact kinds", async () => {
+  it("continues skills-only pagination for clients that omit the kind", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const term = `prekind${suffix}`;
     const workspace = { id: environment.owner.workspaceId };
@@ -624,10 +578,6 @@ describe("MCP instructions artifacts", () => {
         name: "skills_list",
         arguments: { workspace, limit: 1, caller: TEST_CALLER },
       }),
-    );
-    const listCursor = withoutKind(
-      String(first.nextCursor),
-      environment.services.tenancySecret,
     );
     const owner = environment.owner;
     const search = await environment.services.skillSearchService.search({
@@ -658,22 +608,18 @@ describe("MCP instructions artifacts", () => {
       },
     });
     expect(parseToolError(allKinds).error.code).toBe("CURSOR_FILTER_MISMATCH");
-    const searchCursor = preKindSearchCursor(
-      String(search.nextCursor),
-      environment.services.tenancySecret,
-      {
-        query: term,
-        tags: [],
-        visibility: ["private", "public", "workspace"],
-        archive: "active",
-        scope: `workspace:${owner.workspaceId}`,
-      },
+    const searchPage = parseStructured<SkillsSearchOutput>(
+      await oauth.client.callTool({
+        name: "skills_search",
+        arguments: { workspace, query: term, limit: 1, caller: TEST_CALLER },
+      }),
     );
 
     for (const [name, cursor, query, schema] of [
-      ["skills_list", listCursor, {}, preKindListOutputSchema],
-      ["skills_search", searchCursor, { query: term }, preKindSearchOutputSchema],
+      ["skills_list", first.nextCursor, {}, preKindListOutputSchema],
+      ["skills_search", searchPage.nextCursor, { query: term }, preKindSearchOutputSchema],
     ] as const) {
+      expect(cursor, name).toBeTruthy();
       const continued = schema.parse(
         (
           await oauth.client.callTool({
@@ -683,7 +629,7 @@ describe("MCP instructions artifacts", () => {
         ).structuredContent,
       );
       expect(continued.skills.length, name).toBeGreaterThan(0);
-      // A pre-kind cursor never continues an instructions listing.
+      // The omitted kind defaults to skills for pagination, too.
       const replayed = await oauth.client.callTool({
         name,
         arguments: {
