@@ -1,0 +1,26 @@
+app/src/routes/version/+server.ts
+  s_bc8e1b6c4a5d13::t_730ddb68cbd1ba 1,6
+scripts/render-topology-config.mjs
+  s_bc8e1b6c4a5d13::t_730ddb68cbd1ba 70-71
+scripts/worker-runtime-smoke.mjs
+  s_bc8e1b6c4a5d13::t_085992015e0164 66-71
+  s_bc8e1b6c4a5d13::t_730ddb68cbd1ba 13,30,34,46,52-65,112-115,125-127,359
+  s_bc8e1b6c4a5d13::t_ba489a23a5f69a 81-82
+  s_bc8e1b6c4a5d13::t_4f1e311b30dae1 72-80,83-111,116-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce5fc3e6cb60367789c3dc06b6e545284c24b643",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
