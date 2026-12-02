@@ -1,0 +1,22 @@
+app/vite.config.ts
+  s_bc8e1b6c4a5d13::t_f6346712d8a43f 50-59,64
+  s_bc8e1b6c4a5d13::t_5dce206794c375 45-48
+app/turbo.json
+  s_bc8e1b6c4a5d13::t_f6346712d8a43f 8-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04d61d41f133cb670a758b7fd30f656437385c01",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
