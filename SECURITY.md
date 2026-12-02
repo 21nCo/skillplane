@@ -8,7 +8,7 @@ Include the affected URL or component, steps to reproduce the issue, its potenti
 
 ## Scope
 
-This policy covers [skillplane.dev](https://skillplane.dev), [app.skillplane.dev](https://app.skillplane.dev), the MCP endpoint at [mcp.skillplane.dev/mcp](https://mcp.skillplane.dev/mcp), and the code in this repository. Third-party services and social engineering are outside the scope.
+This policy covers [skillplane.dev](https://skillplane.dev), [app.skillplane.dev](https://app.skillplane.dev), [mcp.skillplane.dev](https://mcp.skillplane.dev/mcp), and the code in this repository. Third-party services and social engineering are outside the scope.
 
 ## Safe harbour
 
