@@ -24,6 +24,10 @@ import { createRoutedMcpApplication } from "../../src/workspace-routing.js";
  * production Cloudflare Workers select.
  */
 
+// These cases enumerate the full tool catalog. Schema compilation and SDK
+// contract checks can take over 30 seconds while CI runs other packages.
+export const CATALOG_TEST = { timeout: 60_000 };
+
 export const RESOURCE = "https://mcp.skillplane.dev/mcp";
 export const GENERIC_CLIENT_ID = "dcr-client:agent-example";
 export const WORKSPACE = {
@@ -779,63 +783,71 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         ) as Record<string, unknown>;
       }
 
-      it("fails on the pre-fix path that published the canonical schema to OAuth clients", async () => {
-        const validate = createSchemaCompiler(engine).compile(
-          incident.effectiveInputSchema,
-        );
-        expect(validate(incidentArguments())).toBe(false);
+      it(
+        "fails on the pre-fix path that published the canonical schema to OAuth clients",
+        CATALOG_TEST,
+        async () => {
+          const validate = createSchemaCompiler(engine).compile(
+            incident.effectiveInputSchema,
+          );
+          expect(validate(incidentArguments())).toBe(false);
 
-        // The pre-fix runtime: the canonical declaration with no client profile
-        // and no pre-validation normalization.
-        const server = skillplaneMcpDeclaration.createServer({
-          context: () => runtimeFor(oauthIdentity(CLAUDE_MCP_CLIENT_ID)),
-        });
-        // HTTP serializes the catalog before the SDK compiles its output schemas.
-        const handler = await server.createWebStandardHandler({
-          enableJsonResponse: true,
-        });
-        const client = await McpFnTestClient.connectTarget(streamableTarget(handler));
-        const listed = await client.listTools();
-        const published = listed.find(
-          (tool) => tool.name === incident.tool,
-        )?.inputSchema;
-        // kind (SKI-23) is an optional input added after the incident, with a default.
-        const properties = { ...published?.properties };
-        delete properties.kind;
-        expect({ ...published, properties }).toEqual(incident.effectiveInputSchema);
-        const rejected = toolError(
-          await client.callTool(incident.tool, incidentArguments()),
-        );
-        expect(rejected.error.code).toBe("MCPFN_INVALID_ARGUMENTS");
-        expect(rejected.error.details.issues).toEqual(
-          engine === "ajv"
-            ? [expect.objectContaining({ missingProperty: "workspace" })]
-            : expect.arrayContaining([
-                expect.objectContaining({ rejectedProperty: "workspaceId" }),
-                expect.objectContaining({ missingProperty: "caller" }),
-              ]),
-        );
-        await client.close();
-      });
+          // The pre-fix runtime: the canonical declaration with no client profile
+          // and no pre-validation normalization.
+          const server = skillplaneMcpDeclaration.createServer({
+            context: () => runtimeFor(oauthIdentity(CLAUDE_MCP_CLIENT_ID)),
+          });
+          // HTTP serializes the catalog before the SDK compiles its output schemas.
+          const handler = await server.createWebStandardHandler({
+            enableJsonResponse: true,
+          });
+          const client = await McpFnTestClient.connectTarget(streamableTarget(handler));
+          const listed = await client.listTools();
+          const published = listed.find(
+            (tool) => tool.name === incident.tool,
+          )?.inputSchema;
+          // kind (SKI-23) is an optional input added after the incident, with a default.
+          const properties = { ...published?.properties };
+          delete properties.kind;
+          expect({ ...published, properties }).toEqual(incident.effectiveInputSchema);
+          const rejected = toolError(
+            await client.callTool(incident.tool, incidentArguments()),
+          );
+          expect(rejected.error.code).toBe("MCPFN_INVALID_ARGUMENTS");
+          expect(rejected.error.details.issues).toEqual(
+            engine === "ajv"
+              ? [expect.objectContaining({ missingProperty: "workspace" })]
+              : expect.arrayContaining([
+                  expect.objectContaining({ rejectedProperty: "workspaceId" }),
+                  expect.objectContaining({ missingProperty: "caller" }),
+                ]),
+          );
+          await client.close();
+        },
+      );
 
-      it("reaches skills_list and returns the seeded skills through the corrected profile", async () => {
-        const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
-        const client = await connect(target, { name: "claude-ai", version: "1" });
-        const tool = (await client.listTools()).find(
-          (entry) => entry.name === incident.tool,
-        );
-        expect(tool?.inputSchema).not.toHaveProperty("properties.caller");
-        const result = await client.callTool(incident.tool, incidentArguments());
-        expect(result.isError, JSON.stringify(result)).not.toBe(true);
-        expect(result.structuredContent).toMatchObject({
-          workspace: { id: WORKSPACE.id },
-          skills: [{ id: SKILL.id, name: SKILL.name }],
-        });
-        expect(target.audit[0]?.caller).toMatchObject(
-          OAUTH_CLIENT_PROFILES.claude.caller,
-        );
-        await client.close();
-      });
+      it(
+        "reaches skills_list and returns the seeded skills through the corrected profile",
+        CATALOG_TEST,
+        async () => {
+          const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
+          const client = await connect(target, { name: "claude-ai", version: "1" });
+          const tool = (await client.listTools()).find(
+            (entry) => entry.name === incident.tool,
+          );
+          expect(tool?.inputSchema).not.toHaveProperty("properties.caller");
+          const result = await client.callTool(incident.tool, incidentArguments());
+          expect(result.isError, JSON.stringify(result)).not.toBe(true);
+          expect(result.structuredContent).toMatchObject({
+            workspace: { id: WORKSPACE.id },
+            skills: [{ id: SKILL.id, name: SKILL.name }],
+          });
+          expect(target.audit[0]?.caller).toMatchObject(
+            OAUTH_CLIENT_PROFILES.claude.caller,
+          );
+          await client.close();
+        },
+      );
     });
   });
 }
