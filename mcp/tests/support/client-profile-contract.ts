@@ -490,6 +490,7 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
       expect(schemaEngine).toBe(engine);
     });
 
+    // This case makes twenty tool calls across the two identity fixtures.
     it("accepts both nested selectors and the flat alias on discovery tools for every identity", async () => {
       for (const principal of [
         { kind: "oauth", clientId: GENERIC_CLIENT_ID },
@@ -551,7 +552,7 @@ export function describeDiagnosticContract(engine: SchemaEngine): void {
         }
         await client.close();
       }
-    });
+    }, 15_000);
 
     it("emits one redacted, correlated diagnostic for an invalid workspace selector", async () => {
       const target = harness({ kind: "oauth", clientId: CLAUDE_MCP_CLIENT_ID });
