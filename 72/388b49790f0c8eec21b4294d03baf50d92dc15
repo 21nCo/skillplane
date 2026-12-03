@@ -1,0 +1,62 @@
+packages/db/src/schema/domain.ts
+  s_bc8e1b6c4a5d13::t_22c40dbfbed2fd 45,51-58
+packages/auth/src/session.ts
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 9,32-38
+  s_d6c5e9b8978844::t_4051116cb68a9a 39
+app/tests/unit/auth-client.test.ts
+  s_bc8e1b6c4a5d13::t_22c40dbfbed2fd 5,12,17-23,27,32,36-57,59,61-82,86-89,96-112
+  s_bc8e1b6c4a5d13::t_d3848d68073045 83-85,90-95
+  s_bc8e1b6c4a5d13::t_1f0ff83d2a63ce 58,60,113-114
+packages/api/tests/integration/tenancy.integration.test.ts
+  s_bc8e1b6c4a5d13::t_c45370321ec190 109,240
+  s_bc8e1b6c4a5d13::t_1e2a13274d6da4 107,111-114,130,197
+  s_bc8e1b6c4a5d13::t_505e4046455835 2,106,110,115,119-120,122-123,131,137,143,150,160-165,169-179,181-188,190-196,198-199,201-208,270-274
+  s_d6c5e9b8978844::t_7ee0fc5b437c41 121,180,189,200,209-210
+packages/db/tests/integration/signup-from-migration.integration.test.ts
+  s_bc8e1b6c4a5d13::t_c45370321ec190 1-8,10-25,27-39,41-44,46-48,50-61
+  s_bc8e1b6c4a5d13::t_aa9bada7b8608e 9,26,40,45,49
+packages/db/migrations/rollback/0058_control_signup_from.sql
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 1
+packages/db/migrations/0058_control_signup_from.sql
+  s_bc8e1b6c4a5d13::t_505e4046455835 1
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 2-11
+packages/api/src/product-analytics.ts
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 18,37-40,46,53
+app/src/lib/auth/client.ts
+  s_bc8e1b6c4a5d13::t_22c40dbfbed2fd 102,104-114
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 6-11,45,103,115,165-172
+  s_bc8e1b6c4a5d13::t_21114dc6e01abd 173
+app/src/routes/sign-in/+page.svelte
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 11,93
+packages/api/src/middleware/authentication.ts
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 2,6-9,89,99,108
+packages/api/src/tenancy.ts
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 40,66-67,73
+packages/db/src/migrate.test.ts
+  s_bc8e1b6c4a5d13::t_505e4046455835 87-90
+  s_bc8e1b6c4a5d13::t_7271b0b697af5b 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72388b49790f0c8eec21b4294d03baf50d92dc15",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_d6c5e9b8978844": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239cf-1e8a-70b0-889c-b23e26c60da8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
