@@ -1,5 +1,6 @@
 import { DiscordLogoIcon, GithubLogoIcon, XLogoIcon } from "@phosphor-icons/react/ssr";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import { documentationXProfile } from "./navigation-links";
 
 export function baseOptions(): BaseLayoutProps {
   return {
@@ -45,7 +46,7 @@ export function baseOptions(): BaseLayoutProps {
         type: "icon",
         label: "Skillplane on X",
         text: "X",
-        url: "https://x.com/skillplane",
+        url: documentationXProfile,
         external: true,
         icon: <XLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
