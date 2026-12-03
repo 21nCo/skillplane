@@ -3,12 +3,12 @@ import { requireValue } from "./contracts.js";
 import { randomUUID } from "node:crypto";
 import { canonicalizeBundleFiles } from "@skillplane/storage";
 import {
-  createSkillBundle,
   applyAmendmentOperations,
   parseAmendmentOperations,
-  nextSemanticVersion,
-  parseLearningMetadata,
-} from "@skillplane/domain";
+} from "@skillplane/shared-domain/amendment-operations";
+import { parseLearningMetadata } from "@skillplane/shared-domain/learning-metadata";
+import { createSkillBundle } from "@skillplane/shared-domain/skill-input";
+import { nextSemanticVersion } from "@skillplane/shared-domain/version";
 import { skillCreateInputSchema, skillAmendInputSchema } from "@skillplane/mcp-schema";
 import {
   RuntimeError,

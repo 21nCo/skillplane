@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@skillplane/observability": "workspace:*",
+    "@skillplane/shared-domain": "workspace:*",
     "@skillplane/storage": "workspace:*",
     "diff": "catalog:",
     "pg": "catalog:",

@@ -1,4 +1,4 @@
-import { createSkillBundle } from "@skillplane/domain";
+import { createSkillBundle } from "@skillplane/shared-domain/skill-input";
 import { Projections, assertProjectionSupported } from "./projections.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

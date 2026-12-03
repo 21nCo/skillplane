@@ -103,12 +103,40 @@ jobs:
         run: pnpm rebuild esbuild
 
       - name: Verify packed CLI
-        run: pnpm cli:release:check
-
-      - name: Pack verified CLI
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
         run: |
-          mkdir -p release-artifacts
-          pnpm --filter skillplane pack --pack-destination release-artifacts
+          set -euo pipefail
+          pnpm cli:release:check --pack-destination release-artifacts
+          archive="${GITHUB_WORKSPACE}/release-artifacts/skillplane-${PACKAGE_VERSION}.tgz"
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch && ! -f "${archive}" ]]; then
+            # Older tags verify the CLI but do not export the archive.
+            mkdir -p "${GITHUB_WORKSPACE}/release-artifacts"
+            pnpm --filter skillplane pack --pack-destination "${GITHUB_WORKSPACE}/release-artifacts"
+            consumer="$(mktemp -d)"
+            trap 'rm -rf "${consumer}"' EXIT
+            npm install --prefix "${consumer}" --ignore-scripts --no-audit --no-fund "${archive}"
+            help="$("${consumer}/node_modules/.bin/skillplane" --help)"
+            if [[ "${help}" != *"Skillplane local and cloud workspaces"* ]]; then
+              echo "Installed CLI did not return the expected help output" >&2
+              exit 1
+            fi
+            notices="${consumer}/node_modules/skillplane/dist/THIRD-PARTY-NOTICES.txt"
+            if [[ -f "${notices}" ]]; then
+              node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                const text = readFileSync(process.argv[1], "utf8");
+                if (!text.split("\n\n---\n\n", 2)[1]?.trim()) {
+                  throw new Error("Installed CLI shipped no third-party dependency notices");
+                }
+              ' "${notices}"
+            fi
+          fi
+          test -f "${archive}"
+
+      - name: Bundle the release-order check
+        run: |
           pnpm --dir packages/local-runtime exec node --input-type=module -e \
             'import { build } from "esbuild"; await build({ entryPoints: ["../../scripts/verify-npm-release-order.mjs"], bundle: true, platform: "node", format: "esm", target: "node22", outfile: "../../release-artifacts/verify-npm-release-order.mjs" });'
 

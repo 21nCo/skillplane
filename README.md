@@ -311,9 +311,9 @@ fields.
 
 Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
 
-The CLI is built from this repository with `packages/mcp-schema`, `packages/storage` and parts of `packages/domain` bundled into it. 21n distributes the bundled CLI under MIT; `packages/domain` stays AGPL-3.0 in this repository. The MIT grant covers the code in that bundle that 21n owns or has the right to relicense (including contributions made under the CLA), and applies to 21n's official releases; anyone else who rebuilds the CLI from this repository must follow the licences of the code it contains. Bundled third-party libraries (for example `semver`, `yaml` and `fast-uri`) keep their own licences.
+The CLI build checks that every bundled workspace package declares MIT and includes its own `LICENSE`. The MIT grant covers the code that 21n owns or has the right to license, including contributions made under the CLA. If you rebuild the CLI, follow the licences of the packages it contains. Bundled third-party libraries keep their own licences, which are included in the CLI's `dist/THIRD-PARTY-NOTICES.txt`.
 
 ### MIT packages
 
 - `skillplane` (`packages/local-runtime`): the CLI, published to npm.
-- `@skillplane/mcp-schema` (`packages/mcp-schema`) and `@skillplane/storage` (`packages/storage`): workspace packages bundled into the CLI (not published on their own).
+- `@skillplane/mcp-schema` (`packages/mcp-schema`), `@skillplane/shared-domain` (`packages/shared-domain`), and `@skillplane/storage` (`packages/storage`): private workspace packages bundled into the CLI.
