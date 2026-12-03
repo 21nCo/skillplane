@@ -92,6 +92,7 @@ it.each([
         event: "skill_retrieved",
         groups: { workspace: "workspace:test" },
         properties: {
+          workspaceId: "workspace:test",
           tool,
           skillId: "skill:test",
           versionId: "version:test",
@@ -140,8 +141,12 @@ it.each([
     ["spr", "test-oauth-refresh-token"].join("_"),
   ],
   [
-    ["phx", "test-posthog-personal-key"].join("_"),
+    ["agent", "phx", "test-posthog-personal-key"].join("_"),
     ["phc", "test-posthog-project-token"].join("_"),
+  ],
+  [
+    `Authorization: Basic ${Buffer.from("test-user:test-password").toString("base64")}`,
+    "password=test-password",
   ],
 ] as const)(
   "redacts sensitive caller-declared strings",
@@ -168,6 +173,7 @@ it.each([
         event: "skill_retrieved",
         groups: { workspace: "workspace:test" },
         properties: {
+          workspaceId: "workspace:test",
           tool: "skill_retrieve",
           skillId: "skill:test",
           versionId: "version:test",

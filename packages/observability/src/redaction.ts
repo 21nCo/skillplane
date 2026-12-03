@@ -19,10 +19,12 @@ const PROHIBITED_KEYS = new Set([
 ]);
 
 const EMAIL_VALUE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu;
+const CREDENTIAL_HEADER_OR_ASSIGNMENT =
+  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|\bauthorization\s*:\s*basic\s+[A-Z0-9+/]+=*|(?<![A-Z0-9])(?:password|(?:(?:access|refresh|id|auth|api)[_-]?)?token|api[_-]?key|client[_-]?secret)\s*[:=])/iu;
 // Remove Skillplane, PostHog and GitHub credentials and PEM private keys wherever
 // they appear in a value.
 const CREDENTIAL_VALUE =
-  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|\b(?:sp[ckori]|srr)_[A-Z0-9_-]{12,}|\b(?:access|refresh|id)[_-]?token\s*[:=]|\bph[a-z]_[A-Z0-9_-]{20,}|\bgh[pousr]_[A-Z0-9_.-]{20,}|\bgithub_pat_[A-Z0-9_]{20,}|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
+  /(?:(?<![A-Z0-9])(?:(?:sp[ckori]|srr)_[A-Z0-9_-]{12,}|(?:ph[a-z]|github_pat)_[A-Z0-9_-]{20,}|gh[pousr]_[A-Z0-9_.-]{20,})|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
 
 export interface RedactionResult {
   readonly value: Readonly<Record<string, unknown>>;
@@ -53,7 +55,11 @@ function safePrimitive(value: unknown): unknown {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (typeof value !== "string") return undefined;
   const normalized = value.slice(0, MAX_STRING_LENGTH);
-  if (EMAIL_VALUE.test(normalized) || CREDENTIAL_VALUE.test(normalized)) {
+  if (
+    EMAIL_VALUE.test(normalized) ||
+    CREDENTIAL_HEADER_OR_ASSIGNMENT.test(normalized) ||
+    CREDENTIAL_VALUE.test(normalized)
+  ) {
     return undefined;
   }
   return normalized;

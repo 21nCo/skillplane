@@ -9,7 +9,7 @@ declare global {
 
     interface Platform {
       env: RuntimeBindings;
-      context: {
+      ctx: {
         waitUntil(promise: Promise<unknown>): void;
         passThroughOnException(): void;
         readonly props: unknown;

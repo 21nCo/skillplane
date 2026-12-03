@@ -16,7 +16,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     return api.fetch(
       event.request,
       runtimeBindings(event.platform),
-      event.platform?.context,
+      event.platform?.ctx,
     );
   }
 

@@ -670,6 +670,7 @@ describe("MCP read surface", () => {
     expect(events[0]).toMatchObject({
       groups: { workspace: environment.owner.workspaceId },
       properties: {
+        workspaceId: environment.owner.workspaceId,
         tool: "skill_retrieve",
         skillId: environment.skill.skill.id,
         versionId: environment.skill.version.id,

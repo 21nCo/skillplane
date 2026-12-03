@@ -67,6 +67,7 @@ function captureSkillRetrieved(
           : event.identity.actorId,
       groups: { workspace: event.workspaceId },
       properties: {
+        workspaceId: event.workspaceId,
         tool: event.tool,
         skillId: event.skillId,
         versionId: event.versionId,

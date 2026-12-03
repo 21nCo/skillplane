@@ -97,6 +97,12 @@ canonical US ingestion host as `POSTHOG_HOST` for server events. The development
 token must differ from a production `POSTHOG_PROJECT_TOKEN` present in the
 invoking environment.
 
+The three server activation events carry a `workspaceId` property. Include
+profile-free service-principal retrievals in workspace reporting by filtering
+or breaking down on that property. Verify workspace reporting with a fresh
+service principal during the dev analytics check.
+[PostHog group analytics](https://posthog.com/docs/product-analytics/group-analytics#link-events-to-groups)
+
 ## Development token account check
 
 Every development deploy, migration, sync, and smoke command (`deploy:dev`,

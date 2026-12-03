@@ -1,8 +1,8 @@
 import type { RuntimeBindings } from "@skillplane/config";
 import type { ExecutionContext } from "hono";
-import { PostHog } from "posthog-node/edge";
+import { PostHog } from "posthog-node";
 
-export type WorkspacePostHog = Pick<PostHog, "capture" | "flush">;
+export type WorkspacePostHog = Pick<PostHog, "capture" | "shutdown">;
 
 export function recordWorkspaceCreated(
   context: {
@@ -28,15 +28,21 @@ export function recordWorkspaceCreated(
       new PostHog(token, { host, flushInterval: 0, disableGeoip: true });
     const groups = { workspace: workspaceId };
     if (kind === "personal") {
-      client.capture({ distinctId, event: "account_created", groups });
+      client.capture({
+        distinctId,
+        event: "account_created",
+        groups,
+        properties: { workspaceId },
+      });
     }
     client.capture({
       distinctId,
       event: "workspace_created",
       groups,
-      properties: { kind },
+      properties: { workspaceId, kind },
     });
-    await client.flush();
+    // Finish preparing queued events and flush the request-local client.
+    await client.shutdown();
   })().catch(() => {
     console.error(
       JSON.stringify({ component: "api", event: "api.posthog.delivery.failed" }),

@@ -19,7 +19,7 @@ const messages: unknown[] = [];
 const committedAnalyticsWorkspaces: string[] = [];
 const posthog = {
   capture: vi.fn<(event: { groups?: { workspace?: string } }) => void>(),
-  flush: vi.fn(async () => {
+  shutdown: vi.fn(async () => {
     const workspaceId = posthog.capture.mock.lastCall?.[0].groups?.workspace;
     const committed = await services.database.pool.query<{ id: string }>(
       "SELECT id FROM workspaces WHERE id = $1",
@@ -122,15 +122,16 @@ describe("tenancy integration", () => {
         distinctId: owner.userId,
         event: "account_created",
         groups: { workspace: workspaceId },
+        properties: { workspaceId },
       },
       {
         distinctId: owner.userId,
         event: "workspace_created",
         groups: { workspace: workspaceId },
-        properties: { kind: "personal" },
+        properties: { workspaceId, kind: "personal" },
       },
     ]);
-    await Promise.all(posthog.flush.mock.results.map(({ value }) => value));
+    await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
     expect(committedAnalyticsWorkspaces).toEqual([workspaceId]);
 
     const listing = await app.request("/api/v1/workspaces", {
@@ -211,10 +212,10 @@ describe("tenancy integration", () => {
         distinctId: owner.userId,
         event: "workspace_created",
         groups: { workspace: organizationId },
-        properties: { kind: "organization" },
+        properties: { workspaceId: organizationId, kind: "organization" },
       },
     ]);
-    await Promise.all(posthog.flush.mock.results.map(({ value }) => value));
+    await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
     expect(committedAnalyticsWorkspaces.at(-1)).toBe(organizationId);
 
     const removal = await app.request(

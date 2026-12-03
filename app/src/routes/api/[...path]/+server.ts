@@ -2,7 +2,7 @@ import { api, runtimeBindings } from "$lib/server/api.js";
 import type { RequestHandler } from "./$types";
 
 const handle: RequestHandler = async ({ request, platform }) => {
-  return api.fetch(request, runtimeBindings(platform), platform?.context);
+  return api.fetch(request, runtimeBindings(platform), platform?.ctx);
 };
 
 export const DELETE = handle;
