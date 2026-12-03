@@ -2,6 +2,7 @@ import { AUTH_CSRF_HEADER, AUTH_SESSION_COOKIE, readCsrfToken } from "@skillplan
 import { DomainError } from "@skillplane/domain";
 import type { MiddlewareHandler } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "../context.js";
+import { recordWorkspaceCreated, type WorkspacePostHog } from "../product-analytics.js";
 import { authenticateServicePrincipalRequest } from "../service-principal-auth.js";
 import { ensurePersonalWorkspace } from "../tenancy.js";
 import { initialWorkspaceRegionForRequest } from "../workspace-placement.js";
@@ -46,6 +47,7 @@ export function enforceCookieCsrf(
 
 export function authenticationMiddleware(
   getServices?: ApiServiceProvider,
+  posthog?: WorkspacePostHog | null,
 ): MiddlewareHandler<ApiEnvironment> {
   return async (context, next) => {
     if (!getServices || context.req.path.startsWith("/api/v1/health/")) {
@@ -80,9 +82,25 @@ export function authenticationMiddleware(
         : await services.auth.provider.authenticate(context.req.raw);
       context.set("session", session);
       if (session && requiresPersonalWorkspace(context.req.path)) {
-        await ensurePersonalWorkspace(services.controlDatabase.pool, session, () =>
-          initialWorkspaceRegionForRequest(context.req.raw, services, session.actorId),
+        const { workspaceId, created } = await ensurePersonalWorkspace(
+          services.controlDatabase.pool,
+          session,
+          () =>
+            initialWorkspaceRegionForRequest(
+              context.req.raw,
+              services,
+              session.actorId,
+            ),
         );
+        if (created) {
+          await recordWorkspaceCreated(
+            context,
+            session.actorId,
+            workspaceId,
+            "personal",
+            posthog,
+          );
+        }
       }
       enforceCookieCsrf(context.req.raw, Boolean(session), Boolean(servicePrincipal));
       await next();

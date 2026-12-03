@@ -12,6 +12,7 @@ declare global {
       context: {
         waitUntil(promise: Promise<unknown>): void;
         passThroughOnException(): void;
+        readonly props: unknown;
       };
       caches: CacheStorage;
     }

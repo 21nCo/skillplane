@@ -181,6 +181,7 @@ function createRuntime(
   request: Request,
   now: () => Date,
   requestId?: string,
+  posthog?: PostHog | null,
 ): McpToolRuntime {
   const fencingEpoch = Number(request.headers.get("x-skillplane-routing-epoch") ?? "1");
   if (!Number.isSafeInteger(fencingEpoch) || fencingEpoch < 1) {
@@ -199,6 +200,7 @@ function createRuntime(
     fencingEpoch,
     now,
     ...(requestId ? { requestId } : {}),
+    ...(posthog ? { posthog } : {}),
   };
 }
 
@@ -512,6 +514,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             calledTools,
             toolCallsById,
           } = await prepareMcpToolCallRequest(request, identity);
+          const posthog = resolvePostHog(context.env);
           const runtime = createRuntime(
             currentServices,
             identity,
@@ -519,6 +522,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             protocolRequest,
             now,
             requestId,
+            posthog,
           );
           const server = createSkillplaneMcpServer(runtime, {
             evidence: skillplaneDiagnosticEvidence({
@@ -528,7 +532,6 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             }),
             calledTools,
           });
-          const posthog = resolvePostHog(context.env);
           const protocolHandler = await server.createWebStandardHandler({
             enableJsonResponse: true,
             ...(posthog

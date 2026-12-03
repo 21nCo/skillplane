@@ -57,6 +57,10 @@ describe("multi-cell development deployment", () => {
       assert.equal(output.config.vars.SKILLPLANE_RELEASE_TAG, "");
       assert.equal(output.config.vars.SKILLPLANE_SOURCE_COMMIT, commit);
       assert.equal(output.config.vars.SKILLPLANE_BUILT_AT, builtAt);
+      assert.equal(
+        output.config.vars.POSTHOG_HOST,
+        ["app", "mcp"].includes(output.kind) ? "https://us.i.posthog.com" : undefined,
+      );
     }
     const canary = selectDevelopmentTopologyOutputs(rendered.outputs, [
       "app",

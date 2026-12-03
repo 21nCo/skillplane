@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   classifyApiScope,
   classifyDatafnAuthority,
@@ -79,6 +79,27 @@ const gatewayBindings = {
 };
 
 describe("API scope classification", () => {
+  it("passes the Worker execution context to global workspace requests", async () => {
+    const local = { fetch: vi.fn(async () => new Response()) };
+    const routed = createRoutedApiApplication({
+      local,
+      services: async () => {
+        throw new Error("global route must not initialize routing services");
+      },
+    });
+    const worker = { waitUntil: vi.fn(), passThroughOnException: vi.fn(), props: {} };
+    const request = new Request("http://localhost:5700/api/v1/workspaces");
+
+    await routed.fetch(request, gatewayBindings, worker);
+
+    expect(local.fetch).toHaveBeenCalledOnce();
+    expect(local.fetch).toHaveBeenCalledWith(
+      expect.any(Request),
+      gatewayBindings,
+      worker,
+    );
+  });
+
   it("replaces a public placement header with the trusted edge recommendation", async () => {
     const routed = createRoutedApiApplication({
       local: {

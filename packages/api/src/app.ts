@@ -14,6 +14,7 @@ import { observabilityMiddleware } from "./middleware/observability.js";
 import { rateLimitMiddleware } from "./middleware/rate-limit.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { securityMiddleware } from "./middleware/security.js";
+import type { WorkspacePostHog } from "./product-analytics.js";
 import { registerInvitationRoutes } from "./routes/invitations.js";
 import { registerAmendmentRoutes } from "./routes/amendments.js";
 import { registerContextNoteRoutes } from "./routes/context-notes.js";
@@ -48,6 +49,7 @@ export interface ApiOptions {
   readonly requestId?: () => string;
   readonly now?: () => Date;
   readonly getServices?: ApiServiceProvider;
+  readonly posthog?: WorkspacePostHog | null;
   readonly middlewareObserver?: (name: MiddlewareName) => void;
   readonly oauthMetadata?: {
     readonly issuer: string;
@@ -100,7 +102,7 @@ export function createApiApp(options: ApiOptions = {}) {
     "*",
     observe(
       "authentication",
-      authenticationMiddleware(options.getServices),
+      authenticationMiddleware(options.getServices, options.posthog),
       options.middlewareObserver,
     ),
   );
@@ -140,7 +142,7 @@ export function createApiApp(options: ApiOptions = {}) {
   registerPublicStatsRoutes(app);
   registerAnalyticsRoutes(app);
   registerAuditRoutes(app);
-  registerWorkspaceRoutes(app);
+  registerWorkspaceRoutes(app, options.posthog);
   registerInvitationRoutes(app);
   registerServicePrincipalRoutes(app);
   registerSkillSearchRoutes(app);

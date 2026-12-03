@@ -22,6 +22,149 @@ const caller = {
   conversationId: "conversation:test",
 } as const;
 
+function retrievalRuntime(kind: "oauth" | "service") {
+  const capture = vi.fn();
+  const record = vi.fn(async () => undefined);
+  const identity =
+    kind === "oauth"
+      ? { kind, actorType: "user", actorId: "user:test" }
+      : {
+          kind,
+          actorType: "service_principal",
+          actorId: "user:key-creator",
+          servicePrincipalId: "service:test",
+        };
+  const runtime = {
+    fencingEpoch: 1,
+    identity,
+    audit: { record },
+    posthog: { capture },
+  } as unknown as McpToolRuntime;
+  return { runtime, capture, record };
+}
+
+const retrievalScope = {
+  workspaceId: "workspace:test",
+  skillId: "skill:test",
+  versionId: "version:test",
+};
+
+it.each([
+  ["skill_retrieve", "oauth"],
+  ["skill_asset_retrieve", "service"],
+] as const)(
+  "captures %s for the authenticated %s actor after success",
+  async (tool, kind) => {
+    const { runtime, capture, record } = retrievalRuntime(kind);
+    const response = await executeReadTool(runtime, tool, caller, async (execution) => {
+      execution.setScope({
+        ...retrievalScope,
+        ...(tool === "skill_retrieve" ? { contextId: "context:test" } : {}),
+      });
+      return {
+        output: { instructions: "test-private-body", note: "test-private-note" },
+      };
+    });
+
+    expect(response.isError).toBeFalsy();
+    expect(record).toHaveBeenCalledBefore(capture);
+    expect(capture.mock.calls.flat()).toEqual([
+      {
+        distinctId: kind === "service" ? "service:test" : "user:test",
+        event: "skill_retrieved",
+        groups: { workspace: "workspace:test" },
+        properties: {
+          tool,
+          skillId: "skill:test",
+          versionId: "version:test",
+          clientName: caller.clientName,
+          agentName: caller.agentName,
+          ...(tool === "skill_retrieve" ? { contextId: "context:test" } : {}),
+          ...(kind === "service" ? { $process_person_profile: false } : {}),
+        },
+      },
+    ]);
+  },
+);
+
+it("does not capture rejected retrievals or retrievals with failed audit writes", async () => {
+  const { runtime, capture, record } = retrievalRuntime("oauth");
+  const denied = await executeReadTool(
+    runtime,
+    "skill_retrieve",
+    caller,
+    async (execution) => {
+      execution.setScope(retrievalScope);
+      throw new McpToolError("WORKSPACE_FORBIDDEN", "Test denied request", {
+        status: 403,
+      });
+    },
+  );
+  expect(denied.isError).toBe(true);
+  record.mockRejectedValueOnce(new Error("test audit failure"));
+  const failed = await executeReadTool(
+    runtime,
+    "skill_asset_retrieve",
+    caller,
+    async (execution) => {
+      execution.setScope(retrievalScope);
+      return { output: { text: "test-private-asset" } };
+    },
+  );
+  expect(failed.isError).toBe(true);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("redacts email addresses and credentials in caller-declared names", async () => {
+  const { runtime, capture } = retrievalRuntime("oauth");
+  const privateCaller = {
+    ...caller,
+    clientName: "test-person@example.test",
+    agentName: "Bearer test-api-token",
+  };
+
+  await executeReadTool(runtime, "skill_retrieve", privateCaller, async (execution) => {
+    execution.setScope(retrievalScope);
+    return { output: { instructions: "test-private-body" } };
+  });
+
+  expect(capture.mock.calls.flat()).toEqual([
+    {
+      distinctId: "user:test",
+      event: "skill_retrieved",
+      groups: { workspace: "workspace:test" },
+      properties: {
+        tool: "skill_retrieve",
+        skillId: "skill:test",
+        versionId: "version:test",
+      },
+    },
+  ]);
+});
+
+it("keeps retrievals successful when product analytics capture throws", async () => {
+  const { runtime, capture } = retrievalRuntime("oauth");
+  capture.mockImplementationOnce(() => {
+    throw new Error("test analytics failure");
+  });
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const response = await executeReadTool(
+      runtime,
+      "skill_retrieve",
+      caller,
+      async (execution) => {
+        execution.setScope(retrievalScope);
+        return { output: { instructions: "test-private-body" } };
+      },
+    );
+    expect(response.isError).toBeFalsy();
+    expect(capture).toHaveBeenCalledOnce();
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
 for (const [kind, execute] of [
   ["mutation", executeMutationTool],
   ["read", executeReadTool],

@@ -31,7 +31,7 @@ describe("personal workspace provisioning", () => {
         } as AuthFnSession,
         resolveRegion,
       ),
-    ).resolves.toBe("workspace:existing");
+    ).resolves.toEqual({ workspaceId: "workspace:existing", created: false });
 
     expect(resolveRegion).not.toHaveBeenCalled();
     expect(

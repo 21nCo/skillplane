@@ -54,8 +54,8 @@ The production deployment and smoke commands supplied in the repository expect S
 
 ### Optional PostHog analytics
 
-The app and MCP Workers leave product analytics off by default. For a topology deployment, set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token. The renderer exposes the token to the app as `PUBLIC_POSTHOG_KEY` and supplies it to MCP as `POSTHOG_PROJECT_TOKEN`. It defaults the app’s `PUBLIC_POSTHOG_HOST` and MCP’s `POSTHOG_HOST` to `https://us.i.posthog.com` when the token is set.
+The app and MCP Workers leave product analytics off by default. For a topology deployment, set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token. The deployer supplies that token to the app and MCP Workers for server events. The renderer exposes the browser project key as `PUBLIC_POSTHOG_KEY`. It defaults the browser’s `PUBLIC_POSTHOG_HOST` and the Workers’ `POSTHOG_HOST` to `https://us.i.posthog.com` when the token is set.
 
-When configuring Workers directly, set `PUBLIC_POSTHOG_KEY` on the app and set `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` on MCP. The app uses the US ingest origin when `PUBLIC_POSTHOG_HOST` is unset.
+When configuring Workers directly, set `PUBLIC_POSTHOG_KEY` on the app for browser events. Set `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` on the app and MCP Workers for server events. The browser uses the US ingest origin when `PUBLIC_POSTHOG_HOST` is unset.
 
 Set a custom host to an HTTPS origin. Use a DNS hostname or IPv4 address for `PUBLIC_POSTHOG_HOST` so the app can include it in its content security policy. The browser maps the legacy `https://app.posthog.com` address to US ingest and regional PostHog UI and asset addresses to their own region’s ingest endpoint.

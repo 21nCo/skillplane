@@ -399,7 +399,7 @@ describe("development deployment isolation", () => {
   });
 });
 
-it("provisions the development token for all MCP outputs without leaking it to other cells", () => {
+it("supplies the development project token to app and MCP Workers", () => {
   withEnvironment(
     {
       ...developmentSecretEnvironment,
@@ -414,20 +414,20 @@ it("provisions the development token for all MCP outputs without leaking it to o
           "utf8",
         ),
       );
-      for (const id of [
-        "gateway:mcp",
-        ...topology.cells.map((cell) => `${cell.regionId}:mcp`),
-      ]) {
-        assert.equal(
-          topologySecrets({ id, kind: "mcp" }).POSTHOG_PROJECT_TOKEN,
-          developmentSecretEnvironment.PUBLIC_POSTHOG_KEY,
-        );
+      for (const kind of ["app", "mcp"]) {
+        const ids = [
+          `gateway:${kind}`,
+          ...topology.cells.map((cell) => `${cell.regionId}:${kind}`),
+        ];
+        for (const id of ids) {
+          assert.equal(
+            topologySecrets({ id, kind }).POSTHOG_PROJECT_TOKEN,
+            developmentSecretEnvironment.PUBLIC_POSTHOG_KEY,
+          );
+        }
       }
-      assert.equal(
-        topologySecrets({ id: "in-south:app", kind: "app" }).POSTHOG_PROJECT_TOKEN,
-        undefined,
-      );
       assert.equal(topologySecrets({ kind: "projection" }), null);
+      assert.equal(topologySecrets({ kind: "datafn" }), null);
     },
   );
 });

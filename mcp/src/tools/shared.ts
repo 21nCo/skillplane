@@ -17,6 +17,8 @@ import {
   type McpErrorCode,
 } from "@skillplane/mcp-schema";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { PostHog } from "@posthog/mcp";
+import { captureSkillRetrieved } from "../analytics.js";
 import type { McpIdentity } from "../auth.js";
 import {
   emitMcpOperationalEvent,
@@ -30,6 +32,7 @@ export interface McpToolRuntime {
   readonly services: ApiServices;
   readonly identity: McpIdentity;
   readonly audit: McpAuditWriter;
+  readonly posthog?: Pick<PostHog, "capture">;
   readonly cursors: McpCursorCodec;
   readonly downloadSecret: string;
   readonly origin: string;
@@ -291,7 +294,12 @@ export async function executeReadTool<T extends object>(
       ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
       latencyMs,
     });
-    return result(success.output);
+    const response = result(success.output);
+    const auditEvent = auditEvents[0];
+    if (runtime.posthog && auditEvents.length === 1 && auditEvent) {
+      captureSkillRetrieved(runtime.posthog, auditEvent);
+    }
+    return response;
   } catch (caught) {
     const error = mapMcpToolError(caught);
     const latencyMs = Math.max(0, performance.now() - startedAt);

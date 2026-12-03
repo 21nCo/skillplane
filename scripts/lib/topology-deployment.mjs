@@ -191,9 +191,12 @@ export async function createCloudflareTopologyConfigs(input) {
     bucketName,
     "public bucket name",
   );
+  const posthogHost = input.mcpVariables?.POSTHOG_HOST;
+  const serverAnalytics = posthogHost ? { POSTHOG_HOST: posthogHost } : {};
   const appGateway = {
     ...workerBase(names.appGateway, "app", {
       ...sharedVariables,
+      ...serverAnalytics,
       ...directDatafnVariables,
       PUBLIC_DATAFN_DIRECT_ENABLED: String(directDatafnEnabled),
       SKILLPLANE_ROLE: "gateway",
@@ -279,6 +282,7 @@ export async function createCloudflareTopologyConfigs(input) {
           app: {
             ...workerBase(names.appCell(cell.regionId), "app", {
               ...variables,
+              ...serverAnalytics,
               ...directDatafnVariables,
               PUBLIC_DATAFN_DIRECT_ENABLED: String(directDatafnEnabled),
             }),

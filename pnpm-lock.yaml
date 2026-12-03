@@ -488,6 +488,9 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.22.0
+      posthog-node:
+        specifier: 5.48.1
+        version: 5.48.1
     devDependencies:
       '@skillplane/testing':
         specifier: workspace:*

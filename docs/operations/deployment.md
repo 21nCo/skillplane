@@ -108,11 +108,12 @@ symlinks, and enforces mode `0600`.
 
 Product analytics are off when `POSTHOG_PROJECT_TOKEN` is unset or blank. To
 enable them, supply a project token separately. The renderer exposes it to the
-browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP Workers as a secret.
+browser as `PUBLIC_POSTHOG_KEY`. The deployer supplies it as a secret to the app
+and MCP Workers for server events.
 The app serves a content security policy for the selected analytics origin.
-Skillplane’s hosted release requires the token and sets the app proxy and MCP
-origin explicitly. Use the same inputs for a hosted recovery release from a
-local checkout.
+Skillplane’s hosted release requires the token and sets the browser proxy and
+server ingestion origins explicitly. Use the same inputs for a hosted recovery
+release from a local checkout.
 
 | Variable                                              | Purpose                                                                 |
 | ----------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -122,9 +123,9 @@ local checkout.
 | `SKILLPLANE_BACKUP_ENCRYPTION_KEY`                    | At least 32 characters; encrypts logical backups before they reach disk |
 | `AUTHFN_SECRET`                                       | AuthFn signing and tenancy secret, at least 32 characters               |
 | `OAUTH_TOKEN_PEPPER`                                  | OAuth token hashing pepper, at least 32 characters                      |
-| `POSTHOG_PROJECT_TOKEN`                               | Optional project token that enables browser and MCP analytics           |
+| `POSTHOG_PROJECT_TOKEN`                               | Optional project token for browser and server analytics                 |
 | `PUBLIC_POSTHOG_HOST`                                 | App analytics HTTPS origin, default `https://us.i.posthog.com`          |
-| `POSTHOG_HOST`                                        | MCP analytics HTTPS origin, default `https://us.i.posthog.com`          |
+| `POSTHOG_HOST`                                        | Server analytics HTTPS origin, default `https://us.i.posthog.com`       |
 | `TURNSTILE_SECRET_KEY`                                | Production Turnstile secret, at least 32 characters                     |
 | `PUBLIC_TURNSTILE_SITE_KEY`                           | Public site key for the production widget                               |
 | `SKILLPLANE_RELEASE_TAG`                              | Optional stable release label; generated when omitted                   |
@@ -286,10 +287,10 @@ The commands enforce these boundaries:
   never written to Wrangler source configuration or `.conduct`. The app
   receives AuthFn, OAuth, and Turnstile secrets. MCP receives the OAuth pepper.
   When analytics are enabled, the app also receives the public project key and
-  `PUBLIC_POSTHOG_HOST`, and the MCP Workers receive the project token and
+  `PUBLIC_POSTHOG_HOST`. The app and MCP Workers receive the project token and
   `POSTHOG_HOST`. Skillplane’s hosted app uses `https://user.skillplane.dev` as
-  its browser proxy, and hosted MCP Workers use `https://us.i.posthog.com` for
-  ingestion. The browser SDK keeps `https://us.posthog.com` as its UI host.
+  its browser proxy. Hosted app and MCP Workers use `https://us.i.posthog.com`
+  for ingestion. The browser SDK keeps `https://us.posthog.com` as its UI host.
   The app handles Email Service and Turnstile bindings.
 - Deployment order is app, then MCP. On a first deployment, each Worker receives
   an identical rollback baseline followed by a distinct release version.

@@ -62,9 +62,11 @@ export function routingKeys(manifest) {
 
 export function secretsFor(output, manifest) {
   if (output.kind === "projection" || output.kind === "datafn") return null;
+  const token = optionalPostHogProjectToken();
   const shared = {
     OAUTH_TOKEN_PEPPER: requireSecretEnvironment("OAUTH_TOKEN_PEPPER"),
     WORKSPACE_ROUTING_KEYS: routingKeys(manifest),
+    ...(token ? { POSTHOG_PROJECT_TOKEN: token } : {}),
   };
   const direct = output.config?.vars?.DATAFN_DIRECT_ENABLED === "true";
   const ticketKeys = direct
@@ -88,10 +90,7 @@ export function secretsFor(output, manifest) {
           }
         : {}),
     };
-  if (output.kind === "mcp") {
-    const token = optionalPostHogProjectToken();
-    return token ? { ...shared, POSTHOG_PROJECT_TOKEN: token } : shared;
-  }
+  if (output.kind === "mcp") return shared;
   return {
     ...shared,
     ...(direct ? { DATAFN_ROUTE_PUBLIC_KEYS: ticketKeys.publicKeysJson } : {}),

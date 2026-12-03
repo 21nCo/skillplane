@@ -13,7 +13,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     pathname.startsWith("/datafn/") ||
     pathname.startsWith("/.well-known/")
   ) {
-    return api.fetch(event.request, runtimeBindings(event.platform));
+    return api.fetch(
+      event.request,
+      runtimeBindings(event.platform),
+      event.platform?.context,
+    );
   }
 
   return withBrowserSecurityHeaders(await resolve(event), {
