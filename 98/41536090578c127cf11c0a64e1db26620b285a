@@ -1,0 +1,21 @@
+packages/local-runtime/package.json
+  s_75d6bb7bd27c38::t_5d15b4514b2b55 3
+packages/local-runtime/README.md
+  s_75d6bb7bd27c38::t_5d15b4514b2b55 144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9841536090578c127cf11c0a64e1db26620b285a",
+  "prompts": {},
+  "sessions": {
+    "s_75d6bb7bd27c38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ad3-5c39-7c92-876a-cb806c47911d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
