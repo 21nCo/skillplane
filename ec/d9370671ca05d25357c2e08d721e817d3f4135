@@ -1,0 +1,22 @@
+docs/scripts/check-links.mjs
+  s_bc8e1b6c4a5d13::t_39f216f87c1502 1-88,90
+  s_bc8e1b6c4a5d13::t_3243cb2581e4e0 89
+.github/workflows/documentation-links.yml
+  s_bc8e1b6c4a5d13::t_77d4de188056c5 14,21-41,56,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ecd9370671ca05d25357c2e08d721e817d3f4135",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
