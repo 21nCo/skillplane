@@ -3,7 +3,12 @@ import {
   type AuthFnErrorEnvelope,
   type AuthFnSession,
 } from "@authfn/client";
-import { AUTH_COOKIE_PREFIX } from "@skillplane/auth/session";
+import {
+  AUTH_COOKIE_PREFIX,
+  SIGNUP_FROM_HEADER,
+  parseSignupFrom,
+} from "@skillplane/auth/session";
+import { apiRequest } from "$lib/api/client.js";
 import { resetWorkspaceDatafnClients } from "$lib/datafn/client.js";
 
 type OtpPurpose = "sign-up";
@@ -37,6 +42,7 @@ const client = createAuthFnClient({
 });
 const OTP_CONTEXT_KEY = "skillplane.auth.otp";
 const RETURN_TO_KEY = "skillplane.auth.return-to";
+const SIGNUP_FROM_KEY = "skillplane.auth.signup-from";
 
 async function resetDatafnClientsBestEffort(): Promise<void> {
   try {
@@ -93,6 +99,20 @@ export async function verifyOtp(input: {
       sessionMode: "cookie",
     }),
   );
+  // Deliver the value before navigation can start another workspace request.
+  const signupFrom = parseSignupFrom(sessionStorage.getItem(SIGNUP_FROM_KEY));
+  try {
+    if (signupFrom) {
+      await apiRequest("/api/v1/workspaces", {
+        headers: { [SIGNUP_FROM_HEADER]: signupFrom },
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
+  } catch {
+    // The app can still load workspaces normally if attribution delivery fails.
+  } finally {
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+  }
   await resetDatafnClientsBestEffort();
 }
 
@@ -141,4 +161,13 @@ export function takeReturnTo(): string | null {
   const value = sessionStorage.getItem(RETURN_TO_KEY);
   sessionStorage.removeItem(RETURN_TO_KEY);
   return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
+}
+
+export function saveSignupFrom(value: string | null): void {
+  const signupFrom = parseSignupFrom(value);
+  if (signupFrom) {
+    sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
+  } else {
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+  }
 }

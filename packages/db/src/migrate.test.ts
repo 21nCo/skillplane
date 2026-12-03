@@ -69,6 +69,7 @@ describe("migration chain", () => {
       "0055_regional_background_jobs.sql",
       "0056_regional_github_installations.sql",
       "0057_control_authfn_otp_email_index.sql",
+      "0058_control_signup_from.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -82,6 +83,10 @@ describe("migration chain", () => {
       migrations.find(
         (migration) => migration.id === "0057_control_authfn_otp_email_index.sql",
       )?.roles,
+    ).toEqual(["combined", "control"]);
+    expect(
+      migrations.find((migration) => migration.id === "0058_control_signup_from.sql")
+        ?.roles,
     ).toEqual(["combined", "control"]);
   });
 

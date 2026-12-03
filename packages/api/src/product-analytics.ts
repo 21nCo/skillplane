@@ -15,6 +15,7 @@ export function recordWorkspaceCreated(
   workspaceId: string,
   kind: "personal" | "organization",
   createPostHog?: WorkspacePostHogFactory,
+  signupFrom: string | null = null,
 ): void {
   const rawToken = context.env?.POSTHOG_PROJECT_TOKEN;
   const rawHost = context.env?.POSTHOG_HOST;
@@ -33,19 +34,23 @@ export function recordWorkspaceCreated(
         fetch: fetchPostHog,
       });
     const groups = { workspace: workspaceId };
+    const properties = {
+      workspaceId,
+      ...(kind === "personal" && signupFrom ? { signup_from: signupFrom } : {}),
+    };
     if (kind === "personal") {
       client.capture({
         distinctId,
         event: "account_created",
         groups,
-        properties: { workspaceId },
+        properties,
       });
     }
     client.capture({
       distinctId,
       event: "workspace_created",
       groups,
-      properties: { workspaceId, kind },
+      properties: { ...properties, kind },
     });
     // Finish preparing queued events and flush the request-local client.
     await client.shutdown();

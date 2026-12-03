@@ -1,4 +1,5 @@
 import { buildApiServices, createApiApp, type ApiServices } from "../../src/index.js";
+import { SIGNUP_FROM_HEADER } from "@skillplane/auth/session";
 import { migrateDatabase, resolveTestDatabaseUrl } from "@skillplane/db";
 import {
   purgeTenantFixture,
@@ -102,40 +103,51 @@ describe("tenancy integration", () => {
   let servicePrincipalId: string;
   let serviceAuthFnKeyId: string;
 
-  it("bootstraps exactly one personal workspace under concurrent requests", async () => {
+  it("keeps the winning attribution under concurrent first requests", async () => {
+    const sources = ["hero-b", "nav-none"] as const;
     const responses = await Promise.all(
-      Array.from({ length: 8 }, () =>
-        app.request("/api/v1/workspaces", { headers: headers(owner) }),
+      Array.from({ length: 8 }, (_, index) =>
+        app.request("/api/v1/workspaces", {
+          headers: {
+            ...headers(owner),
+            [SIGNUP_FROM_HEADER]: index % 2 === 0 ? sources[0] : sources[1],
+          },
+        }),
       ),
     );
     expect(responses.every((response) => response.status === 200)).toBe(true);
-    const workspaces = await services.database.pool.query<{ id: string }>(
-      `SELECT id
+    const workspaces = await services.database.pool.query<{
+      id: string;
+      signup_from: string;
+    }>(
+      `SELECT id, signup_from
          FROM workspaces
         WHERE kind = 'personal' AND personal_owner_user_id = $1`,
       [owner.userId],
     );
     expect(workspaces.rows).toHaveLength(1);
     const workspaceId = workspaces.rows[0]?.id;
+    const signupFrom = workspaces.rows[0]?.signup_from;
+    expect(sources).toContain(signupFrom);
     expect(posthog.capture.mock.calls.flat()).toEqual([
       {
         distinctId: owner.userId,
         event: "account_created",
         groups: { workspace: workspaceId },
-        properties: { workspaceId },
+        properties: { workspaceId, signup_from: signupFrom },
       },
       {
         distinctId: owner.userId,
         event: "workspace_created",
         groups: { workspace: workspaceId },
-        properties: { workspaceId, kind: "personal" },
+        properties: { workspaceId, kind: "personal", signup_from: signupFrom },
       },
     ]);
     await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
     expect(committedAnalyticsWorkspaces).toEqual([workspaceId]);
 
     const listing = await app.request("/api/v1/workspaces", {
-      headers: headers(owner),
+      headers: { ...headers(owner), [SIGNUP_FROM_HEADER]: "pricing-pro-none" },
     });
     const listingBody = await json<{
       data: {
@@ -145,7 +157,55 @@ describe("tenancy integration", () => {
     }>(listing);
     expect(listingBody.data.regions).toEqual([{ id: "legacy", name: "Local" }]);
     expect(listingBody.data.recommendedRegionId).toBe("legacy");
+    expect(JSON.stringify(listingBody)).not.toContain("signup_from");
+    const afterReturn = await services.database.pool.query<{ signup_from: string }>(
+      "SELECT signup_from FROM workspaces WHERE id = $1",
+      [workspaceId],
+    );
+    expect(afterReturn.rows).toEqual([{ signup_from: signupFrom }]);
     expect(posthog.capture).toHaveBeenCalledTimes(2);
+  });
+
+  it("omits missing and invalid attribution from storage, analytics and logs", async () => {
+    posthog.capture.mockClear();
+    const logs = [
+      vi.spyOn(console, "log"),
+      vi.spyOn(console, "info"),
+      vi.spyOn(console, "warn"),
+      vi.spyOn(console, "error"),
+    ];
+    const invalid = "invalid-attribution@example.test";
+    try {
+      const missing = await app.request("/api/v1/workspaces", {
+        headers: headers(recipient),
+      });
+      const malformed = await app.request("/api/v1/workspaces", {
+        headers: { ...headers(outsider), [SIGNUP_FROM_HEADER]: invalid },
+      });
+      expect([missing.status, malformed.status]).toEqual([200, 200]);
+
+      const { rows } = await services.database.pool.query<{
+        id: string;
+        signup_from: null;
+      }>(
+        "SELECT id, signup_from FROM workspaces WHERE personal_owner_user_id = ANY($1::text[])",
+        [[recipient.userId, outsider.userId]],
+      );
+      expect(rows.map(({ signup_from }) => signup_from)).toEqual([null, null]);
+      const events = posthog.capture.mock.calls.flat();
+      expect(events).toHaveLength(4);
+      await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
+      const emitted = JSON.stringify({
+        events,
+        logs: logs.flatMap((log) => log.mock.calls),
+      });
+      expect(JSON.stringify(events)).not.toContain("signup_from");
+      expect(emitted).not.toContain(invalid);
+      expect(emitted).not.toContain(`${recipientSuffix}@example.test`);
+      expect(emitted).not.toContain(`${outsiderSuffix}@example.test`);
+    } finally {
+      logs.forEach((log) => log.mockRestore());
+    }
   });
 
   it("requires an explicit available region for organization workspaces", async () => {
@@ -177,6 +237,7 @@ describe("tenancy integration", () => {
         headers: {
           ...headers(owner),
           "content-type": "application/json",
+          [SIGNUP_FROM_HEADER]: "hero-b",
         },
         body: JSON.stringify({
           name: `Tenancy ${suffix}`,
@@ -206,6 +267,11 @@ describe("tenancy integration", () => {
       epoch: "1",
       state: "active",
     });
+    const organization = await services.database.pool.query<{ signup_from: null }>(
+      "SELECT signup_from FROM workspaces WHERE id = $1",
+      [organizationId],
+    );
+    expect(organization.rows).toEqual([{ signup_from: null }]);
     expect((await createOrganization()).status).toBe(409);
     expect(posthog.capture.mock.calls.flat()).toEqual([
       {

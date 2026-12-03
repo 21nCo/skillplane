@@ -6,6 +6,7 @@ export const AUTH_COOKIE_PREFIX = "skillplane";
 export const AUTH_SESSION_COOKIE = `__Secure-${AUTH_COOKIE_PREFIX}.session`;
 export const AUTH_CSRF_COOKIE = `${AUTH_COOKIE_PREFIX}.csrf`;
 export const AUTH_CSRF_HEADER = "x-authfn-csrf";
+export const SIGNUP_FROM_HEADER = "x-skillplane-signup-from";
 
 export const AUTH_COOKIE_CONFIG = {
   prefix: AUTH_COOKIE_PREFIX,
@@ -27,4 +28,12 @@ export function readCsrfToken(cookieHeader: string | null): string | null {
     return value.length > 0 ? decodeURIComponent(value) : null;
   }
   return null;
+}
+
+export function parseSignupFrom(value: string | null | undefined): string | null {
+  return typeof value === "string" &&
+    value.length <= 40 &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value)
+    ? value
+    : null;
 }
