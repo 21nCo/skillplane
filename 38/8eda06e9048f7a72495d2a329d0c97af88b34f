@@ -1,0 +1,21 @@
+.github/workflows/documentation-links.yml
+  s_bc8e1b6c4a5d13::t_e2f8119d8303f0 1-38
+packages/local-runtime/README.md
+  s_bc8e1b6c4a5d13::t_e2f8119d8303f0 132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "388eda06e9048f7a72495d2a329d0c97af88b34f",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
