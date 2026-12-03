@@ -1,0 +1,20 @@
+packages/local-runtime/bundle-licenses.mjs
+  s_3899730e16470a::t_1f1c03af3b8674 61-66
+  s_3899730e16470a::t_72faeeed2585e9 46,55-60,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3319e58a28dec76356b703183e512041eff4f75f",
+  "prompts": {},
+  "sessions": {
+    "s_3899730e16470a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ad2-2715-7982-991a-d93ee036a3db",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
