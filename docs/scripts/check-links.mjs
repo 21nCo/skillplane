@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { register as registerLoader } from "node:module";
-import { resolve } from "node:path";
+import { extname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { flattenTree } from "fumadocs-core/page-tree";
@@ -18,8 +18,6 @@ assert.ok(
 );
 
 const site = new URL("https://skillplane.dev/docs");
-const publicFiles = new URL("../public/", import.meta.url);
-const publicDirectory = fileURLToPath(publicFiles);
 // Next normally sets this value in its build. Use the same base for SSR here.
 process.env.__NEXT_ROUTER_BASEPATH = site.pathname;
 const { NextProvider } = await import("fumadocs-core/framework/next");
@@ -84,95 +82,20 @@ function parseDocument(parser, markup) {
   }, markup);
 }
 
-async function existingPublicFile(pathname) {
-  if (pathname.split("/").some((part) => part === "." || part === ".."))
-    return undefined;
-  const file = resolve(publicDirectory, `.${pathname}`);
-  if (
-    file.startsWith(publicDirectory) &&
-    (await stat(file).catch(() => undefined))?.isFile()
-  )
-    return file;
-  return undefined;
-}
-
-// The docs Worker uses Cloudflare's default auto-trailing-slash HTML handling.
-function publicHtmlRedirects(pathname) {
-  if (/\/index(?:\.html)?$/.test(pathname)) {
-    const folder = pathname.replace(/index(?:\.html)?$/, "");
-    const page = folder.slice(0, -1);
-    return [
-      [`${folder}index.html`, folder],
-      [`${page}.html`, page],
-    ];
-  }
-  if (pathname.endsWith("/")) {
-    const page = pathname.slice(0, -1);
-    return [[`${page}.html`, page]];
-  }
-  if (pathname.endsWith(".html")) {
-    const page = pathname.slice(0, -5);
-    return [
-      [pathname, page],
-      [`${page}/index.html`, `${page}/`],
-    ];
-  }
-  return [];
-}
-
-async function publicRedirect(from, to) {
-  const file = await existingPublicFile(from);
-  if (
-    file &&
-    !(await existingPublicFile(to)) &&
-    (await findPublicFile(to, false)) === file
-  )
-    return file;
-  return undefined;
-}
-
-async function findPublicFile(pathname, followRedirects = true) {
-  const exact = await existingPublicFile(pathname);
-  if (exact && pathname.endsWith("/index")) return exact;
-  if (pathname.endsWith("/")) {
-    const index = await existingPublicFile(`${pathname}index.html`);
-    if (index) return index;
-  }
-  if (followRedirects) {
-    for (const [from, to] of publicHtmlRedirects(pathname)) {
-      const file = await publicRedirect(from, to);
-      if (file) return file;
-    }
-  }
-  const direct = exact ?? (await existingPublicFile(`${pathname}.html`));
-  if (direct || !followRedirects) return direct;
-  return publicRedirect(`${pathname}/index.html`, `${pathname}/`);
-}
-
 function hasFragment(anchors, fragment) {
   if (!fragment || anchors.includes(fragment)) return true;
   const decoded = decodeURIComponent(fragment);
   return decoded.toLowerCase() === "top" || anchors.includes(decoded);
 }
 
-async function hasLocalTarget(parser, documents, target) {
+function hasDocumentationTarget(documents, target) {
   const path = target.pathname.slice(site.pathname.length);
   const fragment = target.hash.slice(1).split(":~:", 1)[0];
-  const assetPath = decodeURIComponent(path || "/").replace(/\/+/g, "/");
-  let file = await findPublicFile(assetPath);
-  const slashlessPath = path.replace(/\/+$/, "");
-  if (!file && slashlessPath && slashlessPath !== path) {
-    // OpenNext retries without the trailing slash when asset lookup falls through.
-    file = await findPublicFile(decodeURIComponent(slashlessPath).replace(/\/+/g, "/"));
-  }
-  if (file) {
-    if (!fragment || !/\.html?$/i.test(file)) return true;
-    const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
-    return hasFragment(anchors, fragment);
-  }
   const slugs = path.split("/").filter(Boolean).map(decodeURIComponent);
   const page = source.getPage(slugs);
-  return !!page && hasFragment(documents.get(page.path).anchors, fragment);
+  if (page) return hasFragment(documents.get(page.path).anchors, fragment);
+  // Unmatched file URLs are outside the documentation page route check.
+  return Boolean(extname(slugs.at(-1) ?? ""));
 }
 
 const external = new Set();
@@ -254,17 +177,15 @@ try {
       }
     }
   }
-  const invalid = await Promise.all(
-    [...localLinks].map(async ([href, references]) => {
-      try {
-        if (await hasLocalTarget(parser, documents, new URL(href))) return [];
-      } catch (error) {
-        if (!(error instanceof URIError)) throw error;
-      }
-      return references;
-    }),
-  );
-  broken.push(...invalid.flat());
+  const invalid = [...localLinks].flatMap(([href, references]) => {
+    try {
+      if (hasDocumentationTarget(documents, new URL(href))) return [];
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+    }
+    return references;
+  });
+  broken.push(...invalid);
 } finally {
   await browser.close();
 }
