@@ -1,0 +1,24 @@
+packages/testing/e2e/contexts.spec.ts
+  s_8ecb86cd75e9ab::t_e6fd2d709dd890 139-148,194-199
+packages/api/tests/integration/contexts.integration.test.ts
+  s_8ecb86cd75e9ab::t_e6fd2d709dd890 91-99
+packages/testing/e2e/analytics-audit.spec.ts
+  s_8ecb86cd75e9ab::t_e6fd2d709dd890 57-66,70-72,91-100,116,118,123,132,137-138,153,155
+  s_8ecb86cd75e9ab::t_f259616ec5c767 67-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ad8240e154056d61aaa42f5109c46a92fdacd99",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
