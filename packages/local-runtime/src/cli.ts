@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,73 +21,195 @@ import {
 import { readSafe } from "./files.js";
 import { workspaceRepository, writeWorkspaceRepository } from "./git-export.js";
 import { bundleEntrypoint } from "@skillplane/storage";
-const help = `Skillplane local and cloud workspaces (Node >=22.13)
+declare const SKILLPLANE_CLI_VERSION: string;
+
+const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
 Global flags: --home DIR (private runtime state), --project DIR
-  init [NAME] [--target claude|codex]    Create an offline local workspace/project
-  configure FILE                       Validate and save project context
-  profile add ALIAS ENDPOINT ACCOUNT   Read a credential from stdin into OS secret store
-  profile list                         List named account profiles (no credentials)
-  list                                 Show ordered visible catalog
-  create FILE                          Create an initial published version in the primary workspace
-  amend FILE                           Propose digest-checked exact-base amendment
-  candidates SKILL_ID                  Inspect drafts/amendments in primary workspace
-  decide FILE                          Approve/reject exact review; JSON parameters
-  retrieve SKILL_ID [VERSION_ID]        Read primary workspace version
-  export SKILL_ID FILE [VERSION_ID]     Export an immutable bundle
-  export --git DIR [--force]           Write current published skills as a repository tree
-  import FILE KEY                       Import a bundle as a new local/cloud skill
-  sync                                 Atomically install/update configured projections
+  --help, -h                           Show help for the root command or a subcommand
+  --                                   Treat remaining arguments as literal values`;
+const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI version";
+const commandHelp = new Map([
+  [
+    "init",
+    "  init [NAME] [--target claude|codex]    Create an offline local workspace/project",
+  ],
+  [
+    "configure",
+    "  configure FILE                       Validate and save project context",
+  ],
+  [
+    "profile add",
+    "  profile add ALIAS ENDPOINT ACCOUNT   Read a credential from stdin into OS secret store",
+  ],
+  [
+    "profile list",
+    "  profile list                         List named account profiles (no credentials)",
+  ],
+  ["list", "  list                                 Show ordered visible catalog"],
+  [
+    "create",
+    "  create FILE                          Create an initial published version in the primary workspace",
+  ],
+  [
+    "amend",
+    "  amend FILE                           Propose digest-checked exact-base amendment",
+  ],
+  [
+    "candidates",
+    "  candidates SKILL_ID                  Inspect drafts/amendments in primary workspace",
+  ],
+  [
+    "decide",
+    "  decide FILE                          Approve/reject exact review; JSON parameters",
+  ],
+  [
+    "retrieve",
+    "  retrieve SKILL_ID [VERSION_ID] [--agent PRODUCT]    Read primary workspace version",
+  ],
+  ["export", "  export SKILL_ID FILE [VERSION_ID]     Export an immutable bundle"],
+  [
+    "export --git",
+    "  export --git DIR [--force]           Write current published skills as a repository tree",
+  ],
+  [
+    "import",
+    "  import FILE KEY                       Import a bundle as a new local/cloud skill",
+  ],
+  [
+    "sync",
+    `  sync                                 Atomically install/update configured projections
                                        and instruction files (never overwrites a file
-                                       Skillplane did not write or that was hand-edited)
-  resolve PROJECTION_ID [--live-only|--cache-only] [--agent PRODUCT]
-  approve-trust ID DIGEST               Approve exactly the reviewed pending digest
-  instructions adopt PATH [--artifact SLUG]
+                                       Skillplane did not write or that was hand-edited)`,
+  ],
+  ["resolve", "  resolve PROJECTION_ID [--live-only|--cache-only] [--agent PRODUCT]"],
+  [
+    "approve-trust",
+    "  approve-trust ID DIGEST               Approve exactly the reviewed pending digest",
+  ],
+  [
+    "instructions adopt",
+    `  instructions adopt PATH [--artifact SLUG]
                                        Back up an existing instructions file and import
-                                       it as a draft; sync takes it over once published
-  rollback ID                          Restore and pin the previous verified version
-  rollback TARGET [--force]            Restore an instructions file's previous version
-  uninstall ID                         Remove only a verified owned projection link
+                                       it as a draft; sync takes it over once published`,
+  ],
+  [
+    "rollback",
+    `  rollback ID                          Restore and pin the previous verified version
+  rollback TARGET [--force]            Restore an instructions file's previous version`,
+  ],
+  [
+    "uninstall",
+    `  uninstall ID                         Remove only a verified owned projection link
   uninstall TARGET [--force]           Restore an adopted instructions file's original,
                                        else remove the managed file; --force backs up
-                                       a hand-edited file first (TARGET: ID or path)
-  doctor [--online]                     Check ownership, divergence, pending trust, freshness
-                                       and instruction file state
-  usage                                Observed counts and coverage disclosure
-  usage-upload                         Upload queued primary cloud events after consent
-  usage-record FILE                    Record a local action or completion report
-  usage-consent on|off                  Explicitly enable/disable local event upload
-All writes route only to skillplane.json primary. Mounted sources are read-only.
-`;
+                                       a hand-edited file first (TARGET: ID or path)`,
+  ],
+  [
+    "doctor",
+    `  doctor [--online]                     Check ownership, divergence, pending trust, freshness
+                                       and instruction file state`,
+  ],
+  [
+    "usage",
+    "  usage                                Observed counts and coverage disclosure",
+  ],
+  [
+    "usage-upload",
+    "  usage-upload                         Upload queued primary cloud events after consent",
+  ],
+  [
+    "usage-record",
+    "  usage-record FILE                    Record a local action or completion report",
+  ],
+  [
+    "usage-consent",
+    "  usage-consent on|off                  Explicitly enable/disable local event upload",
+  ],
+]);
+const helpFooter =
+  "All writes route only to skillplane.json primary. Mounted sources are read-only.";
+const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
+
+function printHelp(path: readonly string[] = []): boolean {
+  const [command, subcommand] = path;
+  const nested =
+    command && subcommand ? commandHelp.get(`${command} ${subcommand}`) : undefined;
+  const details = nested
+    ? [nested]
+    : [...commandHelp]
+        .filter(
+          ([name]) => !command || name === command || name.startsWith(`${command} `),
+        )
+        .map(([, usage]) => usage);
+  if (details.length === 0) return false;
+  if (!command) details.unshift(rootVersionHelp);
+  console.log([helpHeader, ...details, helpFooter].join("\n"));
+  return true;
+}
+
 export async function main(args = process.argv.slice(2)): Promise<void> {
+  const separator = args.indexOf("--");
+  const options = args.slice(0, separator === -1 ? args.length : separator);
+  const literals = separator === -1 ? [] : args.slice(separator + 1);
+  const gitExport = options.includes("--git");
+  let missingOption: string | undefined;
   const value = (flag: string, fallback?: string): string | undefined => {
-    const index = args.indexOf(flag);
+    const index = options.indexOf(flag);
     if (index < 0) return fallback;
-    const found = args[index + 1];
-    if (!found || found.startsWith("--"))
-      throw new RuntimeError("ARGUMENT_REQUIRED", flag);
-    args.splice(index, 2);
+    const found = options[index + 1];
+    if (!found || found.startsWith("--")) {
+      missingOption ??= flag;
+      options.splice(index, 1);
+      return fallback;
+    }
+    options.splice(index, 2);
     return found;
   };
-  const root = resolve(
-    requireValue(
-      value("--home", process.env.SKILLPLANE_HOME ?? join(homedir(), ".skillplane")),
-    ),
-  );
-  const project = resolve(requireValue(value("--project", process.cwd())));
-  const agent = requireValue(value("--agent", "unknown"));
+  const homeOption = value("--home");
+  const projectOption = value("--project");
+  const agentOption = value("--agent", "unknown");
   const target = value("--target");
   const git = value("--git");
   const artifact = value("--artifact");
-  const flags = new Set(
-    args.filter((a) =>
-      ["--live-only", "--cache-only", "--online", "--force"].includes(a),
-    ),
-  );
-  const [command, ...rest] = args.filter((a) => !flags.has(a));
-  if (!command || ["help", "--help", "-h"].includes(command)) {
-    console.log(help);
+  const flags = new Set(options.filter((arg) => booleanOptions.has(arg)));
+  const operands = options.filter((arg) => !flags.has(arg));
+  const helpIndex = operands.findIndex((arg) => arg === "--help" || arg === "-h");
+  if (helpIndex !== -1) {
+    const path = operands.slice(0, helpIndex);
+    if (path[0] === "help" && printHelp()) return;
+    if (path[0] === "export" && gitExport && printHelp(["export", "--git"])) return;
+    if (printHelp(path)) return;
+  }
+  if (missingOption !== undefined)
+    throw new RuntimeError("ARGUMENT_REQUIRED", missingOption);
+
+  const [command, ...rest] = [...operands, ...literals];
+  const optionCommand = operands[0];
+  if (!command || optionCommand === "help") {
+    printHelp();
     return;
   }
+  if (optionCommand === "--version" || optionCommand === "-v") {
+    const version =
+      typeof SKILLPLANE_CLI_VERSION === "undefined"
+        ? (
+            JSON.parse(
+              readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+            ) as {
+              version: string;
+            }
+          ).version
+        : SKILLPLANE_CLI_VERSION;
+    console.log(version);
+    return;
+  }
+  const root = resolve(
+    requireValue(
+      homeOption ?? process.env.SKILLPLANE_HOME ?? join(homedir(), ".skillplane"),
+    ),
+  );
+  const project = resolve(requireValue(projectOption ?? process.cwd()));
+  const agent = requireValue(agentOption);
   if (git !== undefined && command !== "export")
     throw new RuntimeError("ARGUMENT_INVALID", "--git applies only to export");
   if (flags.has("--force") && !["export", "rollback", "uninstall"].includes(command))
