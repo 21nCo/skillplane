@@ -149,20 +149,25 @@ async function findPublicFile(pathname, followRedirects = true) {
   return publicRedirect(`${pathname}/index.html`, `${pathname}/`);
 }
 
+function hasFragment(anchors, fragment) {
+  if (!fragment || anchors.includes(fragment)) return true;
+  const decoded = decodeURIComponent(fragment);
+  return decoded.toLowerCase() === "top" || anchors.includes(decoded);
+}
+
 async function hasLocalTarget(parser, documents, target) {
   const path = target.pathname.slice(site.pathname.length);
-  const anchor = decodeURIComponent(target.hash.slice(1).split(":~:", 1)[0]);
-  const needsAnchor = anchor && anchor.toLowerCase() !== "top";
+  const fragment = target.hash.slice(1).split(":~:", 1)[0];
   const assetPath = decodeURIComponent(path || "/").replace(/\/+/g, "/");
   const file = await findPublicFile(assetPath);
   if (file) {
-    if (!needsAnchor || !/\.html?$/i.test(file)) return true;
+    if (!fragment || !/\.html?$/i.test(file)) return true;
     const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
-    return anchors.includes(anchor);
+    return hasFragment(anchors, fragment);
   }
   const slugs = path.split("/").filter(Boolean).map(decodeURIComponent);
   const page = source.getPage(slugs);
-  return !!page && (!needsAnchor || documents.get(page.path).anchors.includes(anchor));
+  return !!page && hasFragment(documents.get(page.path).anchors, fragment);
 }
 
 const external = new Set();

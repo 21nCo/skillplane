@@ -70,10 +70,12 @@ jobs:
 
       - name: Check npm README and site documentation links
         env:
+          README_PUBLIC_URL: https://github.com/21nCo/skillplane/blob/HEAD/packages/local-runtime/README.md
           GITHUB_LINK_REMAP: >-
             (?i:^https?://github\.com/21nCo/skillplane)/(blob|tree)/(?:${{ github.base_ref }}${{ github.base_ref == github.event.repository.default_branch && '|HEAD' || '' }})/(.*)$ https://github.com/21nCo/skillplane/$1/${{ github.sha }}/$2
-        run: >-
-          lychee --no-progress --accept 200 --scheme https --scheme http
-          --max-concurrency 4 --max-retries 3 --exclude-all-private
-          --include-fragments=anchor-only --remap "$GITHUB_LINK_REMAP"
-          "$RUNNER_TEMP/docs-links.html"
+        run: |
+          args=(--no-progress --accept 200 --scheme https --scheme http
+            --max-concurrency 4 --max-retries 3 --exclude-all-private
+            --include-fragments=anchor-only)
+          lychee "${args[@]}" --base-url "$README_PUBLIC_URL" packages/local-runtime/README.md
+          lychee "${args[@]}" --remap "$GITHUB_LINK_REMAP" "$RUNNER_TEMP/docs-links.html"

@@ -25,7 +25,10 @@ test("checks encoded public links, HTML redirects, anchors, and live README targ
   t.after(() => rm(assets, { recursive: true, force: true }));
   await mkdir(join(assets, "files"));
   await Promise.all([
-    writeFile(join(assets, "guide.html"), '<h2 id="overview">Test guide</h2>'),
+    writeFile(
+      join(assets, "guide.html"),
+      '<h2 id="overview">Test guide</h2><h2 id="literal%20id">Test fragment</h2>',
+    ),
     writeFile(join(assets, "conflict.html"), '<h2 id="intro">Test conflict</h2>'),
     writeFile(join(assets, "conflict"), "This exact file blocks the HTML redirect."),
     writeFile(
@@ -54,6 +57,7 @@ test("checks encoded public links, HTML redirects, anchors, and live README targ
   const working = [
     `${site}/guide#overview`,
     `${site}/guide/index.html#overview`,
+    `${site}/guide.html#literal%20id`,
     `${site}/files/#legacy`,
     `${site}/files%2Ftest-download.pdf`,
   ];
