@@ -1,0 +1,64 @@
+app/src/lib/server/security-headers.ts
+  s_bc8e1b6c4a5d13::t_7feb82d0dac178 1-13,15-16,18-33,44-49
+  s_bc8e1b6c4a5d13::t_1b942b8132ea40 17
+  s_bc8e1b6c4a5d13::t_6782033b985f7d 14
+.github/workflows/deploy-cloudflare-tag.yml
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 139-145,176-177
+.env.example
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 36,38,40
+app/src/lib/analytics/posthog.config.ts
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 1-2,6-11,18
+app/tests/unit/posthog.test.ts
+  s_bc8e1b6c4a5d13::t_1b942b8132ea40 56-61
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 2-6,12,15-18,21,50-55,62-65,68-78,87-137
+  s_bc8e1b6c4a5d13::t_8940ce2dfe802d 138
+docs/operations/deployment.md
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 109-111,114,124-126,377-381
+  s_bc8e1b6c4a5d13::t_7feb82d0dac178 112-113
+scripts/deploy-topology.test.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 80-94
+app/src/hooks.server.ts
+  s_bc8e1b6c4a5d13::t_7feb82d0dac178 1,19-22
+docs/operations/tagged-releases.md
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 60-64
+docs/content/docs/guides/self-hosting.mdx
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 13,51-52,54-58
+  s_bc8e1b6c4a5d13::t_7feb82d0dac178 59
+scripts/lib/production-deployment.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 93-94
+  s_bc8e1b6c4a5d13::t_6065591a53aba2 95-96
+scripts/render-topology-config.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 4,9,38-39,67,84-99
+app/src/lib/analytics/posthog-origin.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 1-30,36-52
+  s_bc8e1b6c4a5d13::t_7feb82d0dac178 31-35
+app/tests/unit/security-headers.test.ts
+  s_bc8e1b6c4a5d13::t_1b942b8132ea40 4-9,11-14,31-48,50-53,55-64,66-75
+  s_bc8e1b6c4a5d13::t_e45001e1d0a6b4 10,49,54,65
+app/src/lib/analytics/posthog.client.ts
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 8-11,32
+  s_bc8e1b6c4a5d13::t_1b942b8132ea40 19
+scripts/deploy-topology.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 12,92-93
+scripts/topology-deployment.test.mjs
+  s_bc8e1b6c4a5d13::t_d1f29f6a7541cf 3,234,245-258,270-271,277,299-400,402
+  s_bc8e1b6c4a5d13::t_97ea47bb11b240 401
+app/svelte.config.js
+  s_bc8e1b6c4a5d13::t_3b2c6a50c77bec 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a43f240aa98ee3196d1c873d63dceac4769525ae",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
