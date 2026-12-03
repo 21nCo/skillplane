@@ -136,6 +136,16 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   const finalKnowledge =
     "# btnextjs\n\nUse Node 22. Cite current source, test output, and unresolved review threads.\n";
   const noteTitle = "Review conventions";
+  const contextPageLegacyReads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "GET" &&
+      /^\/api\/v1\/(?:skills\/[^/]+\/contexts|contexts\/|context-notes\/)/u.test(path)
+    ) {
+      contextPageLegacyReads.push(path);
+    }
+  });
 
   await page.goto(contextsPath());
   await page.getByRole("button", { name: "New context" }).click();
@@ -175,27 +185,18 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   await page
     .getByLabel("Additional learning metadata (JSON)")
     .fill('{"confidence":"high","source":"maintainer"}');
-  await page.getByRole("button", { name: "Create context" }).click();
-
-  await expect(page).toHaveURL(
-    new RegExp(`/contexts/${contextSlug}\\?created=true$`, "u"),
-  );
   const knowledgeQuery = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/datafn/query" &&
       response.request().postDataJSON()?.resource === "skillContexts" &&
       response.request().postDataJSON()?.select?.includes("currentKnowledge.*"),
   );
-  const contextPageLegacyReads: string[] = [];
-  page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (
-      request.method() === "GET" &&
-      /^\/api\/v1\/(?:skills\/[^/]+\/contexts|contexts\/|context-notes\/)/u.test(path)
-    ) {
-      contextPageLegacyReads.push(path);
-    }
-  });
+  await page.getByRole("button", { name: "Create context" }).click();
+
+  await expect(page).toHaveURL(
+    new RegExp(`/contexts/${contextSlug}\\?created=true$`, "u"),
+  );
+  expect((await knowledgeQuery).ok()).toBe(true);
   await expect(
     page.getByText("Context and immutable knowledge revision 1 were created"),
   ).toBeVisible();
@@ -207,7 +208,6 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   );
   await page.reload();
   await expect(page.getByText("Knowledge revision 1", { exact: true })).toBeVisible();
-  expect((await knowledgeQuery).ok()).toBe(true);
   await expect(
     page.getByRole("definition").filter({ hasText: "github:21dotco/btnextjs" }),
   ).toBeVisible();

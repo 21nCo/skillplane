@@ -88,6 +88,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await services.database.pool.query(
+    `WITH removed_summaries AS (
+       DELETE FROM analytics_daily_summary WHERE workspace_id = ANY($1::text[])
+     ), removed_dimensions AS (
+       DELETE FROM analytics_daily_dimensions WHERE workspace_id = ANY($1::text[])
+     )
+     DELETE FROM analytics_rollup_runs WHERE workspace_id = ANY($1::text[])`,
+    [[owner.workspaceId, outsider.workspaceId]],
+  );
   await services.datafn.close();
   await services.email?.close();
   await services.database.close();

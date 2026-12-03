@@ -54,6 +54,22 @@ async function expectAccessible(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
+function waitForAnalyticsSnapshot(page: Page, skillId: string) {
+  return page.waitForResponse((response) => {
+    const request = response.request();
+    if (
+      new URL(response.url()).pathname !== "/datafn/query" ||
+      request.method() !== "POST"
+    ) {
+      return false;
+    }
+    const query = request.postDataJSON();
+    return (
+      query?.resource === "analyticsSnapshots" && query.filters?.skillId === skillId
+    );
+  });
+}
+
 test.beforeAll(async () => {
   await mkdir(screenshotDirectory, { recursive: true });
   harness = await startWorkspaceBrowserHarness();
@@ -72,17 +88,16 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
   await authenticate(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   const legacyReads: string[] = [];
-  page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "GET" && path.startsWith("/api/v1/analytics/")) {
-      legacyReads.push(path);
-    }
-  });
-  const snapshotResponse = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/datafn/query" &&
-      response.request().postDataJSON()?.resource === "analyticsSnapshots",
-  );
+  function trackLegacyReads(analyticsPage: Page): void {
+    analyticsPage.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "GET" && path.startsWith("/api/v1/analytics/")) {
+        legacyReads.push(path);
+      }
+    });
+  }
+  trackLegacyReads(page);
+  const snapshotResponse = waitForAnalyticsSnapshot(page, "");
   await page.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
   await expect(
     page.getByRole("heading", { name: "Workspace analytics" }),
@@ -92,18 +107,20 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
   await expect(page.getByText("Caller-declared agents").first()).toBeVisible();
   await expect(page.getByText("Codex Desktop")).toBeVisible();
   expect((await snapshotResponse).ok()).toBe(true);
-  expect(legacyReads).toEqual([]);
   await expectAccessible(page);
   await page.screenshot({
     path: resolve(screenshotDirectory, "workspace-analytics-desktop-dark.png"),
     fullPage: true,
   });
 
+  const reloadResponse = waitForAnalyticsSnapshot(page, "");
   await page.reload();
+  expect((await reloadResponse).ok()).toBe(true);
   await expect(page.getByText("11", { exact: true }).first()).toBeVisible();
   await page.goto(
     `${harness.origin}/${harness.workspaceSlug}/skills/${harness.skillSlug}`,
   );
+  const skillResponse = waitForAnalyticsSnapshot(page, harness.skillId);
   await page
     .getByRole("navigation", { name: "Skill" })
     .getByRole("link", {
@@ -112,10 +129,13 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
     .click();
   await expect(page.getByRole("heading", { name: "Skill analytics" })).toBeVisible();
   await expect(page.getByText("Current-version adoption")).toBeVisible();
+  expect((await skillResponse).ok()).toBe(true);
 
   const viewerContext = await browser.newContext();
   await authenticate(viewerContext, "viewer");
   const viewerPage = await viewerContext.newPage();
+  trackLegacyReads(viewerPage);
+  const viewerResponse = waitForAnalyticsSnapshot(viewerPage, "");
   await viewerPage.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
   await expect(
     viewerPage.getByRole("heading", { name: "Workspace analytics" }),
@@ -130,7 +150,9 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
       name: "Analytics",
     }),
   ).toBeVisible();
+  expect((await viewerResponse).ok()).toBe(true);
   await viewerContext.close();
+  expect(legacyReads).toEqual([]);
 });
 
 test("@analytics exposes an actionable error and retry state", async ({
