@@ -1,0 +1,19 @@
+README.md
+  s_8ce7844903f5cf::t_052907e862f39b 314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e6f2485ce9095188b2ef4d9228bb8d0fdec19924",
+  "prompts": {},
+  "sessions": {
+    "s_8ce7844903f5cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-6f3a-7411-b009-1f1b077e1633",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
