@@ -103,12 +103,10 @@ jobs:
         run: pnpm rebuild esbuild
 
       - name: Verify packed CLI
-        run: pnpm cli:release:check
+        run: pnpm cli:release:check --pack-destination release-artifacts
 
-      - name: Pack verified CLI
+      - name: Bundle the release-order check
         run: |
-          mkdir -p release-artifacts
-          pnpm --filter skillplane pack --pack-destination release-artifacts
           pnpm --dir packages/local-runtime exec node --input-type=module -e \
             'import { build } from "esbuild"; await build({ entryPoints: ["../../scripts/verify-npm-release-order.mjs"], bundle: true, platform: "node", format: "esm", target: "node22", outfile: "../../release-artifacts/verify-npm-release-order.mjs" });'
 

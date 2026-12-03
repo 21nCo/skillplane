@@ -434,6 +434,11 @@ describe("tagged releases", () => {
     );
     assert.match(
       publishWorkflow,
+      /pnpm cli:release:check --pack-destination release-artifacts/u,
+    );
+    assert.doesNotMatch(publishWorkflow, /pnpm --filter skillplane pack/u);
+    assert.match(
+      publishWorkflow,
       /pnpm --dir packages\/local-runtime exec node --input-type=module -e/u,
     );
     assert.match(
