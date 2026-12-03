@@ -2,7 +2,7 @@ import { AUTH_CSRF_HEADER, AUTH_SESSION_COOKIE, readCsrfToken } from "@skillplan
 import { DomainError } from "@skillplane/domain";
 import type { MiddlewareHandler } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "../context.js";
-import { recordWorkspaceCreated, type WorkspacePostHog } from "../product-analytics.js";
+import { recordWorkspaceCreated, type WorkspacePostHogFactory } from "../product-analytics.js";
 import { authenticateServicePrincipalRequest } from "../service-principal-auth.js";
 import { ensurePersonalWorkspace } from "../tenancy.js";
 import { initialWorkspaceRegionForRequest } from "../workspace-placement.js";
@@ -47,7 +47,7 @@ export function enforceCookieCsrf(
 
 export function authenticationMiddleware(
   getServices?: ApiServiceProvider,
-  posthog?: WorkspacePostHog | null,
+  createPostHog?: WorkspacePostHogFactory,
 ): MiddlewareHandler<ApiEnvironment> {
   return async (context, next) => {
     if (!getServices || context.req.path.startsWith("/api/v1/health/")) {
@@ -98,7 +98,7 @@ export function authenticationMiddleware(
             session.actorId,
             workspaceId,
             "personal",
-            posthog,
+            createPostHog,
           );
         }
       }

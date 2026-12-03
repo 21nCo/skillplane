@@ -8,7 +8,8 @@ it.each([
   ["9007199254740992", "9007199254740991"],
   [retryDate, retryDate],
   ["Sunday, 06-Nov-94 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 GMT"],
-  [asctime, new Date(Date.parse(asctime)).toUTCString()],
+  [asctime, "Sun, 06 Nov 1994 08:49:37 GMT"],
+  ["01/01/2030", null],
   ["test-only reflected value", null],
   ["Invalid Date", null],
 ] as const)(

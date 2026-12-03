@@ -3,7 +3,8 @@ import { fetchPostHog } from "@skillplane/observability";
 import type { ExecutionContext } from "hono";
 import { PostHog } from "posthog-node";
 
-export type WorkspacePostHog = Pick<PostHog, "capture" | "shutdown">;
+type WorkspacePostHog = Pick<PostHog, "capture" | "shutdown">;
+export type WorkspacePostHogFactory = () => WorkspacePostHog;
 
 export function recordWorkspaceCreated(
   context: {
@@ -13,19 +14,18 @@ export function recordWorkspaceCreated(
   distinctId: string,
   workspaceId: string,
   kind: "personal" | "organization",
-  configuredClient?: WorkspacePostHog | null,
+  createPostHog?: WorkspacePostHogFactory,
 ): void {
-  if (configuredClient === null) return;
   const rawToken = context.env?.POSTHOG_PROJECT_TOKEN;
   const rawHost = context.env?.POSTHOG_HOST;
   const token = typeof rawToken === "string" ? rawToken.trim() : "";
   const host = typeof rawHost === "string" ? rawHost.trim() : "";
-  if (!configuredClient && (!token || !host)) return;
+  if (!createPostHog && (!token || !host)) return;
 
   // Each creation uses a fresh queue so concurrent Workers do not share a flush.
   const delivery = (async () => {
     const client =
-      configuredClient ??
+      createPostHog?.() ??
       new PostHog(token, {
         host,
         flushInterval: 0,

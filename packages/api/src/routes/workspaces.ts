@@ -11,7 +11,7 @@ import type { Hono } from "hono";
 import { writeControlPlaneAudit } from "../control-audit.js";
 import type { ApiEnvironment } from "../context.js";
 import { success } from "../envelopes.js";
-import { recordWorkspaceCreated, type WorkspacePostHog } from "../product-analytics.js";
+import { recordWorkspaceCreated, type WorkspacePostHogFactory } from "../product-analytics.js";
 import { lockWorkspaceMemberships, membershipRole } from "../tenancy.js";
 import { recommendedWorkspaceRegionForRequest } from "../workspace-placement.js";
 import { isPostgresUniqueViolation, readJsonObject, workspaceUser } from "./shared.js";
@@ -38,7 +38,7 @@ function requestedWorkspaceRegion(
 
 export function registerWorkspaceRoutes(
   app: Hono<ApiEnvironment>,
-  posthog?: WorkspacePostHog | null,
+  createPostHog?: WorkspacePostHogFactory,
 ): void {
   app.get("/api/v1/workspaces", async (context) => {
     const services = context.get("services");
@@ -177,7 +177,7 @@ export function registerWorkspaceRoutes(
       session.actorId,
       workspaceId,
       "organization",
-      posthog,
+      createPostHog,
     );
     return context.json(
       success(context, {

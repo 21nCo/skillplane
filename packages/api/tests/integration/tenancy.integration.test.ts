@@ -72,7 +72,7 @@ beforeAll(async () => {
   app = createApiApp({
     requestId: () => "req_tenancy",
     getServices: async () => services,
-    posthog,
+    createPostHog: () => ({ ...posthog }),
   });
 });
 

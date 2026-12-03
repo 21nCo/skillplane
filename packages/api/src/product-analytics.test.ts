@@ -3,12 +3,12 @@ import { Hono } from "hono";
 import { PostHog } from "posthog-node";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiEnvironment } from "./context.js";
-import { recordWorkspaceCreated, type WorkspacePostHog } from "./product-analytics.js";
+import { recordWorkspaceCreated, type WorkspacePostHogFactory } from "./product-analytics.js";
 
-function analyticsApp(client?: WorkspacePostHog) {
+function analyticsApp(createPostHog?: WorkspacePostHogFactory) {
   const app = new Hono<ApiEnvironment>();
   app.get("/", (context) => {
-    recordWorkspaceCreated(context, "user:test", "workspace:test", "personal", client);
+    recordWorkspaceCreated(context, "user:test", "workspace:test", "personal", createPostHog);
     return context.text("ok");
   });
   return app;
@@ -49,7 +49,7 @@ describe("workspace product analytics delivery", () => {
     const worker = { waitUntil, passThroughOnException: vi.fn(), props: {} };
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const response = await analyticsApp(client).request("/", undefined, {}, worker);
+      const response = await analyticsApp(() => client).request("/", undefined, {}, worker);
       expect(response.status).toBe(200);
       expect(waitUntil).toHaveBeenCalledOnce();
       const delivery = waitUntil.mock.calls[0]?.[0];
@@ -68,7 +68,7 @@ describe("workspace product analytics delivery", () => {
     const pending = new Promise<void>(() => undefined);
     const client = { capture: vi.fn(), shutdown: vi.fn(() => pending) };
 
-    const response = await analyticsApp(client).request("/");
+    const response = await analyticsApp(() => client).request("/");
 
     expect(response.status).toBe(200);
     expect(client.shutdown).toHaveBeenCalledOnce();
@@ -92,7 +92,7 @@ describe("workspace product analytics delivery", () => {
     const waitUntil = vi.fn<(delivery: Promise<unknown>) => void>();
     const worker = { waitUntil, passThroughOnException: vi.fn(), props: {} };
     expect(
-      (await analyticsApp(client).request("/", undefined, {}, worker)).status,
+      (await analyticsApp(() => client).request("/", undefined, {}, worker)).status,
     ).toBe(200);
     await waitUntil.mock.calls[0]?.[0];
 

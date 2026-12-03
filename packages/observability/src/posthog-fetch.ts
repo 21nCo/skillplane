@@ -1,3 +1,13 @@
+const WEEKDAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const LONG_WEEKDAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const TIME = String.raw`\d{2}:\d{2}:\d{2}`;
+const HTTP_DATES = [
+  new RegExp(String.raw`^${WEEKDAY}, \d{2} ${MONTH} \d{4} ${TIME} GMT$`, "u"),
+  new RegExp(String.raw`^${LONG_WEEKDAY}, \d{2}-${MONTH}-\d{2} ${TIME} GMT$`, "u"),
+  new RegExp(String.raw`^${WEEKDAY} ${MONTH} (?: \d|\d{2}) ${TIME} \d{4}$`, "u"),
+];
+
 function normalizeRetryAfter(value: string | null): string | null {
   if (!value) return null;
   if (/^\d+$/u.test(value)) {
@@ -6,8 +16,9 @@ function normalizeRetryAfter(value: string | null): string | null {
       ? String(Math.min(seconds, Number.MAX_SAFE_INTEGER))
       : null;
   }
-  // Match the SDK's date parsing and forward only a canonical date value.
-  const timestamp = Date.parse(value);
+  if (!HTTP_DATES.some((pattern) => pattern.test(value))) return null;
+  // The obsolete asctime HTTP date omits the timezone but is always GMT.
+  const timestamp = Date.parse(value.endsWith(" GMT") ? value : `${value} GMT`);
   return Number.isFinite(timestamp) ? new Date(timestamp).toUTCString() : null;
 }
 
@@ -29,6 +40,8 @@ export async function fetchPostHog(
   // that an ingestion endpoint might have echoed in other headers or the body.
   await response.body?.cancel().catch(() => undefined);
   const retryAfter = normalizeRetryAfter(response.headers.get("retry-after"));
-  const headers = retryAfter ? { "retry-after": retryAfter } : {};
+  const headers: Record<string, string> = retryAfter
+    ? { "retry-after": retryAfter }
+    : {};
   return new Response(null, { status: response.status, headers });
 }

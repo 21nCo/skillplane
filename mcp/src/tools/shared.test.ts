@@ -148,6 +148,10 @@ it.each([
     `Authorization: Basic ${Buffer.from("test-user:test-password").toString("base64")}`,
     "password=test-password",
   ],
+  [
+    `client_Authorization=Basic ${Buffer.from("test-user:test-password").toString("base64")}`,
+    "password=test-password",
+  ],
 ] as const)(
   "redacts sensitive caller-declared strings",
   async (clientName, agentName) => {

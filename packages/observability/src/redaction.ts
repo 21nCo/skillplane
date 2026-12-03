@@ -20,7 +20,7 @@ const PROHIBITED_KEYS = new Set([
 
 const EMAIL_VALUE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu;
 const CREDENTIAL_HEADER_OR_ASSIGNMENT =
-  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|\bauthorization\s*:\s*basic\s+[A-Z0-9+/]+=*|(?<![A-Z0-9])(?:password|(?:(?:access|refresh|id|auth|api)[_-]?)?token|api[_-]?key|client[_-]?secret)\s*[:=])/iu;
+  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|(?<![A-Z0-9])authorization\s*[:=]\s*basic\s+[A-Z0-9+/]+=*|(?<![A-Z0-9])(?:password|(?:(?:access|refresh|id|auth|api)[_-]?)?token|api[_-]?key|client[_-]?secret)\s*[:=])/iu;
 // Remove Skillplane, PostHog and GitHub credentials and PEM private keys wherever
 // they appear in a value.
 const CREDENTIAL_VALUE =
