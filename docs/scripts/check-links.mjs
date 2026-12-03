@@ -159,7 +159,11 @@ async function hasLocalTarget(parser, documents, target) {
   const path = target.pathname.slice(site.pathname.length);
   const fragment = target.hash.slice(1).split(":~:", 1)[0];
   const assetPath = decodeURIComponent(path || "/").replace(/\/+/g, "/");
-  const file = await findPublicFile(assetPath);
+  let file = await findPublicFile(assetPath);
+  if (!file && assetPath !== "/" && assetPath.endsWith("/")) {
+    // OpenNext retries without the trailing slash when asset lookup falls through.
+    file = await findPublicFile(assetPath.slice(0, -1));
+  }
   if (file) {
     if (!fragment || !/\.html?$/i.test(file)) return true;
     const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
