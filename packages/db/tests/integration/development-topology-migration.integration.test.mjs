@@ -53,6 +53,7 @@ let migrations;
 const controlRewound = [
   "0051_control_composition_visibility.sql",
   "0057_control_authfn_otp_email_index.sql",
+  "0058_control_signup_from.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -132,15 +133,21 @@ async function migrateToHead() {
 // test starts from the same behind-head state.
 async function rewind() {
   await migrateToHead();
+  const signupFromRollback = await readFile(
+    resolve(packageRoot, "migrations", "rollback", "0058_control_signup_from.sql"),
+    "utf8",
+  );
   await withPool("control", (pool) =>
     pool.query(`BEGIN;
+      ${signupFromRollback}
       ALTER TABLE public_skill_version_lifecycle
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
       DROP INDEX idx_authfn_otp_challenges_email_created_at;
       DELETE FROM skillplane_schema_migrations
        WHERE id IN ('0051_control_composition_visibility.sql',
-                    '0057_control_authfn_otp_email_index.sql');
+                    '0057_control_authfn_otp_email_index.sql',
+                    '0058_control_signup_from.sql');
       COMMIT;`),
   );
   const artifactKindRollback = await readFile(

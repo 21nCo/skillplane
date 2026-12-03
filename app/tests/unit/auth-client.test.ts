@@ -56,7 +56,7 @@ describe("signup attribution", () => {
   it.each(["hero-b", "pricing-pro-none", "a".repeat(40)])(
     "keeps %s for the tab",
     (value) => {
-      saveSignupFrom(value);
+      saveSignupFrom([value]);
       expect(storage.get(key)).toBe(value);
     },
   );
@@ -71,15 +71,23 @@ describe("signup attribution", () => {
     "",
     null,
   ])("clears any stored attribution for %s", async (value) => {
-    saveSignupFrom("hero-b");
-    saveSignupFrom(value);
+    saveSignupFrom(["hero-b"]);
+    saveSignupFrom(value === null ? [] : [value]);
+    expect(storage.has(key)).toBe(false);
+    await verifyOtp(otp);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("drops attribution when the sign-in link supplies more than one value", async () => {
+    saveSignupFrom(["hero-b"]);
+    saveSignupFrom(["hero-b", "pricing-pro-none"]);
     expect(storage.has(key)).toBe(false);
     await verifyOtp(otp);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("sends the header once after OTP succeeds, then clears it", async () => {
-    saveSignupFrom("hero-b");
+    saveSignupFrom(["hero-b"]);
     let storedAtDelivery: string | undefined;
     fetch.mockImplementationOnce(async () => {
       storedAtDelivery = storage.get(key);
@@ -99,7 +107,7 @@ describe("signup attribution", () => {
   });
 
   it("keeps attribution for an OTP retry and clears it if delivery fails", async () => {
-    saveSignupFrom("hero-b");
+    saveSignupFrom(["hero-b"]);
     authfn.verifyOtp.mockRejectedValueOnce(new Error("OTP verification failed"));
     await expect(verifyOtp(otp)).rejects.toThrow("OTP verification failed");
     expect(storage.get(key)).toBe("hero-b");

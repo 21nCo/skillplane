@@ -90,7 +90,7 @@
 
   onMount(() => {
     saveReturnTo(page.url.searchParams.get("next"));
-    saveSignupFrom(page.url.searchParams.get("from"));
+    saveSignupFrom(page.url.searchParams.getAll("from"));
     const preferred =
       localStorage.getItem("skillplane.theme") === "light" ? "light" : "dark";
     applyTheme(preferred);

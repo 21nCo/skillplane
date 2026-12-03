@@ -163,8 +163,8 @@ export function takeReturnTo(): string | null {
   return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
 }
 
-export function saveSignupFrom(value: string | null): void {
-  const signupFrom = parseSignupFrom(value);
+export function saveSignupFrom(values: readonly string[]): void {
+  const signupFrom = values.length === 1 ? parseSignupFrom(values[0]) : null;
   if (signupFrom) {
     sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
   } else {
