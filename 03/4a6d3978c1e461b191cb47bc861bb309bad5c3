@@ -1,0 +1,40 @@
+packages/observability/src/redaction.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 23
+packages/api/src/routes/workspaces.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 14,41,180
+packages/api/tests/integration/tenancy.integration.test.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 75
+packages/api/src/product-analytics.test.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 6,8,11,52,71,95
+packages/observability/src/posthog-fetch.test.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 11-12
+mcp/src/tools/shared.test.ts
+  s_8ecb86cd75e9ab::t_924392eb30af62 153
+  s_8ecb86cd75e9ab::t_69a1232945704d 151-152,154
+packages/api/src/app.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 17,52,105,145
+packages/api/src/product-analytics.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 6-7,17,23,28
+packages/api/src/middleware/authentication.ts
+  s_8ecb86cd75e9ab::t_69a1232945704d 5,50,101
+packages/observability/src/posthog-fetch.ts
+  s_8ecb86cd75e9ab::t_22d34fc3ab2540 43-45
+  s_8ecb86cd75e9ab::t_69a1232945704d 5,9-10,19-21
+  s_8ecb86cd75e9ab::t_40f9144b10772f 1-4,6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "034a6d3978c1e461b191cb47bc861bb309bad5c3",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
