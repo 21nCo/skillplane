@@ -222,8 +222,11 @@ byte to `.skillplane-projections/instructions/<target-id>/backup/`, named by its
 SHA-256, and imports the same bytes as a draft of the instructions document: a new
 draft-only document, or a review candidate of an existing one in the project's local
 primary workspace. A cloud primary is refused with `ADOPT_LOCAL_PRIMARY_REQUIRED`.
-`--artifact` defaults to the configured target's document, else to the file name;
-an unconfigured file is added to `instructions`, merged into `skillplane.json` as it
+`--artifact` defaults to the configured target’s document. For an unconfigured file,
+Skillplane removes a trailing `.md` case-insensitively, lowercases the filename,
+replaces each run of characters outside `a-z` and `0-9` with a single hyphen, and
+trims leading and trailing hyphens. For example, `CLAUDE.MD` becomes `claude`. An unconfigured file
+is added to `instructions`, merged into `skillplane.json` as it
 is when adopt finishes; a target configured for another document meanwhile is a
 `PROJECTION_COLLISION`, and one uninstalled meanwhile is not configured
 (`PROJECTION_CHANGED`). Adopt never publishes and never changes the file. Once the
