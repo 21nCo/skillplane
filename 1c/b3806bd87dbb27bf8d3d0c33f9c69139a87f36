@@ -1,0 +1,24 @@
+packages/observability/src/redaction.ts
+  s_8ecb86cd75e9ab::t_21869dafefe597 22,25
+mcp/src/tools/shared.ts
+  s_8ecb86cd75e9ab::t_e5df1e7fc9c43f 223-284,362,403-404,406-409,411
+  s_8ecb86cd75e9ab::t_d6fef3c3f8b716 410
+mcp/src/tools/shared.test.ts
+  s_8ecb86cd75e9ab::t_21869dafefe597 142-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1cb3806bd87dbb27bf8d3d0c33f9c69139a87f36",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
