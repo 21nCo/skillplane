@@ -1,0 +1,27 @@
+app/src/lib/contexts/datafn.ts
+  s_8ecb86cd75e9ab::t_a581e87c347003 3,189,192,225,228
+app/src/lib/datafn/page.ts
+  s_8ecb86cd75e9ab::t_a581e87c347003 1,3-5,8-10,12-17,20,22-24,26,28
+packages/api/tests/integration/contexts.integration.test.ts
+  s_8ecb86cd75e9ab::t_cdae7f8233c09b 536-546
+  s_8ecb86cd75e9ab::t_a581e87c347003 547
+app/tests/unit/datafn-pages.test.ts
+  s_8ecb86cd75e9ab::t_a581e87c347003 2,5,9,12-13,15,17-18,25,27
+  s_8ecb86cd75e9ab::t_cdae7f8233c09b 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a6165b53573b0af60c803c55aeaaef49a557865",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+packages/domain/src/contexts.ts
+  s_8ecb86cd75e9ab::t_17e491f08b7ab8 414-439,441-445
+  s_8ecb86cd75e9ab::t_e7335085aaeace 440,458-462
+packages/datafn/src/schema.test.ts
+  s_8ecb86cd75e9ab::t_c993aba6dc17a7 21-22
+packages/domain/src/context-notes.ts
+  s_8ecb86cd75e9ab::t_17e491f08b7ab8 210-229,231-237,239-246
+  s_8ecb86cd75e9ab::t_e7335085aaeace 230,238,260-265
+packages/datafn/src/read-projections.ts
+  s_8ecb86cd75e9ab::t_c993aba6dc17a7 2-7,11-15,24,51,53-54,56-59,72,77,84-89,96-99,104-109
+  s_8ecb86cd75e9ab::t_e7335085aaeace 16,31,67,73-76,78-83,90-95,100-103
+app/src/lib/contexts/datafn.ts
+  s_8ecb86cd75e9ab::t_cb46356e3fd7e2 130-133,213-216
+  s_8ecb86cd75e9ab::t_e7335085aaeace 57-58,62-63
+  s_8ecb86cd75e9ab::t_1b0054e49d4585 46-47,49-50,60-61,68,123,125-129,176,206,208-211
+  s_8ecb86cd75e9ab::t_f2c81b19848b73 56,59,64
+  s_8ecb86cd75e9ab::t_f195bab543e278 65-66
+packages/datafn/src/server.ts
+  s_8ecb86cd75e9ab::t_c993aba6dc17a7 78-79,145-147,154
+  s_8ecb86cd75e9ab::t_e7335085aaeace 24-27,148-153
+packages/api/tests/integration/contexts.integration.test.ts
+  s_8ecb86cd75e9ab::t_ae53519265a778 173,183-192,569,582-592
+  s_8ecb86cd75e9ab::t_e7335085aaeace 570-574,576-581
+docs/operations/data-operation-ownership.md
+  s_8ecb86cd75e9ab::t_e7335085aaeace 18-19
+packages/datafn/src/schema.ts
+  s_8ecb86cd75e9ab::t_c993aba6dc17a7 21-24,26-28,572-583
+  s_8ecb86cd75e9ab::t_2cb65dd10c810b 25
+app/tests/unit/datafn-direct-client.test.ts
+  s_8ecb86cd75e9ab::t_e7335085aaeace 38-56
+  s_8ecb86cd75e9ab::t_4f5e5c1809ab3d 14-17,31-33,36-37,57-59,61-69,71-76
+  s_8ecb86cd75e9ab::t_f2c81b19848b73 34-35,60,70
+app/src/lib/datafn/client.ts
+  s_8ecb86cd75e9ab::t_e7335085aaeace 169-173,181
+  s_8ecb86cd75e9ab::t_2cb65dd10c810b 20-28,160-168,174-180,194-195,201-206,220-227
+app/tests/unit/datafn-pages.test.ts
+  s_8ecb86cd75e9ab::t_1b0054e49d4585 5,7,19-20,24,29-30
+packages/testing/e2e/contexts.spec.ts
+  s_8ecb86cd75e9ab::t_2cb65dd10c810b 89
+app/src/lib/datafn/page.ts
+  s_8ecb86cd75e9ab::t_1b0054e49d4585 1-4,7,13,15,18-25,27
+app/tests/unit/datafn-contexts.test.ts
+  s_8ecb86cd75e9ab::t_e7335085aaeace 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5761fd839f2049145cc94c859fe576bd261e99d",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

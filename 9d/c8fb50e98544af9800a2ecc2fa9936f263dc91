@@ -1,0 +1,42 @@
+packages/datafn/src/schema.test.ts
+  s_8ecb86cd75e9ab::t_5d9f04c08936be 23-24
+packages/domain/src/context-knowledge.ts
+  s_8ecb86cd75e9ab::t_afc03e960d1992 62-76,78-79,81-84
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 77,80,129-133
+packages/datafn/src/read-projections.ts
+  s_8ecb86cd75e9ab::t_5d9f04c08936be 4-5,17-18,93,100,105-106,112-114
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 96-99,101-104,107-111,121-125
+packages/api/tests/integration/contexts.integration.test.ts
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 582-593,600
+docs/operations/data-operation-ownership.md
+  s_8ecb86cd75e9ab::t_5d9f04c08936be 18
+packages/domain/src/context-notes.ts
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 315-319
+  s_8ecb86cd75e9ab::t_afc03e960d1992 247-268
+packages/datafn/src/schema.ts
+  s_8ecb86cd75e9ab::t_5d9f04c08936be 21,26-29,31,588-599
+app/src/lib/contexts/datafn.ts
+  s_8ecb86cd75e9ab::t_2e395b2867cd15 54,130,189-193,213,225-229
+  s_8ecb86cd75e9ab::t_c64ab47e1c430b 57,63
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 60-61,194-197,230-234
+app/tests/unit/datafn-contexts.test.ts
+  s_8ecb86cd75e9ab::t_c64ab47e1c430b 2-7,15-18,29,34
+  s_8ecb86cd75e9ab::t_001387a6cbdb1e 19-28,30-33
+  s_8ecb86cd75e9ab::t_1912b23e9c3cbe 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9dc8fb50e98544af9800a2ecc2fa9936f263dc91",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
