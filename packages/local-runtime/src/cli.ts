@@ -316,22 +316,15 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       }
       case "retrieve": {
         const skillId = required(0);
+        if (!skillId.startsWith("skill:")) {
+          throw new RuntimeError(
+            "SKILL_NOT_FOUND",
+            "Use the full skill ID (skill:...). Run skillplane list to find the ID in your primary workspace.",
+          );
+        }
         const snapshot = await runtime
           .provider(runtime.project(project).primary)
-          .retrieve(skillId, rest[1])
-          .catch((error: unknown) => {
-            if (
-              error instanceof RuntimeError &&
-              error.code === "SKILL_NOT_FOUND" &&
-              !skillId.startsWith("skill:")
-            ) {
-              throw new RuntimeError(
-                error.code,
-                "Use the full skill ID (skill:...). Run skillplane list to find the ID in your primary workspace.",
-              );
-            }
-            throw error;
-          });
+          .retrieve(skillId, rest[1]);
         runtime.observeRead(snapshot, agent);
         result = {
           workspace: snapshot.workspace,
