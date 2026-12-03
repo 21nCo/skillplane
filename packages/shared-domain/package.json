@@ -1,0 +1,50 @@
+{
+  "name": "@skillplane/shared-domain",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./amendment-operations": {
+      "types": "./src/amendment-operations.ts",
+      "development": "./src/amendment-operations.ts",
+      "default": "./dist/amendment-operations.js"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "development": "./src/errors.ts",
+      "default": "./dist/errors.js"
+    },
+    "./learning-metadata": {
+      "types": "./src/learning-metadata.ts",
+      "development": "./src/learning-metadata.ts",
+      "default": "./dist/learning-metadata.js"
+    },
+    "./skill-input": {
+      "types": "./src/skill-input.ts",
+      "development": "./src/skill-input.ts",
+      "default": "./dist/skill-input.js"
+    },
+    "./validation": {
+      "types": "./src/validation.ts",
+      "development": "./src/validation.ts",
+      "default": "./dist/validation.js"
+    },
+    "./version": {
+      "types": "./src/version.ts",
+      "development": "./src/version.ts",
+      "default": "./dist/version.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@skillplane/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

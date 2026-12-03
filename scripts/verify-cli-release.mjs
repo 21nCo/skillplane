@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import crossSpawn from "cross-spawn";
@@ -43,6 +43,13 @@ try {
     "--no-fund",
     join(temporary, archives[0]),
   ]);
+  const notices = await readFile(
+    join(consumer, "node_modules", "skillplane", "dist", "THIRD-PARTY-NOTICES.txt"),
+    "utf8",
+  );
+  if (!notices.trim()) {
+    throw new Error("Installed CLI shipped an empty third-party notices file");
+  }
   const executable = join(
     consumer,
     "node_modules",

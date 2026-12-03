@@ -25,7 +25,8 @@
     "skillplane": "dist/skillplane.mjs"
   },
   "files": [
-    "dist/skillplane.mjs"
+    "dist/skillplane.mjs",
+    "dist/THIRD-PARTY-NOTICES.txt"
   ],
   "publishConfig": {
     "access": "public",
@@ -42,8 +43,8 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
-    "@skillplane/domain": "workspace:*",
     "@skillplane/mcp-schema": "workspace:*",
+    "@skillplane/shared-domain": "workspace:*",
     "@skillplane/storage": "workspace:*",
     "@types/semver": "7.7.1",
     "esbuild": "0.28.1",

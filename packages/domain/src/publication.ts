@@ -16,6 +16,10 @@ import { mapSkillInfrastructureError, type SkillVersionRecord } from "./skills.j
 import { withDomainTransaction as withTransaction } from "./transactions.js";
 import { insertPrincipalAudit } from "./mutation-audit.js";
 
+import { nextSemanticVersion } from "@skillplane/shared-domain/version";
+
+export { nextSemanticVersion } from "@skillplane/shared-domain/version";
+
 interface PublicationRow {
   readonly id: string;
   readonly workspace_id: string;
@@ -40,38 +44,6 @@ interface PublicationRow {
   readonly skill_visibility?: string;
   readonly skill_created_at?: Date;
   readonly skill_updated_at?: Date;
-}
-
-export function nextSemanticVersion(current: string, bump: SemanticBump): string {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(current);
-  if (!match) {
-    throw new DomainError(
-      "SKILL_PUBLISH_CONFLICT",
-      "The current semantic version cannot be advanced",
-      409,
-    );
-  }
-  let major = Number(match[1]);
-  let minor = Number(match[2]);
-  let patch = Number(match[3]);
-  if (![major, minor, patch].every(Number.isSafeInteger)) {
-    throw new DomainError(
-      "SKILL_PUBLISH_CONFLICT",
-      "The current semantic version cannot be advanced",
-      409,
-    );
-  }
-  if (bump === "major") {
-    major += 1;
-    minor = 0;
-    patch = 0;
-  } else if (bump === "minor") {
-    minor += 1;
-    patch = 0;
-  } else {
-    patch += 1;
-  }
-  return `${String(major)}.${String(minor)}.${String(patch)}`;
 }
 
 function isPublicationConflict(error: unknown): boolean {
