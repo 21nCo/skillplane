@@ -134,6 +134,8 @@ it("does not capture rejected retrievals or retrievals with failed audit writes"
   expect(stageRetrieval).not.toHaveBeenCalled();
 });
 
+const testBasicCredential = Buffer.from("test-user:test-password").toString("base64");
+
 it.each([
   ["test-person@example.test", "Bearer test-api-token"],
   [
@@ -145,12 +147,16 @@ it.each([
     ["phc", "test-posthog-project-token"].join("_"),
   ],
   [
-    `Authorization: Basic ${Buffer.from("test-user:test-password").toString("base64")}`,
+    `Authorization: Basic ${testBasicCredential}`,
     "password=test-password",
   ],
   [
-    `client_Authorization=Basic ${Buffer.from("test-user:test-password").toString("base64")}`,
+    `client_Authorization=Basic ${testBasicCredential}`,
     "password=test-password",
+  ],
+  [
+    `Authorization="Basic ${testBasicCredential}"`,
+    `{"Authorization":"Basic ${testBasicCredential}"}`,
   ],
 ] as const)(
   "redacts sensitive caller-declared strings",
