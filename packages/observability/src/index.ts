@@ -1,5 +1,6 @@
 export * from "./audit.js";
 export * from "./metrics.js";
+export * from "./posthog-fetch.js";
 export * from "./public-stats.js";
 export * from "./redaction.js";
 export * from "./retrieval.js";

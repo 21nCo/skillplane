@@ -1,6 +1,6 @@
 import { decodeSessionId, PostHog } from "@posthog/mcp";
 import type { RuntimeBindings } from "@skillplane/config";
-import { redactAuditMetadata } from "@skillplane/observability";
+import { fetchPostHog, redactAuditMetadata } from "@skillplane/observability";
 import type { McpAuditRecord } from "./audit.js";
 
 export function isPostHogSessionId(value: string): boolean {
@@ -34,6 +34,7 @@ export function createPostHogResolver(
       const client = new PostHog(token, {
         host,
         enableExceptionAutocapture: true,
+        fetch: fetchPostHog,
       });
       cached = { token, host, client };
       return client;

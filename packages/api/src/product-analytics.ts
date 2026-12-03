@@ -1,4 +1,5 @@
 import type { RuntimeBindings } from "@skillplane/config";
+import { fetchPostHog } from "@skillplane/observability";
 import type { ExecutionContext } from "hono";
 import { PostHog } from "posthog-node";
 
@@ -25,7 +26,12 @@ export function recordWorkspaceCreated(
   const delivery = (async () => {
     const client =
       configuredClient ??
-      new PostHog(token, { host, flushInterval: 0, disableGeoip: true });
+      new PostHog(token, {
+        host,
+        flushInterval: 0,
+        disableGeoip: true,
+        fetch: fetchPostHog,
+      });
     const groups = { workspace: workspaceId };
     if (kind === "personal") {
       client.capture({

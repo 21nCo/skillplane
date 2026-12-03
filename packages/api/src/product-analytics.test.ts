@@ -112,4 +112,38 @@ describe("workspace product analytics delivery", () => {
       },
     ]);
   });
+
+  it("keeps rejected ingestion payloads out of logs", async () => {
+    const reflectedData = "test-only reflected workspace and user data";
+    const fetch = vi.fn(
+      async () =>
+        new Response(reflectedData, {
+          status: 400,
+          headers: { "x-reflected": reflectedData },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const waitUntil = vi.fn<(delivery: Promise<unknown>) => void>();
+    const worker = { waitUntil, passThroughOnException: vi.fn(), props: {} };
+    try {
+      const response = await analyticsApp().request(
+        "/",
+        undefined,
+        {
+          POSTHOG_PROJECT_TOKEN: "test-posthog-token",
+          POSTHOG_HOST: "https://analytics.example.test",
+        },
+        worker,
+      );
+      expect(response.status).toBe(200);
+      await waitUntil.mock.calls[0]?.[0];
+      expect(fetch).toHaveBeenCalled();
+      expect(log).toHaveBeenCalled();
+      expect(JSON.stringify(log.mock.calls)).not.toContain(reflectedData);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
