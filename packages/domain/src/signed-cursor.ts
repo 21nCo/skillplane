@@ -122,12 +122,14 @@ export async function encodeSignedCursor(
   now = new Date(),
 ): Promise<string> {
   if (!isCursorRecord(boundary)) throw invalidCursor();
+  const boundarySnapshot = sortCursorRecord(boundary);
+  const expiresAt = now.getTime() + ttlMs;
   const envelope: CursorEnvelope = {
     version: 2,
     purpose: scope.purpose,
     scopeHash: await hashScope(scope),
-    boundary: sortCursorRecord(boundary),
-    expiresAt: now.getTime() + ttlMs,
+    boundary: boundarySnapshot,
+    expiresAt,
   };
   const body = new TextEncoder().encode(JSON.stringify(envelope));
   const signature = await crypto.subtle.sign("HMAC", await signingKey(secret), body);

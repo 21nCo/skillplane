@@ -50,6 +50,22 @@ describe("signed cursors", () => {
     ).resolves.toEqual(second);
   });
 
+  it("signs the boundary and time as supplied when encoding starts", async () => {
+    const position = { revision: 2, ids: ["skill:test-skill"] };
+    const clock = new Date(now);
+    const pending = encodeSignedCursor(testSecret, scope, position, clock);
+    position.revision = Infinity;
+    position.ids.push("skill:another-test-skill");
+    clock.setTime(0);
+
+    await expect(
+      decodeSignedCursor(testSecret, await pending, scope, now),
+    ).resolves.toEqual({
+      revision: 2,
+      ids: ["skill:test-skill"],
+    });
+  });
+
   it("rejects changes to the signed body, signature, and token format", async () => {
     const cursor = await encodeSignedCursor(testSecret, scope, boundary, now);
     const [body, signature] = cursor.split(".") as [string, string];
