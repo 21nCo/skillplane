@@ -33,7 +33,9 @@ export function createAtomicPostgresRateLimiter(
     windowMs: windowSeconds * 1000,
     atomicStore: createSqlAtomicKVStore({
       dialect: "postgres",
-      query: async (sql, params) => (await pool.query(sql, params)).rows,
+      query: async (sql, params) =>
+        (await pool.query<{ value?: string | null; updated?: "0" | "1" }>(sql, params))
+          .rows,
     }),
   });
 

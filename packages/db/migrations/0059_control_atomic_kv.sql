@@ -1,4 +1,4 @@
--- skillplane:roles=control
+-- skillplane:roles=combined,control
 CREATE TABLE IF NOT EXISTS sf_kv (
   key TEXT COLLATE "C" PRIMARY KEY,
   value TEXT COLLATE "C" NOT NULL,
