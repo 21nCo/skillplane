@@ -1,0 +1,27 @@
+packages/local-runtime/src/instruction-adoption.test.ts
+  s_bc8e1b6c4a5d13::t_ffc35501fa5a72 199-201,217-219
+  s_bc8e1b6c4a5d13::t_ae830d6bedb812 11,185-198,202-216,220-228
+packages/local-runtime/src/runtime.ts
+  s_bc8e1b6c4a5d13::t_ffc35501fa5a72 609-612
+  s_bc8e1b6c4a5d13::t_ae830d6bedb812 27,607-608,613
+docs/local-first-workspaces.md
+  s_bc8e1b6c4a5d13::t_ae830d6bedb812 225-229
+packages/local-runtime/src/files.ts
+  s_bc8e1b6c4a5d13::t_ae830d6bedb812 65-70,73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12786ac89a3557f61b2b2ca7d753b8b1fb7136a4",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
