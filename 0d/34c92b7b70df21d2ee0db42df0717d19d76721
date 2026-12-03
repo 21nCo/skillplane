@@ -1,0 +1,96 @@
+scripts/lib/development-deployment.mjs
+  s_8ecb86cd75e9ab::t_60cc8c850da542 31-36,450,457,509-510
+packages/api/src/tenancy.ts
+  s_8ecb86cd75e9ab::t_aac284b02ccdcc 40
+  s_8ecb86cd75e9ab::t_e62552f19edff8 53-54,99
+packages/api/src/product-analytics.test.ts
+  s_8ecb86cd75e9ab::t_e807837388987e 1-13,15-31,33-37,39-46,52-60,62-70
+  s_8ecb86cd75e9ab::t_c878ffa042afd3 47-51,61
+  s_8ecb86cd75e9ab::t_6d8a77ab482d6b 14,32,38
+scripts/deploy-topology.test.mjs
+  s_8ecb86cd75e9ab::t_e92fbed49cb6ec 9,25,65,86
+  s_8ecb86cd75e9ab::t_0625adc7ddb0c5 62,71-77,80,83,93-98
+docs/operations/deployment.md
+  s_8ecb86cd75e9ab::t_ad8e73afd473d4 126
+  s_8ecb86cd75e9ab::t_a3fbaa83bbec26 114-116,292-293
+  s_8ecb86cd75e9ab::t_0625adc7ddb0c5 111-112,128,290
+packages/api/src/middleware/authentication.ts
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 88-93,96-102
+  s_8ecb86cd75e9ab::t_aac284b02ccdcc 5,50,85-87,95,103
+packages/api/src/product-analytics.ts
+  s_8ecb86cd75e9ab::t_aac284b02ccdcc 3-7,12-17,24-27,29-40,44-52
+  s_8ecb86cd75e9ab::t_6a2069e7bfd361 1-2,8-11,18-21
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 41-43
+  s_8ecb86cd75e9ab::t_e807837388987e 22-23,28
+scripts/topology-deployment.test.mjs
+  s_8ecb86cd75e9ab::t_60cc8c850da542 347-351
+packages/api/src/workspace-routing.test.ts
+  s_8ecb86cd75e9ab::t_0f8721e18387ee 1,82-98,100
+  s_8ecb86cd75e9ab::t_c1adc51ab32360 99,101-102
+scripts/deploy-topology.mjs
+  s_8ecb86cd75e9ab::t_7f52ee209c54aa 65,69,93
+packages/api/tests/integration/tenancy.integration.test.ts
+  s_8ecb86cd75e9ab::t_3610cac9200917 19-30,75,112-113,118-122,128-133,146,171,185,207,216
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 123-127,172-184,208-215
+app/src/hooks.server.ts
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 16-20
+app/src/routes/api/[...path]/+server.ts
+  s_8ecb86cd75e9ab::t_e62552f19edff8 5
+mcp/src/tools/shared.ts
+  s_8ecb86cd75e9ab::t_088ff902422791 20-21,35,297-302
+app/src/app.d.ts
+  s_8ecb86cd75e9ab::t_e62552f19edff8 15
+packages/api/src/tenancy.test.ts
+  s_8ecb86cd75e9ab::t_3610cac9200917 34
+scripts/lib/topology-deployment.mjs
+  s_8ecb86cd75e9ab::t_7f52ee209c54aa 194-195,199,285
+packages/api/package.json
+  s_8ecb86cd75e9ab::t_fe9abb3c1392f6 39-40
+packages/api/src/workspace-routing.ts
+  s_8ecb86cd75e9ab::t_e62552f19edff8 15,25-29,340,367,378,396,405,413,476,503,517,522,524
+mcp/src/index.ts
+  s_8ecb86cd75e9ab::t_5bd72abda8d518 184,203,517,525
+docs/operations/tagged-releases.md
+  s_8ecb86cd75e9ab::t_0625adc7ddb0c5 62
+docs/content/docs/guides/self-hosting.mdx
+  s_8ecb86cd75e9ab::t_60cc8c850da542 57,59
+packages/api/src/routes/workspaces.ts
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 175-181
+  s_8ecb86cd75e9ab::t_aac284b02ccdcc 14,39-42
+packages/api/src/app.ts
+  s_8ecb86cd75e9ab::t_aac284b02ccdcc 17,52,105,145
+scripts/development-deployment.test.mjs
+  s_8ecb86cd75e9ab::t_60cc8c850da542 402,417-427,430
+mcp/src/tools/shared.test.ts
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 55-66,69-88,92-102,105-113,152-160
+  s_8ecb86cd75e9ab::t_c878ffa042afd3 25-54,67-68,89-91,103-104,114-117,145-151,161-167
+  s_8ecb86cd75e9ab::t_ad8e73afd473d4 131-142
+  s_8ecb86cd75e9ab::t_65ea4a44be8156 118-130,143-144
+mcp/src/analytics.ts
+  s_8ecb86cd75e9ab::t_65ea4a44be8156 3,66-69,82
+  s_8ecb86cd75e9ab::t_088ff902422791 4,53-65,70-81,86-88,92
+  s_8ecb86cd75e9ab::t_3695667c3bd2d5 83-85,89-91
+  s_8ecb86cd75e9ab::t_5b4ba399de8203 93-94
+scripts/development-topology-deployment.test.mjs
+  s_8ecb86cd75e9ab::t_60cc8c850da542 60-63
+scripts/lib/development-topology-secrets.mjs
+  s_8ecb86cd75e9ab::t_7f52ee209c54aa 1,13,42
+pnpm-lock.yaml
+  s_8ecb86cd75e9ab::t_105ea5e2dbddc2 491-493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d34c92b7b70df21d2ee0db42df0717d19d76721",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
