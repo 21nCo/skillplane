@@ -150,14 +150,14 @@ describe("packaged global CLI", () => {
     onTestFinished(() => retrieve.mockRestore());
 
     await expect(
-      main([...context, "retrieve", "old-opaque-id", "test-version"]),
+      main([...context, "retrieve", "--primary", "test-version"]),
     ).rejects.toMatchObject({
       code: error.code,
       message: expect.stringMatching(
         /^Cloud connection failed\nIf you passed a slug, .*skillplane list --primary/,
       ),
     });
-    expect(retrieve).toHaveBeenCalledWith("old-opaque-id", "test-version");
+    expect(retrieve).toHaveBeenCalledWith("--primary", "test-version");
     await expect(main([...context, "retrieve", "skill:test-id"])).rejects.toBe(error);
   });
 
@@ -221,6 +221,7 @@ describe("packaged global CLI", () => {
       join(missingMount, "skillplane.json"),
       JSON.stringify({
         ...config,
+        aliases: { [`local:${config.primary.id}/${created.skillId}`]: "alias-read" },
         mounts: [
           {
             workspace: {
