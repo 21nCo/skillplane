@@ -9,7 +9,7 @@ import {
   productionSecrets,
   requireCleanSourceRevision,
   requireEnvironment,
-  requirePostHogProjectToken,
+  optionalPostHogProjectToken,
   requireSecretEnvironment,
   root,
   run,
@@ -89,7 +89,8 @@ export function secretsFor(output, manifest) {
         : {}),
     };
   if (output.kind === "mcp") {
-    return { ...shared, POSTHOG_PROJECT_TOKEN: requirePostHogProjectToken() };
+    const token = optionalPostHogProjectToken();
+    return token ? { ...shared, POSTHOG_PROJECT_TOKEN: token } : shared;
   }
   return {
     ...shared,
