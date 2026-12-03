@@ -43,7 +43,7 @@ export function bundledLicenseNotices(metafile, packageRoot, repoRoot) {
       continue;
     }
 
-    const files = readdirSync(dir, { withFileTypes: true })
+    const notices = readdirSync(dir, { withFileTypes: true })
       .filter(
         (entry) =>
           entry.isFile() &&
@@ -52,16 +52,23 @@ export function bundledLicenseNotices(metafile, packageRoot, repoRoot) {
           ),
       )
       .map((entry) => entry.name)
-      .sort();
-    if (!files.some((file) => /^(?:licen[cs]e|copying)(?:$|[-_. ])/i.test(file))) {
-      throw new Error(`No license file for bundled dependency ${name}@${version}`);
+      .sort()
+      .map((file) => ({
+        file,
+        text: readFileSync(join(dir, file), "utf8").trimEnd(),
+      }))
+      .filter(({ text }) => text.length > 0);
+    if (
+      !notices.some(({ file }) => /^(?:licen[cs]e|copying)(?:$|[-_. ])/i.test(file))
+    ) {
+      throw new Error(
+        `No nonempty license file for bundled dependency ${name}@${version}`,
+      );
     }
     thirdParty.add(
       [
         `${name}@${version} (${license ?? "see notices"})`,
-        ...files.map(
-          (file) => `${file}\n\n${readFileSync(join(dir, file), "utf8").trimEnd()}`,
-        ),
+        ...notices.map(({ file, text }) => `${file}\n\n${text}`),
       ].join("\n\n"),
     );
   }
