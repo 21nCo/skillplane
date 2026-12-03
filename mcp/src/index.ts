@@ -33,6 +33,7 @@ import {
 } from "./audit.js";
 import {
   createPostHogResolver,
+  createRetrievalAnalytics,
   flushPostHog,
   isPostHogSessionId,
 } from "./analytics.js";
@@ -181,7 +182,7 @@ function createRuntime(
   request: Request,
   now: () => Date,
   requestId?: string,
-  posthog?: PostHog | null,
+  stageRetrieval?: McpToolRuntime["stageRetrieval"],
 ): McpToolRuntime {
   const fencingEpoch = Number(request.headers.get("x-skillplane-routing-epoch") ?? "1");
   if (!Number.isSafeInteger(fencingEpoch) || fencingEpoch < 1) {
@@ -200,7 +201,7 @@ function createRuntime(
     fencingEpoch,
     now,
     ...(requestId ? { requestId } : {}),
-    ...(posthog ? { posthog } : {}),
+    ...(stageRetrieval ? { stageRetrieval } : {}),
   };
 }
 
@@ -515,6 +516,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             toolCallsById,
           } = await prepareMcpToolCallRequest(request, identity);
           const posthog = resolvePostHog(context.env);
+          const retrievalAnalytics = posthog ? createRetrievalAnalytics(posthog) : null;
           const runtime = createRuntime(
             currentServices,
             identity,
@@ -522,7 +524,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             protocolRequest,
             now,
             requestId,
-            posthog,
+            retrievalAnalytics?.stage,
           );
           const server = createSkillplaneMcpServer(runtime, {
             evidence: skillplaneDiagnosticEvidence({
@@ -554,6 +556,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
               identity,
               toolCallsById,
               inputSchemaForTool,
+              retrievalAnalytics?.hasPending() ? retrievalAnalytics.confirm : undefined,
             ),
           );
           // Correlates client-visible failures with mcp.tool.rejected_before_handler.

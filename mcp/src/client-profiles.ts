@@ -322,14 +322,15 @@ function inputSchemaForResponse(
 }
 
 /**
- * The single post-McpFn wire step: Linear catalog compaction and value-free
- * invalid-argument issues. The body is parsed only when one of them applies.
+ * The single post-McpFn wire step for catalog compaction, value-free invalid
+ * argument issues, and analytics confirmation of protocol-validated results.
  */
 export async function finalizeMcpProtocolResponse(
   response: Response,
   identity: McpIdentity,
   toolCallsById: ReadonlyMap<string | number, string>,
   inputSchemaForTool: InputSchemaForTool,
+  onSuccessfulResult?: (requestId: string) => void,
 ): Promise<Response> {
   if (!response.headers.get("content-type")?.includes("application/json")) {
     return response;
@@ -338,7 +339,7 @@ export async function finalizeMcpProtocolResponse(
     identity.kind === "oauth" &&
     oauthClientProfileFor(identity.clientId).compactWireCatalog;
   const body = await response.text();
-  if (!compact && !body.includes(INVALID_ARGUMENTS_CODE)) {
+  if (!compact && !onSuccessfulResult && !body.includes(INVALID_ARGUMENTS_CODE)) {
     return new Response(body, response);
   }
   let payload: unknown;
@@ -351,6 +352,16 @@ export async function finalizeMcpProtocolResponse(
   for (const message of Array.isArray(payload) ? payload : [payload]) {
     if (!isJsonObject(message) || !isJsonObject(message.result)) continue;
     const result = message.result;
+    if (
+      onSuccessfulResult &&
+      response.ok &&
+      !Object.hasOwn(message, "error") &&
+      result.isError !== true &&
+      isJsonObject(result.structuredContent) &&
+      typeof result.structuredContent.requestId === "string"
+    ) {
+      onSuccessfulResult(result.structuredContent.requestId);
+    }
     if (compact && Array.isArray(result.tools)) {
       result.tools = compactLinearToolCatalog(result.tools as Tool[]);
       changed = true;

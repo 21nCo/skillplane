@@ -91,10 +91,11 @@ Markdown authoring uses the shared mdfn profile documented in
 [`mdfn.md`](./mdfn.md).
 
 The development renderer exposes `PUBLIC_POSTHOG_KEY` and
-`https://user-dev.skillplane.dev` to the browser app. It supplies the same
-project token to the MCP Worker as the `POSTHOG_PROJECT_TOKEN` secret and uses
-the canonical US ingestion host for MCP traffic. The token must differ from a
-production `POSTHOG_PROJECT_TOKEN` present in the invoking environment.
+`https://user-dev.skillplane.dev` to the browser app. The app and MCP Workers
+use the same development key as their `POSTHOG_PROJECT_TOKEN` secret and the
+canonical US ingestion host as `POSTHOG_HOST` for server events. The development
+token must differ from a production `POSTHOG_PROJECT_TOKEN` present in the
+invoking environment.
 
 ## Development token account check
 

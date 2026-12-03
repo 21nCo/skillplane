@@ -9,7 +9,9 @@ import type {
   WorkspacesListOutput,
 } from "@skillplane/mcp-schema";
 import { readAnalytics, rollupUtcDay } from "@skillplane/observability";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PostHog } from "@posthog/mcp";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createMcpApp } from "../../src/index.js";
 import { SKILLPLANE_MCP_TOOL_NAMES } from "../../src/tool-catalog.js";
 import {
   parseStructured,
@@ -627,5 +629,52 @@ describe("MCP read surface", () => {
     expect(agentMetric?.eventCount).toBeGreaterThanOrEqual(10);
     expect(modelMetric).toMatchObject({ trust: "caller-declared" });
     expect(modelMetric?.eventCount).toBeGreaterThanOrEqual(10);
+  });
+
+  it("captures one product event for a protocol-validated retrieval", async () => {
+    const posthog = new PostHog("test-posthog-token", {
+      disabled: true,
+      flushInterval: 0,
+    });
+    const capture = vi.spyOn(posthog, "capture");
+    const app = createMcpApp({
+      getServices: async () => environment.services,
+      posthog,
+    });
+    const response = await app.request("https://mcp.skillplane.dev/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+        authorization: `Bearer ${environment.serviceToken}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "skill_retrieve",
+          arguments: { skill: { id: environment.skill.skill.id }, caller: TEST_CALLER },
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      result: { structuredContent: { skill: { id: environment.skill.skill.id } } },
+    });
+    const events = capture.mock.calls
+      .flat()
+      .filter(({ event }) => event === "skill_retrieved");
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      groups: { workspace: environment.owner.workspaceId },
+      properties: {
+        tool: "skill_retrieve",
+        skillId: environment.skill.skill.id,
+        versionId: environment.skill.version.id,
+        $process_person_profile: false,
+      },
+    });
   });
 });

@@ -17,13 +17,12 @@ import {
   type McpErrorCode,
 } from "@skillplane/mcp-schema";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { PostHog } from "@posthog/mcp";
-import { captureSkillRetrieved } from "../analytics.js";
 import type { McpIdentity } from "../auth.js";
 import {
   emitMcpOperationalEvent,
   persistMcpAudit,
   persistMcpAuditBatch,
+  type McpAuditRecord,
   type McpAuditWriter,
 } from "../audit.js";
 import type { McpCursorCodec } from "../pagination.js";
@@ -32,7 +31,7 @@ export interface McpToolRuntime {
   readonly services: ApiServices;
   readonly identity: McpIdentity;
   readonly audit: McpAuditWriter;
-  readonly posthog?: Pick<PostHog, "capture">;
+  readonly stageRetrieval?: (event: McpAuditRecord) => void;
   readonly cursors: McpCursorCodec;
   readonly downloadSecret: string;
   readonly origin: string;
@@ -296,9 +295,7 @@ export async function executeReadTool<T extends object>(
     });
     const response = result(success.output);
     const auditEvent = auditEvents[0];
-    if (runtime.posthog && auditEvents.length === 1 && auditEvent) {
-      captureSkillRetrieved(runtime.posthog, auditEvent);
-    }
+    if (auditEvents.length === 1 && auditEvent) runtime.stageRetrieval?.(auditEvent);
     return response;
   } catch (caught) {
     const error = mapMcpToolError(caught);

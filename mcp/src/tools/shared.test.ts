@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { McpToolError } from "@skillplane/mcp-schema";
 import { createSkillBundle } from "@skillplane/domain";
+import { createRetrievalAnalytics } from "../analytics.js";
+import { finalizeMcpProtocolResponse } from "../client-profiles.js";
 import {
   executeMutationTool,
   executeReadTool,
@@ -25,6 +27,8 @@ const caller = {
 function retrievalRuntime(kind: "oauth" | "service") {
   const capture = vi.fn();
   const record = vi.fn(async () => undefined);
+  const analytics = createRetrievalAnalytics({ capture });
+  const stageRetrieval = vi.fn(analytics.stage);
   const identity =
     kind === "oauth"
       ? { kind, actorType: "user", actorId: "user:test" }
@@ -38,9 +42,17 @@ function retrievalRuntime(kind: "oauth" | "service") {
     fencingEpoch: 1,
     identity,
     audit: { record },
-    posthog: { capture },
+    stageRetrieval,
   } as unknown as McpToolRuntime;
-  return { runtime, capture, record };
+  const finalize = (payload: unknown) =>
+    finalizeMcpProtocolResponse(
+      Response.json(payload),
+      runtime.identity,
+      new Map(),
+      () => undefined,
+      analytics.hasPending() ? analytics.confirm : undefined,
+    );
+  return { runtime, capture, record, stageRetrieval, finalize };
 }
 
 const retrievalScope = {
@@ -55,18 +67,24 @@ it.each([
 ] as const)(
   "captures %s for the authenticated %s actor after success",
   async (tool, kind) => {
-    const { runtime, capture, record } = retrievalRuntime(kind);
+    const { runtime, capture, record, finalize } = retrievalRuntime(kind);
     const response = await executeReadTool(runtime, tool, caller, async (execution) => {
       execution.setScope({
         ...retrievalScope,
         ...(tool === "skill_retrieve" ? { contextId: "context:test" } : {}),
       });
       return {
-        output: { instructions: "test-private-body", note: "test-private-note" },
+        output: {
+          requestId: execution.requestId,
+          instructions: "test-private-body",
+          note: "test-private-note",
+        },
       };
     });
 
     expect(response.isError).toBeFalsy();
+    expect(capture).not.toHaveBeenCalled();
+    await finalize({ jsonrpc: "2.0", id: 1, result: response });
     expect(record).toHaveBeenCalledBefore(capture);
     expect(capture.mock.calls.flat()).toEqual([
       {
@@ -88,7 +106,7 @@ it.each([
 );
 
 it("does not capture rejected retrievals or retrievals with failed audit writes", async () => {
-  const { runtime, capture, record } = retrievalRuntime("oauth");
+  const { runtime, stageRetrieval, record } = retrievalRuntime("oauth");
   const denied = await executeReadTool(
     runtime,
     "skill_retrieve",
@@ -112,38 +130,52 @@ it("does not capture rejected retrievals or retrievals with failed audit writes"
     },
   );
   expect(failed.isError).toBe(true);
-  expect(capture).not.toHaveBeenCalled();
+  expect(stageRetrieval).not.toHaveBeenCalled();
 });
 
-it("redacts email addresses and credentials in caller-declared names", async () => {
-  const { runtime, capture } = retrievalRuntime("oauth");
-  const privateCaller = {
-    ...caller,
-    clientName: "test-person@example.test",
-    agentName: "Bearer test-api-token",
-  };
+it.each([
+  ["test-person@example.test", "Bearer test-api-token"],
+  [
+    ["spo", "test-oauth-access-token"].join("_"),
+    ["spr", "test-oauth-refresh-token"].join("_"),
+  ],
+] as const)(
+  "redacts sensitive caller-declared strings",
+  async (clientName, agentName) => {
+    const { runtime, capture, finalize } = retrievalRuntime("service");
+    const privateCaller = { ...caller, clientName, agentName };
 
-  await executeReadTool(runtime, "skill_retrieve", privateCaller, async (execution) => {
-    execution.setScope(retrievalScope);
-    return { output: { instructions: "test-private-body" } };
-  });
-
-  expect(capture.mock.calls.flat()).toEqual([
-    {
-      distinctId: "user:test",
-      event: "skill_retrieved",
-      groups: { workspace: "workspace:test" },
-      properties: {
-        tool: "skill_retrieve",
-        skillId: "skill:test",
-        versionId: "version:test",
+    const response = await executeReadTool(
+      runtime,
+      "skill_retrieve",
+      privateCaller,
+      async (execution) => {
+        execution.setScope(retrievalScope);
+        return {
+          output: { requestId: execution.requestId, instructions: "test-private-body" },
+        };
       },
-    },
-  ]);
-});
+    );
+    await finalize({ jsonrpc: "2.0", id: 1, result: response });
+
+    expect(capture.mock.calls.flat()).toEqual([
+      {
+        distinctId: "service:test",
+        event: "skill_retrieved",
+        groups: { workspace: "workspace:test" },
+        properties: {
+          tool: "skill_retrieve",
+          skillId: "skill:test",
+          versionId: "version:test",
+          $process_person_profile: false,
+        },
+      },
+    ]);
+  },
+);
 
 it("keeps retrievals successful when product analytics capture throws", async () => {
-  const { runtime, capture } = retrievalRuntime("oauth");
+  const { runtime, capture, finalize } = retrievalRuntime("oauth");
   capture.mockImplementationOnce(() => {
     throw new Error("test analytics failure");
   });
@@ -155,14 +187,37 @@ it("keeps retrievals successful when product analytics capture throws", async ()
       caller,
       async (execution) => {
         execution.setScope(retrievalScope);
-        return { output: { instructions: "test-private-body" } };
+        return {
+          output: { requestId: execution.requestId, instructions: "test-private-body" },
+        };
       },
     );
     expect(response.isError).toBeFalsy();
+    await finalize({ jsonrpc: "2.0", id: 1, result: response });
     expect(capture).toHaveBeenCalledOnce();
   } finally {
     consoleError.mockRestore();
   }
+});
+
+it("captures only protocol-confirmed retrievals when a batch also contains a rejected output", async () => {
+  const { runtime, capture, finalize } = retrievalRuntime("oauth");
+  const retrieve = () =>
+    executeReadTool(runtime, "skill_asset_retrieve", caller, async (execution) => {
+      execution.setScope(retrievalScope);
+      return { output: { requestId: execution.requestId, text: "test-asset" } };
+    });
+  const [accepted, rejected] = await Promise.all([retrieve(), retrieve()]);
+  expect(capture).not.toHaveBeenCalled();
+
+  const payload = [
+    { jsonrpc: "2.0", id: 2, result: { ...rejected, isError: true } },
+    { jsonrpc: "2.0", id: 1, result: accepted },
+  ];
+  await finalize(payload);
+  await finalize(payload);
+
+  expect(capture).toHaveBeenCalledOnce();
 });
 
 for (const [kind, execute] of [
