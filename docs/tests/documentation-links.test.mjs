@@ -67,7 +67,11 @@ test("checks encoded public links, HTML redirects, anchors, and live README targ
   const report = await readFile(output, "utf8");
   for (const href of working) assert.ok(report.includes(href), href);
 
-  const broken = [`${site}/guide%2Ehtml#missing`, `${site}/conflict/index#intro`];
+  const broken = [
+    `${site}/guide%2Ehtml#missing`,
+    `${site}/guide/index%2F#overview`,
+    `${site}/conflict/index#intro`,
+  ];
   await writeFile(input, broken.join("\n"));
   await assert.rejects(check(), (error) => {
     for (const href of broken)
