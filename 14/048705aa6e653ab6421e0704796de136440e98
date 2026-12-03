@@ -1,0 +1,25 @@
+packages/domain/src/signed-cursor.ts
+  s_bc8e1b6c4a5d13::t_5cacc478ad8a07 80,97-99
+  s_bc8e1b6c4a5d13::t_acca16e3f57576 6-7,12,19,64,77-79,81-84,90,103,114,121,124,129,132,142,181
+mcp/src/pagination.ts
+  s_bc8e1b6c4a5d13::t_acca16e3f57576 4,18
+packages/domain/src/signed-cursor.test.ts
+  s_bc8e1b6c4a5d13::t_acca16e3f57576 39-44,51-52
+  s_bc8e1b6c4a5d13::t_5cacc478ad8a07 45-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14048705aa6e653ab6421e0704796de136440e98",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
