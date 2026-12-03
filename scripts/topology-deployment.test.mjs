@@ -389,6 +389,7 @@ it("documents production Hyperdrive and optional analytics bindings", async () =
     "utf8",
   );
   assert.match(guide, /Cloudflare Hyperdrive/u);
+  assert.match(guide, /Disable query caching/u);
   assert.match(guide, /### Optional PostHog analytics/u);
   for (const name of [
     "CLOUDFLARE_CONTROL_HYPERDRIVE_ID",
