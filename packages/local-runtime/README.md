@@ -71,6 +71,7 @@ skillplane sync
 For an existing skill, run `skillplane list` and copy the `skillId` for the skill
 in your primary workspace. The full ID looks like
 `skill:00000000-0000-4000-8000-000000000001`.
+Use `skillplane instructions list` to find IDs for instructions documents.
 
 Every published version is immutable. Amendments are based on an exact version
 and remain reviewable instead of silently replacing existing content.

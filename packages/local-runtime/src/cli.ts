@@ -87,6 +87,10 @@ const commandHelp = new Map([
     "  approve-trust ID DIGEST               Approve exactly the reviewed pending digest",
   ],
   [
+    "instructions list",
+    "  instructions list                    List instructions IDs in the primary workspace",
+  ],
+  [
     "instructions adopt",
     `  instructions adopt PATH [--artifact SLUG]
                                        Back up an existing instructions file and import
@@ -217,7 +221,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       "ARGUMENT_INVALID",
       "--force applies only to export, rollback and uninstall",
     );
-  if (artifact !== undefined && command !== "instructions")
+  if (artifact !== undefined && (command !== "instructions" || rest[0] !== "adopt"))
     throw new RuntimeError(
       "ARGUMENT_INVALID",
       "--artifact applies only to instructions adopt",
@@ -316,15 +320,23 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       }
       case "retrieve": {
         const skillId = required(0);
-        if (!skillId.startsWith("skill:")) {
-          throw new RuntimeError(
-            "SKILL_NOT_FOUND",
-            "Use the full skill ID (skill:...). Run skillplane list to find the ID in your primary workspace.",
-          );
-        }
         const snapshot = await runtime
           .provider(runtime.project(project).primary)
-          .retrieve(skillId, rest[1]);
+          .retrieve(skillId, rest[1])
+          .catch((error: unknown) => {
+            if (
+              error instanceof RuntimeError &&
+              (error.code === "SKILL_NOT_FOUND" ||
+                error.code === "CLOUD_UNAVAILABLE") &&
+              !skillId.startsWith("skill:")
+            ) {
+              throw new RuntimeError(
+                error.code,
+                `${error.message}\nPass the full ID (typically skill:<id>). Run skillplane list for skills or skillplane instructions list for instructions in your primary workspace.`,
+              );
+            }
+            throw error;
+          });
         runtime.observeRead(snapshot, agent);
         result = {
           workspace: snapshot.workspace,
@@ -394,11 +406,24 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           next: "Run sync to install reviewed metadata before invoking",
         };
         break;
-      case "instructions":
+      case "instructions": {
+        if (rest[0] === "list" && rest.length === 1) {
+          const provider = runtime.provider(runtime.project(project).primary);
+          result = (await provider.list("instructions")).map(({ id, name }) => ({
+            name,
+            workspace: workspaceKey(provider.workspace),
+            skillId: id,
+          }));
+          break;
+        }
         if (rest[0] !== "adopt" || rest.length !== 2)
-          throw new RuntimeError("UNKNOWN_COMMAND", "Use instructions adopt PATH");
+          throw new RuntimeError(
+            "UNKNOWN_COMMAND",
+            "Use instructions list or instructions adopt PATH",
+          );
         result = await runtime.adoptInstructions(project, required(1), artifact);
         break;
+      }
       case "rollback": {
         const id = instructionTargetId(required(0), (target) =>
           runtime.projections.instructions.known(target),

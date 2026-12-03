@@ -86,6 +86,7 @@ describe("packaged global CLI", () => {
       "approve-trust",
       "instructions",
       "instructions adopt",
+      "instructions list",
       "rollback",
       "uninstall",
       "doctor",
@@ -130,6 +131,33 @@ describe("packaged global CLI", () => {
     }
     expect(existsSync(state)).toBe(false);
   }, 15_000);
+
+  it("forwards opaque IDs and preserves the provider error when adding ID guidance", async () => {
+    const { main } = await import("./cli.js");
+    const { LocalWorkspaceProvider, RuntimeError } = await import("./index.js");
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-retrieve-")));
+    roots.push(root);
+    const project = join(root, "project");
+    mkdirSync(project);
+    const context = ["--home", join(root, "state"), "--project", project];
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    await main([...context, "init", "Offline"]);
+    const error = new RuntimeError("CLOUD_UNAVAILABLE", "Cloud connection failed");
+    const retrieve = vi
+      .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
+      .mockRejectedValue(error);
+    onTestFinished(() => retrieve.mockRestore());
+
+    await expect(
+      main([...context, "retrieve", "old-opaque-id", "test-version"]),
+    ).rejects.toMatchObject({
+      code: error.code,
+      message: expect.stringMatching(/^Cloud connection failed\n.*skillplane list/),
+    });
+    expect(retrieve).toHaveBeenCalledWith("old-opaque-id", "test-version");
+    await expect(main([...context, "retrieve", "skill:test-id"])).rejects.toBe(error);
+  });
 
   it("installs and completes offline initialization, creation, invocation, export and diagnostics", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-")));
@@ -193,7 +221,9 @@ describe("packaged global CLI", () => {
     expect(slug.status).toBe(1);
     expect(JSON.parse(slug.stderr)).toEqual({
       error: "skill_not_found",
-      message: expect.stringMatching(/skill:.*skillplane list/),
+      message: expect.stringMatching(
+        /skill:.*skillplane list.*skillplane instructions list/,
+      ),
     });
     expect(run("retrieve", created.skillId).instructions).toBe(
       "Read the supplied document.",
@@ -277,7 +307,10 @@ describe("packaged global CLI", () => {
         idempotencyKey: "create",
       }),
     );
-    run("create", request);
+    const created = run("create", request);
+    expect(run("instructions", "list")).toEqual([
+      { name: "Global", workspace: expect.any(String), skillId: created.skillId },
+    ]);
 
     const claude = join(home, ".claude", "CLAUDE.md");
     mkdirSync(join(home, ".claude"));
