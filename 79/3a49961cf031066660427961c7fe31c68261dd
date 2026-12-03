@@ -1,0 +1,21 @@
+packages/domain/src/signed-cursor.ts
+  s_bc8e1b6c4a5d13::t_d66bdfd120bfd1 125-126,131-132
+packages/domain/src/signed-cursor.test.ts
+  s_bc8e1b6c4a5d13::t_d66bdfd120bfd1 53-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "793a49961cf031066660427961c7fe31c68261dd",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
