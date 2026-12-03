@@ -129,7 +129,7 @@ Global options:
 - `--agent PRODUCT` identifies the calling product for retrieval and resolution.
 - `resolve` accepts `--live-only` or `--cache-only`.
 - `export --git` refuses a non-empty directory unless `--force` is passed; see
-  the [workspace repository layout](https://skillplane.dev/docs/reference/workspace-repository).
+  the [workspace repository layout](https://github.com/21nCo/skillplane/blob/HEAD/docs/content/docs/reference/workspace-repository.mdx).
 
 Run `skillplane --help` for the authoritative command summary.
 
