@@ -220,6 +220,68 @@ export function workspaceRouteRequiredResult(
   return errorResult(error, requestId);
 }
 
+async function failedToolResult(
+  runtime: McpToolRuntime,
+  tool: string,
+  caller: CallerDeclaration,
+  { requestId, scope }: ToolExecution,
+  caught: unknown,
+  startedAt: number,
+  mode?: "mutation",
+): Promise<CallToolResult> {
+  const error = mapMcpToolError(caught);
+  const latencyMs = Math.max(0, performance.now() - startedAt);
+  const outcome =
+    error.status === 401 || error.status === 403 || error.status === 404
+      ? "denied"
+      : "error";
+  if (scope.workspaceId && error.code !== "AUDIT_WRITE_FAILED") {
+    try {
+      await persistMcpAudit(runtime.audit, {
+        workspaceId: scope.workspaceId,
+        requestId,
+        tool,
+        outcome,
+        identity: runtime.identity,
+        caller,
+        fencingEpoch: runtime.fencingEpoch,
+        ...(scope.resourceType ? { resourceType: scope.resourceType } : {}),
+        ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
+        ...(scope.skillId ? { skillId: scope.skillId } : {}),
+        ...(scope.versionId ? { versionId: scope.versionId } : {}),
+        ...(scope.versionDigest ? { versionDigest: scope.versionDigest } : {}),
+        ...(scope.contextId ? { contextId: scope.contextId } : {}),
+        errorCode: error.code,
+        latencyMs,
+        ...(mode === "mutation" ? { countMetric: false } : {}),
+      });
+    } catch (auditError) {
+      const failedAudit = mapMcpToolError(auditError);
+      emitMcpOperationalEvent({
+        requestId,
+        tool,
+        outcome: "error",
+        errorCode: failedAudit.code,
+        actorType: runtime.identity.actorType,
+        actorId: runtime.identity.actorId,
+        latencyMs,
+      });
+      return errorResult(failedAudit, requestId);
+    }
+  }
+  emitMcpOperationalEvent({
+    requestId,
+    tool,
+    outcome,
+    errorCode: error.code,
+    actorType: runtime.identity.actorType,
+    actorId: runtime.identity.actorId,
+    ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
+    latencyMs,
+  });
+  return errorResult(error, requestId);
+}
+
 export async function executeReadTool<T extends object>(
   runtime: McpToolRuntime,
   tool: string,
@@ -297,56 +359,7 @@ export async function executeReadTool<T extends object>(
     });
     return result(success.output);
   } catch (caught) {
-    const error = mapMcpToolError(caught);
-    const latencyMs = Math.max(0, performance.now() - startedAt);
-    const outcome =
-      error.status === 401 || error.status === 403 || error.status === 404
-        ? "denied"
-        : "error";
-    if (scope.workspaceId && error.code !== "AUDIT_WRITE_FAILED") {
-      try {
-        await persistMcpAudit(runtime.audit, {
-          workspaceId: scope.workspaceId,
-          requestId,
-          tool,
-          outcome,
-          identity: runtime.identity,
-          caller,
-          fencingEpoch: runtime.fencingEpoch,
-          ...(scope.resourceType ? { resourceType: scope.resourceType } : {}),
-          ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
-          ...(scope.skillId ? { skillId: scope.skillId } : {}),
-          ...(scope.versionId ? { versionId: scope.versionId } : {}),
-          ...(scope.versionDigest ? { versionDigest: scope.versionDigest } : {}),
-          ...(scope.contextId ? { contextId: scope.contextId } : {}),
-          errorCode: error.code,
-          latencyMs,
-        });
-      } catch (auditError) {
-        const failedAudit = mapMcpToolError(auditError);
-        emitMcpOperationalEvent({
-          requestId,
-          tool,
-          outcome: "error",
-          errorCode: failedAudit.code,
-          actorType: runtime.identity.actorType,
-          actorId: runtime.identity.actorId,
-          latencyMs,
-        });
-        return errorResult(failedAudit, requestId);
-      }
-    }
-    emitMcpOperationalEvent({
-      requestId,
-      tool,
-      outcome,
-      errorCode: error.code,
-      actorType: runtime.identity.actorType,
-      actorId: runtime.identity.actorId,
-      ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
-      latencyMs,
-    });
-    return errorResult(error, requestId);
+    return failedToolResult(runtime, tool, caller, execution, caught, startedAt);
   }
 }
 
@@ -387,57 +400,15 @@ export async function executeMutationTool<T extends object>(
     });
     return result(success.output);
   } catch (caught) {
-    const error = mapMcpToolError(caught);
-    const latencyMs = Math.max(0, performance.now() - startedAt);
-    const outcome =
-      error.status === 401 || error.status === 403 || error.status === 404
-        ? "denied"
-        : "error";
-    if (scope.workspaceId && error.code !== "AUDIT_WRITE_FAILED") {
-      try {
-        await persistMcpAudit(runtime.audit, {
-          workspaceId: scope.workspaceId,
-          requestId,
-          tool,
-          outcome,
-          identity: runtime.identity,
-          caller,
-          fencingEpoch: runtime.fencingEpoch,
-          ...(scope.resourceType ? { resourceType: scope.resourceType } : {}),
-          ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
-          ...(scope.skillId ? { skillId: scope.skillId } : {}),
-          ...(scope.versionId ? { versionId: scope.versionId } : {}),
-          ...(scope.versionDigest ? { versionDigest: scope.versionDigest } : {}),
-          ...(scope.contextId ? { contextId: scope.contextId } : {}),
-          errorCode: error.code,
-          latencyMs,
-          countMetric: false,
-        });
-      } catch (auditError) {
-        const failedAudit = mapMcpToolError(auditError);
-        emitMcpOperationalEvent({
-          requestId,
-          tool,
-          outcome: "error",
-          errorCode: failedAudit.code,
-          actorType: runtime.identity.actorType,
-          actorId: runtime.identity.actorId,
-          latencyMs,
-        });
-        return errorResult(failedAudit, requestId);
-      }
-    }
-    emitMcpOperationalEvent({
-      requestId,
+    return failedToolResult(
+      runtime,
       tool,
-      outcome,
-      errorCode: error.code,
-      actorType: runtime.identity.actorType,
-      actorId: runtime.identity.actorId,
-      ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
-      latencyMs,
-    });
-    return errorResult(error, requestId);
+      caller,
+      execution,
+      caught,
+      startedAt,
+      "mutation",
+    );
   }
 }
 

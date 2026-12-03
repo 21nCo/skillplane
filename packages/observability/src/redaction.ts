@@ -19,10 +19,10 @@ const PROHIBITED_KEYS = new Set([
 ]);
 
 const EMAIL_VALUE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu;
-// Remove Skillplane and GitHub credentials and PEM private keys wherever
+// Remove Skillplane, PostHog and GitHub credentials and PEM private keys wherever
 // they appear in a value.
 const CREDENTIAL_VALUE =
-  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|\b(?:sp[ckori]|srr)_[A-Z0-9_-]{12,}|\b(?:access|refresh|id)[_-]?token\s*[:=]|\bgh[pousr]_[A-Z0-9_.-]{20,}|\bgithub_pat_[A-Z0-9_]{20,}|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
+  /(?:\bbearer\s+[A-Z0-9._~+/-]+=*|\b(?:sp[ckori]|srr)_[A-Z0-9_-]{12,}|\b(?:access|refresh|id)[_-]?token\s*[:=]|\bph[a-z]_[A-Z0-9_-]{20,}|\bgh[pousr]_[A-Z0-9_.-]{20,}|\bgithub_pat_[A-Z0-9_]{20,}|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
 
 export interface RedactionResult {
   readonly value: Readonly<Record<string, unknown>>;

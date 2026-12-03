@@ -139,6 +139,10 @@ it.each([
     ["spo", "test-oauth-access-token"].join("_"),
     ["spr", "test-oauth-refresh-token"].join("_"),
   ],
+  [
+    ["phx", "test-posthog-personal-key"].join("_"),
+    ["phc", "test-posthog-project-token"].join("_"),
+  ],
 ] as const)(
   "redacts sensitive caller-declared strings",
   async (clientName, agentName) => {
