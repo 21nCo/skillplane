@@ -40,7 +40,7 @@ describe("packaged global CLI", () => {
     }
   });
 
-  it("prints the manifest version when called from source", async () => {
+  it("prints the manifest version from source without resolving the working directory", async () => {
     const { main } = await import("./cli.js");
     const manifest = JSON.parse(
       readFileSync(join(packageRoot, "package.json"), "utf8"),
@@ -48,7 +48,14 @@ describe("packaged global CLI", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     onTestFinished(() => log.mockRestore());
 
-    await main(["--version"]);
+    const cwd = vi.spyOn(process, "cwd").mockImplementation(() => {
+      throw new Error("The working directory is unavailable");
+    });
+    try {
+      await main(["--version"]);
+    } finally {
+      cwd.mockRestore();
+    }
 
     expect(log).toHaveBeenCalledExactlyOnceWith(manifest.version);
   });

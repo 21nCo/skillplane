@@ -187,12 +187,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     args.splice(index, 2);
     return found;
   };
-  const root = resolve(
-    requireValue(
-      value("--home", process.env.SKILLPLANE_HOME ?? join(homedir(), ".skillplane")),
-    ),
-  );
-  const project = resolve(requireValue(value("--project", process.cwd())));
+  const homeOption = value("--home");
+  const projectOption = value("--project");
   const agent = requireValue(value("--agent", "unknown"));
   const target = value("--target");
   const git = value("--git");
@@ -217,6 +213,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     console.log(version);
     return;
   }
+  const root = resolve(
+    requireValue(
+      homeOption ?? process.env.SKILLPLANE_HOME ?? join(homedir(), ".skillplane"),
+    ),
+  );
+  const project = resolve(requireValue(projectOption ?? process.cwd()));
   if (git !== undefined && command !== "export")
     throw new RuntimeError("ARGUMENT_INVALID", "--git applies only to export");
   if (flags.has("--force") && !["export", "rollback", "uninstall"].includes(command))
