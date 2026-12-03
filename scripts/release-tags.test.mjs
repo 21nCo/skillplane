@@ -436,7 +436,12 @@ describe("tagged releases", () => {
       publishWorkflow,
       /pnpm cli:release:check --pack-destination release-artifacts/u,
     );
-    assert.doesNotMatch(publishWorkflow, /pnpm --filter skillplane pack/u);
+    assert.ok(
+      publishWorkflow.includes(
+        'if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch && ! -f "${archive}" ]]; then',
+      ),
+    );
+    assert.ok(publishWorkflow.includes('test -f "${archive}"'));
     assert.match(
       publishWorkflow,
       /pnpm --dir packages\/local-runtime exec node --input-type=module -e/u,

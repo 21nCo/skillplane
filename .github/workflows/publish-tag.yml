@@ -103,7 +103,19 @@ jobs:
         run: pnpm rebuild esbuild
 
       - name: Verify packed CLI
-        run: pnpm cli:release:check --pack-destination release-artifacts
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
+        run: |
+          set -euo pipefail
+          pnpm cli:release:check --pack-destination release-artifacts
+          archive="release-artifacts/skillplane-${PACKAGE_VERSION}.tgz"
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch && ! -f "${archive}" ]]; then
+            # Older tags verify the CLI but do not export the archive.
+            mkdir -p release-artifacts
+            pnpm --filter skillplane pack --pack-destination release-artifacts
+          fi
+          test -f "${archive}"
 
       - name: Bundle the release-order check
         run: |
