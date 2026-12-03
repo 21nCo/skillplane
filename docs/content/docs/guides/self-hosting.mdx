@@ -10,6 +10,7 @@ Skillplane is open source, but a production installation is a multi-service depl
 - Node.js 22–24 and pnpm 11.9
 - Docker for the project-owned local Postgres instance
 - A Cloudflare account for Workers and R2-backed skill bundles
+- Cloudflare Hyperdrive for production, with a connection for the control plane and one per regional cell
 - AuthFn and OAuth configuration
 - Email delivery and Turnstile configuration for authenticated sign-in
 
@@ -47,4 +48,12 @@ Local MCP is available at `http://127.0.0.1:5701/mcp` and still requires a beare
 
 Production forces OTP authentication and uses separate production secrets. Before deployment, read `.env.example`, initialize production secrets, apply database migrations, run deployment checks, and configure the app, MCP, database, storage, OAuth, email, and Turnstile bindings for your own domains.
 
+Set `CLOUDFLARE_CONTROL_HYPERDRIVE_ID` to the control-plane Hyperdrive ID. The deploy scripts also accept `CLOUDFLARE_HYPERDRIVE_ID` for the control plane when the first variable is unset or blank. Set `SKILLPLANE_CELL_<REGION>_HYPERDRIVE_ID` for each cell in your topology, such as `SKILLPLANE_CELL_IN_SOUTH_HYPERDRIVE_ID`. Each connection points to its corresponding Postgres database.
+
 The repository provides `deploy:app`, `deploy:mcp`, `deploy:all`, `smoke:production:release`, and production backup/restore scripts. Do not reuse local test credentials in production.
+
+### Optional PostHog analytics
+
+The app and MCP Workers leave product analytics off by default. Set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token to turn it on. The app uses `PUBLIC_POSTHOG_HOST` and the MCP Worker uses `POSTHOG_HOST`. Both default to `https://us.i.posthog.com` when the token is set.
+
+Set a custom host to an HTTPS origin. Use a DNS hostname or IPv4 address for `PUBLIC_POSTHOG_HOST` so the app can include it in its content security policy. The browser maps the legacy `https://app.posthog.com` address to `https://us.i.posthog.com`.

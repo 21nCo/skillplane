@@ -36,15 +36,7 @@ const config = {
         "style-src": ["self", "unsafe-inline"],
         "img-src": ["self", "data:"],
         "font-src": ["self"],
-        "connect-src": [
-          "self",
-          ...datafnOrigins,
-          "https://challenges.cloudflare.com",
-          // posthog.config.ts restricts PUBLIC_POSTHOG_HOST to these HTTPS domains.
-          "https://user.skillplane.dev",
-          "https://user-dev.skillplane.dev",
-          "https://*.posthog.com",
-        ],
+        "connect-src": ["self", ...datafnOrigins, "https://challenges.cloudflare.com"],
         "worker-src": ["self", "blob:", "data:"],
         "frame-src": ["https://challenges.cloudflare.com"],
         "object-src": ["none"],

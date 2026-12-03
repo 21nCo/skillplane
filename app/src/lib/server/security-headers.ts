@@ -1,4 +1,36 @@
-export function withBrowserSecurityHeaders(source: Response): Response {
+import { postHogConnectOrigins } from "$lib/analytics/posthog-origin.mjs";
+
+interface BrowserAnalyticsConfig {
+  readonly projectKey: string | undefined;
+  readonly host: string | undefined;
+}
+
+function allowPostHogOrigin(headers: Headers, analytics: BrowserAnalyticsConfig): void {
+  const policy = headers.get("content-security-policy");
+  if (!policy || policy.includes(",")) return;
+
+  const directives = policy.split(";");
+  const index = directives.findIndex((directive) =>
+    /^\s*connect-src(?:\s|$)/u.test(directive),
+  );
+  const connect = directives[index];
+  if (!connect || connect.split(/\s+/u).includes("'none'")) return;
+
+  let origins: readonly string[];
+  try {
+    origins = postHogConnectOrigins(analytics.host);
+  } catch {
+    // A bad local analytics setting must leave the app and its policy usable.
+    return;
+  }
+  directives[index] = `${connect.trimEnd()} ${origins.join(" ")}`;
+  headers.set("content-security-policy", directives.join(";"));
+}
+
+export function withBrowserSecurityHeaders(
+  source: Response,
+  analytics?: BrowserAnalyticsConfig,
+): Response {
   // Responses returned through a Cloudflare service binding have immutable
   // headers. Clone the response before SvelteKit adds browser policy headers.
   const response = new Response(source.body, source);
@@ -9,5 +41,11 @@ export function withBrowserSecurityHeaders(source: Response): Response {
     "permissions-policy",
     "camera=(), microphone=(), geolocation=(), payment=()",
   );
+  if (
+    analytics?.projectKey?.trim() &&
+    response.headers.get("content-type")?.startsWith("text/html")
+  ) {
+    allowPostHogOrigin(response.headers, analytics);
+  }
   return response;
 }

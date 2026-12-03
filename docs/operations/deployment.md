@@ -106,10 +106,12 @@ Run `pnpm production:secrets:init` once to generate strong independent
 does not print values, rejects duplicate or weak existing assignments, refuses
 symlinks, and enforces mode `0600`.
 
-Supply the existing `POSTHOG_PROJECT_TOKEN` separately; the initializer does
-not generate credentials for external services. The renderer exposes that
-project token to the browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP
-Worker as a secret.
+Product analytics are off when `POSTHOG_PROJECT_TOKEN` is unset or blank. To
+enable them, supply a project token separately. The renderer exposes it to the
+browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP Workers as a secret.
+The app serves a content security policy for the selected analytics origin.
+The hosted release workflow requires the token and configures the app
+proxy and MCP origin explicitly.
 
 | Variable                                              | Purpose                                                                 |
 | ----------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -119,8 +121,9 @@ Worker as a secret.
 | `SKILLPLANE_BACKUP_ENCRYPTION_KEY`                    | At least 32 characters; encrypts logical backups before they reach disk |
 | `AUTHFN_SECRET`                                       | AuthFn signing and tenancy secret, at least 32 characters               |
 | `OAUTH_TOKEN_PEPPER`                                  | OAuth token hashing pepper, at least 32 characters                      |
-| `POSTHOG_PROJECT_TOKEN`                               | Existing PostHog project token used by browser and MCP analytics        |
-| `POSTHOG_HOST`                                        | Optional local MCP override; production uses the canonical US host      |
+| `POSTHOG_PROJECT_TOKEN`                               | Optional project token that enables browser and MCP analytics           |
+| `PUBLIC_POSTHOG_HOST`                                 | App analytics HTTPS origin, default `https://us.i.posthog.com`          |
+| `POSTHOG_HOST`                                        | MCP analytics HTTPS origin, default `https://us.i.posthog.com`          |
 | `TURNSTILE_SECRET_KEY`                                | Production Turnstile secret, at least 32 characters                     |
 | `PUBLIC_TURNSTILE_SITE_KEY`                           | Public site key for the production widget                               |
 | `SKILLPLANE_RELEASE_TAG`                              | Optional stable release label; generated when omitted                   |
@@ -371,9 +374,11 @@ pnpm verify:rollback:production
 
 Do not accept production traffic until every command passes and the provider
 dashboards show healthy database-provider backups, Cloudflare Email Service onboarding,
-both application Custom Domains as active, and the PostHog proxy as live. In the
-browser network panel, trigger an explicit product event, confirm its request to
-`user.skillplane.dev` returns `200`, and confirm the event appears in PostHog.
+and both application Custom Domains as active. If product analytics are enabled,
+trigger a product event and use the browser network panel to verify that the
+request to the configured app analytics origin returns `200`. Confirm the event
+appears in the configured PostHog project. Skillplane's hosted deployment uses
+`https://user.skillplane.dev` for this check.
 Verify the independently managed landing zone route from its own workspace.
 The repository-level `pnpm smoke:production:topology` command may be used as a
 cross-system confirmation, but landing repair and rollback remain owned by that

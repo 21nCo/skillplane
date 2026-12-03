@@ -77,3 +77,18 @@ it("provisions PostHog on the gateway and every regional MCP worker", () => {
   );
   assert.equal(secretsFor({ kind: "projection" }, manifest), null);
 });
+
+it("omits the analytics secret when the MCP deployment has no project token", () => {
+  process.env.AUTHFN_SECRET = authSecret;
+  process.env.OAUTH_TOKEN_PEPPER = oauthSecret;
+  process.env.WORKSPACE_ROUTING_KEYS = JSON.stringify({
+    current: currentRoutingSecret,
+    previous: previousRoutingSecret,
+  });
+  delete process.env.POSTHOG_PROJECT_TOKEN;
+
+  assert.equal(
+    "POSTHOG_PROJECT_TOKEN" in secretsFor({ id: "gateway:mcp", kind: "mcp" }, manifest),
+    false,
+  );
+});

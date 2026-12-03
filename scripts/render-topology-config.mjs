@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 
 import { resolve } from "node:path";
+import { postHogOrigin } from "../app/src/lib/analytics/posthog-origin.mjs";
 import {
   buildVersionVariables,
   isMain,
   portablePath,
-  productionPostHogHost,
-  productionPostHogProxyHost,
+  optionalPostHogProjectToken,
   productionReleaseTag,
   publicTurnstileSiteKey,
   requireEnvironment,
   requireHyperdriveId,
-  requirePostHogProjectToken,
   root,
   sha256,
   writeJsonAtomic,
@@ -36,8 +35,8 @@ export async function renderTopologyDeploymentConfigs(options = {}) {
   const manifest = options.manifest ?? (await readProductionTopology());
   const controlHyperdriveId = requireHyperdriveId(
     options.controlHyperdriveId ??
-      process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID ??
-      process.env.CLOUDFLARE_HYPERDRIVE_ID,
+      (process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID?.trim() ||
+        process.env.CLOUDFLARE_HYPERDRIVE_ID),
   );
   const publicBucketName = bucket(
     options.publicBucketName ??
@@ -65,6 +64,7 @@ export async function renderTopologyDeploymentConfigs(options = {}) {
       ];
     }),
   );
+  const postHogProjectToken = optionalPostHogProjectToken(options.postHogProjectToken);
   const configs = await createCloudflareTopologyConfigs({
     manifest,
     // The public Git tag comes from the release workflow. Wrangler also has
@@ -81,11 +81,22 @@ export async function renderTopologyDeploymentConfigs(options = {}) {
     directDatafnWorkspaceIds:
       options.directDatafnWorkspaceIds ?? process.env.DATAFN_DIRECT_WORKSPACES,
     publicTurnstileSiteKey: options.publicTurnstileSiteKey ?? publicTurnstileSiteKey(),
-    appVariables: {
-      PUBLIC_POSTHOG_KEY: options.postHogProjectToken ?? requirePostHogProjectToken(),
-      PUBLIC_POSTHOG_HOST: productionPostHogProxyHost,
-    },
-    mcpVariables: { POSTHOG_HOST: productionPostHogHost },
+    ...(postHogProjectToken
+      ? {
+          appVariables: {
+            PUBLIC_POSTHOG_KEY: postHogProjectToken,
+            PUBLIC_POSTHOG_HOST: postHogOrigin(
+              options.publicPostHogHost ?? process.env.PUBLIC_POSTHOG_HOST,
+            ),
+          },
+          mcpVariables: {
+            POSTHOG_HOST: postHogOrigin(
+              options.postHogHost ?? process.env.POSTHOG_HOST,
+              "POSTHOG_HOST",
+            ),
+          },
+        }
+      : {}),
   });
   const outputs = [
     {
