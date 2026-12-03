@@ -1,0 +1,25 @@
+app/tests/unit/auth-client.test.ts
+  s_bc8e1b6c4a5d13::t_e02bf909c6783d 59,74-83,90,110
+app/src/routes/sign-in/+page.svelte
+  s_bc8e1b6c4a5d13::t_e02bf909c6783d 93
+app/src/lib/auth/client.ts
+  s_bc8e1b6c4a5d13::t_e02bf909c6783d 166-167
+packages/db/tests/integration/development-topology-migration.integration.test.mjs
+  s_bc8e1b6c4a5d13::t_e02bf909c6783d 56,136-139,142,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90f6338d2a7afdb65a022dad125d2a9739743c87",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
