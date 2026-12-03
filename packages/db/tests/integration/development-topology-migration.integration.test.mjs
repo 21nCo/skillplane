@@ -146,8 +146,7 @@ async function rewind() {
       DROP INDEX idx_authfn_otp_challenges_email_created_at;
       DELETE FROM skillplane_schema_migrations
        WHERE id IN ('0051_control_composition_visibility.sql',
-                    '0057_control_authfn_otp_email_index.sql',
-                    '0058_control_signup_from.sql');
+                    '0057_control_authfn_otp_email_index.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(

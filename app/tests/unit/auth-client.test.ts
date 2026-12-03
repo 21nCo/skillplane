@@ -107,6 +107,7 @@ describe("signup attribution", () => {
   });
 
   it("keeps attribution for an OTP retry and clears it if delivery fails", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     saveSignupFrom(["hero-b"]);
     authfn.verifyOtp.mockRejectedValueOnce(new Error("OTP verification failed"));
     await expect(verifyOtp(otp)).rejects.toThrow("OTP verification failed");
@@ -115,6 +116,9 @@ describe("signup attribution", () => {
 
     fetch.mockRejectedValueOnce(new Error("test network error"));
     await expect(verifyOtp(otp)).resolves.toBeUndefined();
+    expect(consoleError.mock.calls).toEqual([
+      [JSON.stringify({ component: "app", event: "auth.signup_from.delivery.failed" })],
+    ]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(storage.has(key)).toBe(false);
   });

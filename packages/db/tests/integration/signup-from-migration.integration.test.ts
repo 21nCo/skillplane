@@ -23,9 +23,16 @@ it("applies and rolls back signup attribution without changing existing rows", a
     // The temporary table shadows the regular table only for this connection.
     await client.query("CREATE TEMP TABLE workspaces (id integer, kind text NOT NULL)");
     await client.query(
+      "CREATE TEMP TABLE skillplane_schema_migrations (id text PRIMARY KEY)",
+    );
+    await client.query(
       "INSERT INTO workspaces VALUES (1, 'personal'), (2, 'organization')",
     );
     await client.query(forward);
+    await client.query("INSERT INTO skillplane_schema_migrations VALUES ($1), ($2)", [
+      "0058_control_signup_from.sql",
+      "test-prior-migration.sql",
+    ]);
     const afterMigration = await client.query("SELECT * FROM workspaces ORDER BY id");
     expect(afterMigration.rows).toEqual([
       { id: 1, kind: "personal", signup_from: null },
@@ -55,6 +62,8 @@ it("applies and rolls back signup attribution without changing existing rows", a
       { id: 1, kind: "personal" },
       { id: 2, kind: "organization" },
     ]);
+    const ledger = await client.query("SELECT id FROM skillplane_schema_migrations");
+    expect(ledger.rows).toEqual([{ id: "test-prior-migration.sql" }]);
   } finally {
     await client.end();
   }

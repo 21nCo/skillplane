@@ -110,6 +110,9 @@ export async function verifyOtp(input: {
     }
   } catch {
     // The app can still load workspaces normally if attribution delivery fails.
+    console.error(
+      JSON.stringify({ component: "app", event: "auth.signup_from.delivery.failed" }),
+    );
   } finally {
     sessionStorage.removeItem(SIGNUP_FROM_KEY);
   }
