@@ -118,7 +118,8 @@ describe("workspace product analytics delivery", () => {
     const fetch = vi.fn(
       async () =>
         new Response(reflectedData, {
-          status: 400,
+          // A terminal rejection exercises the SDK error log without retry delays.
+          status: 413,
           headers: { "x-reflected": reflectedData },
         }),
     );
