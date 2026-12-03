@@ -53,6 +53,20 @@ function belongsToDocs(url) {
   );
 }
 
+async function checkXProfile(profile) {
+  // X Publish verifies the public profile from clients that cannot load x.com.
+  const embed = new URL("https://publish.x.com/oembed");
+  embed.searchParams.set("url", profile);
+  embed.searchParams.set("omit_script", "true");
+  const response = await fetch(embed, {
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200, `X Publish profile status for ${profile}`);
+  const metadata = await response.json();
+  assert.equal(metadata.url, profile, "X Publish returned an unexpected profile.");
+}
+
 function parseDocument(parser, markup) {
   return parser.evaluate((html) => {
     const document = new DOMParser().parseFromString(html, "text/html");
@@ -151,9 +165,10 @@ async function hasLocalTarget(parser, documents, target) {
   return !!page && (!needsAnchor || documents.get(page.path).anchors.includes(anchor));
 }
 
-const documents = new Map();
 const external = new Set();
+const profiles = new Set();
 const broken = [];
+const docPages = source.getPages();
 const browser = await chromium.launch();
 try {
   const parser = await browser.newPage({ offline: true });
@@ -164,10 +179,10 @@ try {
   const navigation = [
     ...flattenTree(source.getPageTree().children),
     ...layoutLinks,
-  ].map((item, index) =>
+  ].map((item) =>
     createElement(
       components.a,
-      { href: item.url, external: item.external, key: index },
+      { href: item.url, external: item.external, key: item.$id ?? item.url },
       item.name,
     ),
   );
@@ -175,16 +190,22 @@ try {
     parser,
     renderDocumentation(createElement("nav", null, navigation)),
   );
-  for (const page of source.getPages()) {
-    const markup = renderDocumentation(createElement(page.data.body, { components }));
-    documents.set(page.path, {
-      url: new URL(
-        page.url === "/" ? site.pathname : `${site.pathname}${page.url}`,
-        site,
-      ),
-      ...(await parseDocument(parser, markup)),
-    });
-  }
+  const rendered = await Promise.all(
+    docPages.map(async (page) => {
+      const markup = renderDocumentation(createElement(page.data.body, { components }));
+      return [
+        page.path,
+        {
+          url: new URL(
+            page.url === "/" ? site.pathname : `${site.pathname}${page.url}`,
+            site,
+          ),
+          ...(await parseDocument(parser, markup)),
+        },
+      ];
+    }),
+  );
+  const documents = new Map(rendered);
   const readmeLinks = (await readFile(readmeLinksFile, "utf8"))
     .split(/\r?\n/)
     .filter(Boolean);
@@ -198,37 +219,58 @@ try {
     label: "packages/local-runtime/README.md",
     links: new Set(readmeLinks),
   });
+  const localLinks = new Map();
   for (const { url, label, links } of pages) {
     for (const href of links) {
       const target = URL.parse(href, url);
-      if (target) {
-        if (target.protocol !== "https:" && target.protocol !== "http:") continue;
-        if (!belongsToDocs(target)) {
+      const reference = `${label}: ${href}`;
+      if (!target) {
+        broken.push(reference);
+      } else if (target.protocol === "https:" || target.protocol === "http:") {
+        if (belongsToDocs(target)) {
+          const references = localLinks.get(target.href) ?? [];
+          references.push(reference);
+          localLinks.set(target.href, references);
+          if (url.host !== site.host) external.add(target.href);
+        } else if (
+          url.host === site.host &&
+          target.host === "x.com" &&
+          target.href === documentationNavigation.x.url
+        ) {
+          profiles.add(target.href);
+        } else {
           external.add(target.href);
-          continue;
-        }
-        try {
-          if (await hasLocalTarget(parser, documents, target)) continue;
-        } catch (error) {
-          if (!(error instanceof URIError)) throw error;
         }
       }
-      broken.push(`${label}: ${href}`);
     }
   }
+  const invalid = await Promise.all(
+    [...localLinks].map(async ([href, references]) => {
+      try {
+        if (await hasLocalTarget(parser, documents, new URL(href))) return [];
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+      }
+      return references;
+    }),
+  );
+  broken.push(...invalid.flat());
 } finally {
   await browser.close();
 }
 
 assert.deepEqual(broken, [], "Unresolved documentation links");
+await Promise.all([...profiles].map(checkXProfile));
 const report = renderToStaticMarkup(
   createElement(
     "main",
     null,
-    [...external].sort().map((href) => createElement("a", { href, key: href }, "Link")),
+    [...external]
+      .sort((left, right) => left.localeCompare(right, "en"))
+      .map((href) => createElement("a", { href, key: href }, "Link")),
   ),
 );
 await writeFile(output, report);
 console.log(
-  `Checked ${documents.size} documentation pages and collected ${external.size} web links.`,
+  `Checked ${docPages.length} documentation pages and ${profiles.size} public profiles. Collected ${external.size} web links.`,
 );

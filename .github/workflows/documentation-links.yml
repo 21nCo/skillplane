@@ -37,6 +37,9 @@ jobs:
           pnpm brand
           pnpm --filter @skillplane/docs exec fumadocs-mdx
 
+      - name: Test documentation link resolution
+        run: node --test --test-timeout=60000 docs/tests/documentation-links.test.mjs
+
       - name: Install Lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
