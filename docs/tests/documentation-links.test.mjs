@@ -58,6 +58,7 @@ test("checks encoded public links, HTML redirects, anchors, and live README targ
     `${site}/guide#overview`,
     `${site}/guide/index.html#overview`,
     `${site}/guide/index/#overview`,
+    `${site}/guide/index//#overview`,
     `${site}/guide.html#literal%20id`,
     `${site}/files/#legacy`,
     `${site}/files%2Ftest-download.pdf`,
