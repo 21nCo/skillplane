@@ -143,6 +143,11 @@ describe("packaged global CLI", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     onTestFinished(() => log.mockRestore());
     await main([...context, "init", "Offline"]);
+    await expect(
+      main([...context, "list", "--primary", "extra"]),
+    ).rejects.toMatchObject({
+      code: "ARGUMENT_INVALID",
+    });
     const error = new RuntimeError("CLOUD_UNAVAILABLE", "Cloud connection failed");
     const retrieve = vi
       .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
@@ -345,7 +350,7 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", request);
     expect(run("instructions", "list")).toEqual([
-      { name: "Global", workspace: expect.any(String), skillId: created.skillId },
+      { name: "global", workspace: expect.any(String), skillId: created.skillId },
     ]);
 
     const claude = join(home, ".claude", "CLAUDE.md");

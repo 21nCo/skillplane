@@ -276,7 +276,9 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       }
       case "list": {
         const context = runtime.project(project);
-        if (operands[1] === "--primary" && optionCommand === "list") {
+        if (optionCommand === "list" && operands.slice(1).includes("--primary")) {
+          if (rest.length !== 1)
+            throw new RuntimeError("ARGUMENT_INVALID", "Use list --primary");
           const provider = runtime.provider(context.primary);
           const workspace = workspaceKey(provider.workspace);
           result = (await provider.list("skill")).map(({ slug, id }) => ({
@@ -424,8 +426,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       case "instructions": {
         if (rest[0] === "list" && rest.length === 1) {
           const provider = runtime.provider(runtime.project(project).primary);
-          result = (await provider.list("instructions")).map(({ id, name }) => ({
-            name,
+          result = (await provider.list("instructions")).map(({ id, slug }) => ({
+            name: slug,
             workspace: workspaceKey(provider.workspace),
             skillId: id,
           }));
