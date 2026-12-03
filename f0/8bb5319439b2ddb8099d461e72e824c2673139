@@ -1,0 +1,28 @@
+packages/observability/src/posthog-fetch.ts
+  s_8ecb86cd75e9ab::t_a42b9c785691b0 28,32
+  s_8ecb86cd75e9ab::t_aecd3a97a90b0f 5,7-9
+  s_8ecb86cd75e9ab::t_15957101726961 12-13,23-24
+  s_8ecb86cd75e9ab::t_3491d62b5630c7 1-4,6,10-11,22,29,31
+  s_8ecb86cd75e9ab::t_e0e04d9435aeb8 33
+packages/observability/src/posthog-fetch.test.ts
+  s_8ecb86cd75e9ab::t_c2096a2dc9f1fa 13
+  s_8ecb86cd75e9ab::t_6323fdc113937a 31-40
+  s_8ecb86cd75e9ab::t_aecd3a97a90b0f 5,8,10-11
+  s_8ecb86cd75e9ab::t_3491d62b5630c7 1-4,6-7,9,12,14-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f08bb5319439b2ddb8099d461e72e824c2673139",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
