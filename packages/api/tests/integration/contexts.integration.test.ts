@@ -533,6 +533,18 @@ describe("context knowledge and shared note API", () => {
       title: createNoteBody.title,
       body: createNoteBody.body,
     });
+    const nextRevision = await datafnRows(
+      viewer,
+      owner.workspaceId,
+      "contextNoteRevisions",
+      {
+        select: ["revision"],
+        filters: { noteId: note.id, revision: { lt: 3 } },
+        sort: ["-revision", "id"],
+        limit: 1,
+      },
+    );
+    expect(nextRevision).toMatchObject([{ revision: 2 }]);
 
     for (const tenant of [owner, editor, viewer]) {
       const legacy = await app.request(

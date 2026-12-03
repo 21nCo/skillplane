@@ -1,32 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
-import { readDatafnPages } from "../../src/lib/datafn/page.js";
+import { readRevisionPages } from "../../src/lib/datafn/page.js";
 
 describe("DataFn list reads", () => {
-  it("passes sort boundaries back unchanged and returns every ordered row", async () => {
-    const firstPage = Array.from({ length: 100 }, (_, index) => index + 1);
-    const boundary = { revision: 100, id: "test-revision-100" };
+  it("uses the last revision as the next bounded filter", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      revision: 102 - index,
+    }));
+    const lastPage = [{ revision: 2 }, { revision: 1 }];
     const read = vi
       .fn()
-      .mockResolvedValueOnce({ data: firstPage, nextCursor: boundary })
-      .mockResolvedValueOnce({ data: [101, 102], nextCursor: null });
+      .mockResolvedValueOnce({ data: firstPage, nextCursor: { revision: 3 } })
+      .mockResolvedValueOnce({ data: lastPage, nextCursor: null });
 
-    await expect(readDatafnPages<number>(read)).resolves.toEqual([
-      ...firstPage,
-      101,
-      102,
-    ]);
+    await expect(readRevisionPages(read)).resolves.toEqual([...firstPage, ...lastPage]);
     expect(read.mock.calls).toEqual([
-      [{ limit: 100 }],
-      [{ limit: 100, cursor: { after: boundary } }],
+      [{ limit: 100, filters: {} }],
+      [{ limit: 100, filters: { revision: { lt: 3 } } }],
     ]);
   });
 
   it("fails if the server repeats a boundary", async () => {
     const read = vi
       .fn()
-      .mockResolvedValue({ data: [1], nextCursor: { id: "test-revision-1" } });
+      .mockResolvedValue({ data: [{ revision: 1 }], nextCursor: { revision: 1 } });
 
-    await expect(readDatafnPages<number>(read)).rejects.toThrow("invalid page cursor");
+    await expect(readRevisionPages(read)).rejects.toThrow("invalid revision boundary");
     expect(read).toHaveBeenCalledTimes(2);
   });
 });

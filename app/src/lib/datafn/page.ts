@@ -1,29 +1,30 @@
-import type { SkillplaneDatafnClient } from "@skillplane/datafn/client";
+import type { DatafnRecord } from "./records.js";
 
-type Query = Parameters<SkillplaneDatafnClient["skills"]["query"]>[0];
-type Cursor = NonNullable<Query["cursor"]>;
-
-export async function readDatafnPages<Row>(
-  read: (page: Pick<Query, "cursor" | "limit">) => Promise<{
-    readonly data: readonly Row[];
+export async function readRevisionPages(
+  read: (page: { limit: number; filters: { revision?: { lt: number } } }) => Promise<{
+    readonly data: readonly DatafnRecord[];
     readonly nextCursor?: unknown;
   }>,
-): Promise<Row[]> {
-  const rows: Row[] = [];
-  let cursor: Cursor | undefined;
+): Promise<DatafnRecord[]> {
+  const rows: DatafnRecord[] = [];
+  let beforeRevision: number | undefined;
   for (;;) {
-    const result = await read({ limit: 100, ...(cursor ? { cursor } : {}) });
+    // The revision number is unique within its parent. An ordinary filter
+    // lets Postgres apply the boundary and limit in the same read.
+    const result = await read({
+      limit: 100,
+      filters: beforeRevision === undefined ? {} : { revision: { lt: beforeRevision } },
+    });
     rows.push(...result.data);
     if (result.nextCursor == null) return rows;
-    const boundary = result.nextCursor;
-    // DataFn's wire response contains the last row's sort keys.
+    const boundary = result.data.at(-1)?.revision;
     if (
-      typeof boundary !== "object" ||
-      Array.isArray(boundary) ||
-      JSON.stringify(boundary) === JSON.stringify(cursor?.after)
+      typeof boundary !== "number" ||
+      !Number.isSafeInteger(boundary) ||
+      (beforeRevision !== undefined && boundary >= beforeRevision)
     ) {
-      throw new Error("DataFn returned an invalid page cursor");
+      throw new Error("DataFn returned an invalid revision boundary");
     }
-    cursor = { after: boundary as Record<string, unknown> };
+    beforeRevision = boundary;
   }
 }

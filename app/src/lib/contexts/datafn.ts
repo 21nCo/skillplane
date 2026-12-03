@@ -1,6 +1,6 @@
 import { SkillplaneApiError } from "$lib/api/client.js";
 import { withWorkspaceDatafnReadClient } from "$lib/datafn/client.js";
-import { readDatafnPages } from "$lib/datafn/page.js";
+import { readRevisionPages } from "$lib/datafn/page.js";
 import {
   dateString,
   optionalDateString,
@@ -186,10 +186,10 @@ export function listKnowledgeHistory(
   contextId: string,
 ): Promise<readonly ContextKnowledgeRevision[]> {
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readDatafnPages<DatafnRecord>((page) =>
+    const rows = await readRevisionPages((page) =>
       client.contextKnowledgeRevisions.query({
         ...page,
-        filters: { contextId },
+        filters: { ...page.filters, contextId },
         sort: newestRevisionFirst,
       }),
     );
@@ -222,10 +222,10 @@ export function listNoteHistory(
   noteId: string,
 ): Promise<readonly ContextNoteRevision[]> {
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readDatafnPages<DatafnRecord>((page) =>
+    const rows = await readRevisionPages((page) =>
       client.contextNoteRevisions.query({
         ...page,
-        filters: { noteId },
+        filters: { ...page.filters, noteId },
         sort: newestRevisionFirst,
       }),
     );
