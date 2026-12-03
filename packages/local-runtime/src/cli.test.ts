@@ -142,13 +142,17 @@ describe("packaged global CLI", () => {
       bin,
     ]);
     const installed = join(bin, "skillplane");
+    const cliArgs = (...args: string[]) => [
+      installed,
+      ...args,
+      "--home",
+      join(root, "state"),
+      "--project",
+      project,
+    ];
     const run = (...args: string[]) =>
       JSON.parse(
-        execFileSync(
-          process.execPath,
-          [installed, ...args, "--home", join(root, "state"), "--project", project],
-          { encoding: "utf8" },
-        ),
+        execFileSync(process.execPath, cliArgs(...args), { encoding: "utf8" }),
       );
     const config = run("init", "Offline", "--target", "codex");
     expect(config.primary.provider).toBe("local");
@@ -181,6 +185,19 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", file);
     expect(created.skillId).toMatch(/^skill:/);
+    const slug = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ...cliArgs("retrieve", "read")],
+      { encoding: "utf8" },
+    );
+    expect(slug.status).toBe(1);
+    expect(JSON.parse(slug.stderr)).toEqual({
+      error: "skill_not_found",
+      message: expect.stringMatching(/skill:.*skillplane list/),
+    });
+    expect(run("retrieve", created.skillId).instructions).toBe(
+      "Read the supplied document.",
+    );
     expect(run("read", "--help").instructions).toBe("Read the supplied document.");
     const listWithFlagLikeHome = spawnSync(
       process.execPath,

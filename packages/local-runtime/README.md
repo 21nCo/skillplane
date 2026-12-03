@@ -56,14 +56,21 @@ Create a request file such as `new-skill.json`:
 }
 ```
 
-Then create, inspect, and project the skill:
+Create the skill, capture its returned `skillId`, and use it to retrieve the
+published version before syncing:
 
 ```bash
-skillplane create new-skill.json
-skillplane list
-skillplane retrieve SKILL_ID
+skill_id=$(
+  skillplane create new-skill.json |
+    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).skillId'
+)
+skillplane retrieve "$skill_id"
 skillplane sync
 ```
+
+For an existing skill, run `skillplane list` and copy the `skillId` for the skill
+in your primary workspace. The full ID looks like
+`skill:00000000-0000-4000-8000-000000000001`.
 
 Every published version is immutable. Amendments are based on an exact version
 and remain reviewable instead of silently replacing existing content.
