@@ -1,0 +1,29 @@
+packages/api/src/product-analytics.test.ts
+  s_8ecb86cd75e9ab::t_15957101726961 115-144
+  s_8ecb86cd75e9ab::t_e33b158b70e4c9 145-148
+packages/observability/src/posthog-fetch.ts
+  s_8ecb86cd75e9ab::t_15957101726961 1-14
+  s_8ecb86cd75e9ab::t_a42b9c785691b0 15-17
+mcp/src/analytics.ts
+  s_8ecb86cd75e9ab::t_15957101726961 3,37
+packages/observability/src/index.ts
+  s_8ecb86cd75e9ab::t_15957101726961 3
+packages/api/src/product-analytics.ts
+  s_8ecb86cd75e9ab::t_15957101726961 2,29-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bdda2962cce6b3292514d04cee475e455b95f110",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
