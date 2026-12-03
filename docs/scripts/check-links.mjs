@@ -8,9 +8,13 @@ import { loader } from "fumadocs-core/source";
 import { register } from "fumadocs-mdx/node";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { documentationNavigation } from "../lib/navigation-links.ts";
 
-const output = process.argv[2];
-assert.ok(output, "Pass a path for the external link report.");
+const [output, readmeLinksFile] = process.argv.slice(2);
+assert.ok(
+  output && readmeLinksFile,
+  "Pass the external link report and README links paths.",
+);
 
 const site = new URL("https://skillplane.dev/docs");
 const publicFiles = new URL("../public/", import.meta.url);
@@ -84,7 +88,7 @@ async function hasLocalTarget(parser, documents, target) {
 }
 
 const documents = new Map();
-const external = new Set();
+const external = new Set(Object.values(documentationNavigation));
 const broken = [];
 const browser = await chromium.launch();
 try {
@@ -110,13 +114,26 @@ try {
       ...(await parseDocument(parser, markup)),
     });
   }
-  for (const { url, links } of documents.values()) {
-    for (const href of new Set([...links, ...sidebar.links])) {
+  const readmeLinks = (await readFile(readmeLinksFile, "utf8"))
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const pages = [...documents.values()].map(({ url, links }) => ({
+    url,
+    label: url.pathname,
+    links: new Set([...links, ...sidebar.links]),
+  }));
+  pages.push({
+    url: new URL("https://www.npmjs.com/package/skillplane"),
+    label: "packages/local-runtime/README.md",
+    links: new Set(readmeLinks),
+  });
+  for (const { url, label, links } of pages) {
+    for (const href of links) {
       const target = URL.parse(href, url);
       if (target) {
         if (target.protocol !== "https:" && target.protocol !== "http:") continue;
         if (!belongsToDocs(target)) {
-          external.add(target.href);
+          if (url.host === site.host) external.add(target.href);
           continue;
         }
         try {
@@ -125,7 +142,7 @@ try {
           if (!(error instanceof URIError)) throw error;
         }
       }
-      broken.push(`${url.pathname}: ${href}`);
+      broken.push(`${label}: ${href}`);
     }
   }
 } finally {

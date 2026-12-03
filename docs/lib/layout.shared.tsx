@@ -1,5 +1,6 @@
 import { DiscordLogoIcon, GithubLogoIcon, XLogoIcon } from "@phosphor-icons/react/ssr";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import { documentationNavigation } from "./navigation-links";
 
 export function baseOptions(): BaseLayoutProps {
   return {
@@ -28,24 +29,24 @@ export function baseOptions(): BaseLayoutProps {
           Skillplane
         </span>
       ),
-      url: "https://skillplane.dev",
+      url: documentationNavigation.landing,
     },
     links: [
       {
         text: "GitHub",
-        url: "https://github.com/21nCo/skillplane",
+        url: documentationNavigation.repository,
         external: true,
       },
       {
         text: "Open Skillplane",
-        url: "https://app.skillplane.dev",
+        url: documentationNavigation.app,
         external: true,
       },
       {
         type: "icon",
         label: "Skillplane on X",
         text: "X",
-        url: "https://x.com/skillplane",
+        url: documentationNavigation.x,
         external: true,
         icon: <XLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
@@ -53,7 +54,7 @@ export function baseOptions(): BaseLayoutProps {
         type: "icon",
         label: "Join Skillplane on Discord",
         text: "Discord",
-        url: "https://discord.com/invite/9HJqKYTZKg",
+        url: documentationNavigation.discord,
         external: true,
         icon: <DiscordLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
@@ -61,7 +62,7 @@ export function baseOptions(): BaseLayoutProps {
         type: "icon",
         label: "Skillplane on GitHub",
         text: "GitHub",
-        url: "https://github.com/21nCo/skillplane",
+        url: documentationNavigation.repository,
         external: true,
         icon: <GithubLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
