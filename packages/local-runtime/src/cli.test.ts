@@ -86,6 +86,7 @@ describe("packaged global CLI", () => {
       "approve-trust",
       "instructions",
       "instructions adopt",
+      "instructions list",
       "rollback",
       "uninstall",
       "doctor",
@@ -131,6 +132,40 @@ describe("packaged global CLI", () => {
     expect(existsSync(state)).toBe(false);
   }, 15_000);
 
+  it("forwards opaque IDs and preserves the provider error when adding ID guidance", async () => {
+    const { main } = await import("./cli.js");
+    const { LocalWorkspaceProvider, RuntimeError } = await import("./index.js");
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-retrieve-")));
+    roots.push(root);
+    const project = join(root, "project");
+    mkdirSync(project);
+    const context = ["--home", join(root, "state"), "--project", project];
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    await main([...context, "init", "Offline"]);
+    await expect(
+      main([...context, "list", "--primary", "extra"]),
+    ).rejects.toMatchObject({
+      code: "ARGUMENT_INVALID",
+    });
+    const error = new RuntimeError("CLOUD_UNAVAILABLE", "Cloud connection failed");
+    const retrieve = vi
+      .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
+      .mockRejectedValue(error);
+    onTestFinished(() => retrieve.mockRestore());
+
+    await expect(
+      main([...context, "retrieve", "--primary", "test-version"]),
+    ).rejects.toMatchObject({
+      code: error.code,
+      message: expect.stringMatching(
+        /^Cloud connection failed\nIf you passed a slug, .*skillplane list --primary/,
+      ),
+    });
+    expect(retrieve).toHaveBeenCalledWith("--primary", "test-version");
+    await expect(main([...context, "retrieve", "skill:test-id"])).rejects.toBe(error);
+  });
+
   it("installs and completes offline initialization, creation, invocation, export and diagnostics", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-")));
     roots.push(root);
@@ -142,13 +177,17 @@ describe("packaged global CLI", () => {
       bin,
     ]);
     const installed = join(bin, "skillplane");
+    const cliArgs = (...args: string[]) => [
+      installed,
+      ...args,
+      "--home",
+      join(root, "state"),
+      "--project",
+      project,
+    ];
     const run = (...args: string[]) =>
       JSON.parse(
-        execFileSync(
-          process.execPath,
-          [installed, ...args, "--home", join(root, "state"), "--project", project],
-          { encoding: "utf8" },
-        ),
+        execFileSync(process.execPath, cliArgs(...args), { encoding: "utf8" }),
       );
     const config = run("init", "Offline", "--target", "codex");
     expect(config.primary.provider).toBe("local");
@@ -181,6 +220,55 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", file);
     expect(created.skillId).toMatch(/^skill:/);
+    const missingMount = join(root, "missing-mount-project");
+    mkdirSync(missingMount);
+    writeFileSync(
+      join(missingMount, "skillplane.json"),
+      JSON.stringify({
+        ...config,
+        aliases: { [`local:${config.primary.id}/${created.skillId}`]: "alias-read" },
+        mounts: [
+          {
+            workspace: {
+              provider: "local",
+              id: "00000000-0000-4000-8000-000000000001",
+            },
+          },
+        ],
+      }),
+    );
+    const listPrimary = spawnSync(
+      process.execPath,
+      [
+        installed,
+        "list",
+        "--primary",
+        "--home",
+        join(root, "state"),
+        "--project",
+        missingMount,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(listPrimary.status).toBe(0);
+    expect(JSON.parse(listPrimary.stdout)).toEqual([
+      { name: "read", workspace: expect.any(String), skillId: created.skillId },
+    ]);
+    const slug = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ...cliArgs("retrieve", "read")],
+      { encoding: "utf8" },
+    );
+    expect(slug.status).toBe(1);
+    expect(JSON.parse(slug.stderr)).toEqual({
+      error: "skill_not_found",
+      message: expect.stringMatching(
+        /skill:.*skillplane list.*skillplane instructions list/,
+      ),
+    });
+    expect(run("retrieve", created.skillId).instructions).toBe(
+      "Read the supplied document.",
+    );
     expect(run("read", "--help").instructions).toBe("Read the supplied document.");
     const listWithFlagLikeHome = spawnSync(
       process.execPath,
@@ -260,7 +348,10 @@ describe("packaged global CLI", () => {
         idempotencyKey: "create",
       }),
     );
-    run("create", request);
+    const created = run("create", request);
+    expect(run("instructions", "list")).toEqual([
+      { name: "global", workspace: expect.any(String), skillId: created.skillId },
+    ]);
 
     const claude = join(home, ".claude", "CLAUDE.md");
     mkdirSync(join(home, ".claude"));
