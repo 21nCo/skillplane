@@ -1,0 +1,33 @@
+.github/workflows/publish-tag.yml
+  s_8ce7844903f5cf::t_8f4a3f6e8a0f6c 106,108
+scripts/verify-cli-release.mjs
+  s_8ce7844903f5cf::t_8f4a3f6e8a0f6c 3,6,10-13,40,49,55-56,74-77
+  s_e4761482f3cc23::t_c40e4acab3ad2c 78
+scripts/release-tags.test.mjs
+  s_8ce7844903f5cf::t_03b6f264e02dc2 435-438
+  s_8ce7844903f5cf::t_8f4a3f6e8a0f6c 439
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b81aef9efeaf3171ac229119f7f8dba65ed8ee8f",
+  "prompts": {},
+  "sessions": {
+    "s_8ce7844903f5cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-6f3a-7411-b009-1f1b077e1633",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_e4761482f3cc23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23af5-3723-7901-a74f-4ac3f51e0971",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
