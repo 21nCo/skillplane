@@ -205,8 +205,9 @@ node --env-file-if-exists=.env.production.local --input-type=module -e \
   pnpm smoke:production:release
 ```
 
-For a self-hosted release, run the same `pnpm` commands with the analytics
-settings described above.
+These production commands and smoke checks use Skillplane’s hosted public
+authorities. A deployment with independent domains needs an adapted production
+topology validator and release smoke checks.
 
 `pnpm deploy:check` also runs `pnpm test:worker`: it starts the built app Worker
 in workerd and runs a Git source provider snapshot there against a stubbed GitHub,
@@ -283,13 +284,13 @@ The commands enforce these boundaries:
 - Worker secrets are written to a mode-`0600` temporary JSON file, supplied to
   `wrangler deploy --secrets-file`, and deleted in a `finally` block. They are
   never written to Wrangler source configuration or `.conduct`. The app
-  receives AuthFn, OAuth, and Turnstile secrets; MCP receives the OAuth pepper
-  and PostHog project token. The app also receives the public PostHog project
-  key and `https://user.skillplane.dev` proxy host as non-secret variables.
-  The browser SDK keeps `https://us.posthog.com` as its UI host, as required by
-  PostHog. MCP traffic does not use the browser proxy and receives the canonical
-  PostHog ingestion host as a non-secret variable. MCP does not receive Email
-  Service or Turnstile bindings.
+  receives AuthFn, OAuth, and Turnstile secrets. MCP receives the OAuth pepper.
+  When analytics are enabled, the app also receives the public project key and
+  `PUBLIC_POSTHOG_HOST`, and the MCP Workers receive the project token and
+  `POSTHOG_HOST`. Skillplane’s hosted app uses `https://user.skillplane.dev` as
+  its browser proxy, and hosted MCP Workers use `https://us.i.posthog.com` for
+  ingestion. The browser SDK keeps `https://us.posthog.com` as its UI host.
+  The app handles Email Service and Turnstile bindings.
 - Deployment order is app, then MCP. On a first deployment, each Worker receives
   an identical rollback baseline followed by a distinct release version.
 - The blocking release smoke and rollback rehearsal cover only the app and MCP
