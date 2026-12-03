@@ -1,0 +1,22 @@
+.github/workflows/publish-tag.yml
+  s_8ce7844903f5cf::t_29f24d3743247c 106-118
+scripts/release-tags.test.mjs
+  s_8ce7844903f5cf::t_29f24d3743247c 443
+  s_8ce7844903f5cf::t_b088b940e8cfa7 439-442,444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d4880ff5df94c3b1cd38ede6a0f9894c0de9042",
+  "prompts": {},
+  "sessions": {
+    "s_8ce7844903f5cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-6f3a-7411-b009-1f1b077e1633",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
