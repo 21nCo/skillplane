@@ -98,11 +98,12 @@ describe("packaged global CLI", () => {
           stdio: ["ignore", "pipe", "pipe"],
         });
       const rootHelp = run([]);
-      expect(rootHelp).toContain("--version, -v");
+      expect(rootHelp).toContain("skillplane --version, skillplane -v");
       for (const command of commands) {
         const text = run(command.split(" "));
         expect(rootHelp, command).toContain(`  ${command} `);
         expect(text, command).toContain(`  ${command} `);
+        expect(text, command).not.toContain("--version");
         if (command !== "doctor")
           expect(text, command).not.toContain("  doctor [--online]");
       }

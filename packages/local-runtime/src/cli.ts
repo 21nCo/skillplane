@@ -25,8 +25,8 @@ declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
 Global flags: --home DIR (private runtime state), --project DIR
-  --version, -v                        Print the CLI version
   --help, -h                           Show help for the root command or a subcommand`;
+const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI version";
 const commandHelp = new Map([
   [
     "init",
@@ -149,6 +149,7 @@ function printHelp(path: readonly string[] = []): boolean {
         )
         .map(([, usage]) => usage);
   if (details.length === 0) return false;
+  if (!command) details.unshift(rootVersionHelp);
   console.log([helpHeader, ...details, helpFooter].join("\n"));
   return true;
 }
