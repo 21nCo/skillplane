@@ -157,7 +157,14 @@ const broken = [];
 const browser = await chromium.launch();
 try {
   const parser = await browser.newPage({ offline: true });
-  const navigation = flattenTree(source.getPageTree().children).map((item, index) =>
+  const layoutLinks = Object.entries(documentationNavigation).map(([name, link]) => ({
+    name,
+    ...link,
+  }));
+  const navigation = [
+    ...flattenTree(source.getPageTree().children),
+    ...layoutLinks,
+  ].map((item, index) =>
     createElement(
       components.a,
       { href: item.url, external: item.external, key: index },
@@ -168,7 +175,6 @@ try {
     parser,
     renderDocumentation(createElement("nav", null, navigation)),
   );
-  const navigationLinks = [...sidebar.links, ...Object.values(documentationNavigation)];
   for (const page of source.getPages()) {
     const markup = renderDocumentation(createElement(page.data.body, { components }));
     documents.set(page.path, {
@@ -185,7 +191,7 @@ try {
   const pages = [...documents.values()].map(({ url, links }) => ({
     url,
     label: url.pathname,
-    links: new Set([...links, ...navigationLinks]),
+    links: new Set([...links, ...sidebar.links]),
   }));
   pages.push({
     url: new URL("https://www.npmjs.com/package/skillplane"),

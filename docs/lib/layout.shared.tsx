@@ -29,41 +29,36 @@ export function baseOptions(): BaseLayoutProps {
           Skillplane
         </span>
       ),
-      url: documentationNavigation.landing,
+      url: documentationNavigation.landing.url,
     },
     links: [
       {
         text: "GitHub",
-        url: documentationNavigation.repository,
-        external: true,
+        ...documentationNavigation.repository,
       },
       {
         text: "Open Skillplane",
-        url: documentationNavigation.app,
-        external: true,
+        ...documentationNavigation.app,
       },
       {
         type: "icon",
         label: "Skillplane on X",
         text: "X",
-        url: documentationNavigation.x,
-        external: true,
+        ...documentationNavigation.x,
         icon: <XLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
       {
         type: "icon",
         label: "Join Skillplane on Discord",
         text: "Discord",
-        url: documentationNavigation.discord,
-        external: true,
+        ...documentationNavigation.discord,
         icon: <DiscordLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
       {
         type: "icon",
         label: "Skillplane on GitHub",
         text: "GitHub",
-        url: documentationNavigation.repository,
-        external: true,
+        ...documentationNavigation.repository,
         icon: <GithubLogoIcon size={18} weight="regular" aria-hidden="true" />,
       },
     ],
