@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { readDatafnPages } from "../../src/lib/datafn/page.js";
 
 describe("DataFn list reads", () => {
-  it("passes sort boundaries back unchanged and returns every ordered row", async () => {
+  it("keeps database order without sending rounded timestamp cursors", async () => {
     const firstPage = Array.from({ length: 100 }, (_, index) => index + 1);
-    const boundary = { revision: 100, id: "test-revision-100" };
+    const boundary = { updatedAt: "2026-01-01T00:00:00.123Z", id: "test-context-100" };
     const read = vi
       .fn()
       .mockResolvedValueOnce({ data: firstPage, nextCursor: boundary })
@@ -16,17 +16,17 @@ describe("DataFn list reads", () => {
       102,
     ]);
     expect(read.mock.calls).toEqual([
-      [{ limit: 100 }],
-      [{ limit: 100, cursor: { after: boundary } }],
+      [{ limit: 100, offset: 0 }],
+      [{ limit: 100, offset: 100 }],
     ]);
   });
 
-  it("fails if the server repeats a boundary", async () => {
+  it("fails if the server reports continuation after a partial page", async () => {
     const read = vi
       .fn()
       .mockResolvedValue({ data: [1], nextCursor: { id: "test-revision-1" } });
 
-    await expect(readDatafnPages<number>(read)).rejects.toThrow("invalid page cursor");
-    expect(read).toHaveBeenCalledTimes(2);
+    await expect(readDatafnPages<number>(read)).rejects.toThrow("incomplete page");
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

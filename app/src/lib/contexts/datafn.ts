@@ -20,7 +20,13 @@ import type {
 
 const recentFirst = ["-updatedAt", "id"];
 const newestRevisionFirst = ["-revision", "id"];
-const contextFields = ["*", "currentKnowledge.contextId", "currentKnowledge.revision"];
+const contextFields = [
+  "*",
+  "currentKnowledgeRevisionId",
+  "currentKnowledge.id",
+  "currentKnowledge.contextId",
+  "currentKnowledge.revision",
+];
 
 function contextNotFound(message = "Context was not found"): SkillplaneApiError {
   return new SkillplaneApiError(404, {
@@ -46,11 +52,30 @@ function archiveFilters(
   return {};
 }
 
+function currentRevision(
+  parent: DatafnRecord,
+  projection: "currentKnowledge" | "currentRevision",
+  pointer: "currentKnowledgeRevisionId" | "currentRevisionId",
+  owner: "contextId" | "noteId",
+): DatafnRecord | null {
+  const revisionId = optionalString(parent, pointer);
+  if (revisionId === null) return null;
+  const revision = recordValue(parent, projection);
+  if (revision.id !== revisionId || revision[owner] !== requiredString(parent, "id")) {
+    throw new Error("DataFn could not load the current revision. Try again.");
+  }
+  return revision;
+}
+
 function contextRecord(row: DatafnRecord, workspaceId: string): SkillContext {
-  const id = requiredString(row, "id");
-  const current = recordValue(row, "currentKnowledge");
+  const current = currentRevision(
+    row,
+    "currentKnowledge",
+    "currentKnowledgeRevisionId",
+    "contextId",
+  );
   return {
-    id,
+    id: requiredString(row, "id"),
     workspaceId,
     skillId: requiredString(row, "skillId"),
     slug: requiredString(row, "slug"),
@@ -60,8 +85,7 @@ function contextRecord(row: DatafnRecord, workspaceId: string): SkillContext {
     description: requiredString(row, "description"),
     metadata: recordValue(row, "metadata"),
     currentKnowledgeRevisionId: optionalString(row, "currentKnowledgeRevisionId"),
-    currentKnowledgeRevision:
-      current.contextId === id ? requiredNumber(current, "revision") : null,
+    currentKnowledgeRevision: current ? requiredNumber(current, "revision") : null,
     archivedAt: optionalDateString(row, "archivedAt"),
     createdAt: dateString(row, "createdAt"),
     updatedAt: dateString(row, "updatedAt"),
@@ -179,14 +203,19 @@ export function getContextKnowledge(
 ): Promise<ContextKnowledgeRevision> {
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
     const result = await client.skillContexts.query({
-      select: ["currentKnowledge.*"],
+      select: ["id", "currentKnowledgeRevisionId", "currentKnowledge.*"],
       filters: { id: contextId },
       limit: 1,
     });
     const row = result.data.at(0);
     if (!row) throw contextNotFound("Context knowledge was not found");
-    const revision = recordValue(row, "currentKnowledge");
-    if (revision.contextId !== contextId) {
+    const revision = currentRevision(
+      row,
+      "currentKnowledge",
+      "currentKnowledgeRevisionId",
+      "contextId",
+    );
+    if (!revision) {
       throw contextNotFound("Context knowledge was not found");
     }
     return knowledgeRecord(revision, workspaceId);
@@ -220,14 +249,19 @@ export function listContextNotes(options: {
     const rows = await readDatafnPages<DatafnRecord>((page) =>
       client.contextNotes.query({
         ...page,
-        select: ["*", "currentRevision.*"],
+        select: ["*", "currentRevisionId", "currentRevision.*"],
         filters: { contextId, ...archiveFilters(archive) },
         sort: recentFirst,
       }),
     );
     const notes = rows.flatMap((row) => {
-      const revision = recordValue(row, "currentRevision");
-      return revision.noteId === row.id ? [noteRecord(row, revision, workspaceId)] : [];
+      const revision = currentRevision(
+        row,
+        "currentRevision",
+        "currentRevisionId",
+        "noteId",
+      );
+      return revision ? [noteRecord(row, revision, workspaceId)] : [];
     });
     if (!notes.length) {
       const context = await client.skillContexts.query({

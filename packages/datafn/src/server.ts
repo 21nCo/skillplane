@@ -22,6 +22,7 @@ import type {
 } from "@superfunctions/db";
 import {
   analyticsSnapshotResource,
+  isAnalyticsSnapshotQuery,
   readAnalyticsSnapshot,
 } from "./analytics-snapshot.js";
 import { collectDatafnStructuralResources } from "./resource-selectors.js";
@@ -143,7 +144,9 @@ export async function createSkillplaneDatafnServer(
       if (action !== "status" && resources.size === 0) return false;
       if (
         resources.has(analyticsSnapshotResource) &&
-        (action !== "query" || !canPerform(context.principal, "analytics:read"))
+        (action !== "query" ||
+          !canPerform(context.principal, "analytics:read") ||
+          !isAnalyticsSnapshotQuery(payload))
       ) {
         return false;
       }

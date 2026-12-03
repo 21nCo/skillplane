@@ -3,6 +3,24 @@ import { readAnalytics } from "@skillplane/observability";
 import type { FindManyParams } from "@superfunctions/db";
 
 export const analyticsSnapshotResource = "analyticsSnapshots";
+const snapshotQueryFields = new Set([
+  "resource",
+  "version",
+  "select",
+  "filters",
+  "limit",
+]);
+
+export function isAnalyticsSnapshotQuery(payload: unknown): boolean {
+  const query: unknown =
+    Array.isArray(payload) && payload.length === 1 ? payload[0] : payload;
+  return Boolean(
+    query &&
+    typeof query === "object" &&
+    !Array.isArray(query) &&
+    Object.keys(query).every((field) => snapshotQueryFields.has(field)),
+  );
+}
 
 function exactFilter(
   where: FindManyParams["where"],

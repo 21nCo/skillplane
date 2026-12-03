@@ -149,6 +149,47 @@ describe("context knowledge and shared note API", () => {
     });
     expect(outsiderQuery.ok).toBe(false);
     expect(await outsiderQuery.text()).not.toContain("Test agent");
+    for (const unsupported of [
+      { count: true },
+      { offset: 1 },
+      { aggregations: { total: { op: "count", field: "id" } } },
+      { id: "snapshot" },
+    ]) {
+      const response = await app.request("/datafn/query", {
+        method: "POST",
+        headers: headers(owner),
+        body: JSON.stringify({
+          resource: "analyticsSnapshots",
+          version: 1,
+          filters: { skillId: "", from, to },
+          limit: 1,
+          ...unsupported,
+        }),
+      });
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it("pages by the database's full timestamp precision", async () => {
+    const newest = `context:${suffix}:z`;
+    const older = `context:${suffix}:a`;
+    await services.database.pool.query(
+      `INSERT INTO skill_contexts (id, workspace_id, skill_id, slug, name, updated_at)
+       VALUES
+         ($3, $1, $2, 'microseconds-newest', 'Newest', '2026-01-01T00:00:00.123900Z'),
+         ($4, $1, $2, 'microseconds-older', 'Older', '2026-01-01T00:00:00.123100Z')`,
+      [owner.workspaceId, owner.skillId, newest, older],
+    );
+    for (const [offset, id] of [newest, older].entries()) {
+      const rows = await datafnRows(owner, owner.workspaceId, "skillContexts", {
+        select: ["id", "updatedAt"],
+        filters: { id: { in: [newest, older] } },
+        sort: ["-updatedAt", "id"],
+        limit: 1,
+        offset,
+      });
+      expect(rows).toEqual([{ id, updatedAt: "2026-01-01T00:00:00.123Z" }]);
+    }
   });
 
   it("persists immutable, idempotent, conflict-safe context and note streams", async () => {
@@ -500,10 +541,20 @@ describe("context knowledge and shared note API", () => {
       );
       expect(legacy.status).toBe(200);
       const { context } = await data<{
-        context: { id: string; currentKnowledgeRevision: number; type: string };
+        context: {
+          id: string;
+          currentKnowledgeRevisionId: string;
+          currentKnowledgeRevision: number;
+          type: string;
+        };
       }>(legacy);
       const contexts = await datafnRows(tenant, owner.workspaceId, "skillContexts", {
-        select: ["id", "contextType", "currentKnowledge.revision"],
+        select: [
+          "*",
+          "currentKnowledgeRevisionId",
+          "currentKnowledge.id",
+          "currentKnowledge.revision",
+        ],
         filters: { skillId: owner.skillId, slug: "btnextjs" },
         limit: 1,
       });
@@ -511,17 +562,24 @@ describe("context knowledge and shared note API", () => {
         {
           id: context.id,
           contextType: context.type,
+          currentKnowledgeRevisionId: context.currentKnowledgeRevisionId,
           currentKnowledge: { revision: context.currentKnowledgeRevision },
         },
       ]);
       const notes = await datafnRows(tenant, owner.workspaceId, "contextNotes", {
-        select: ["id", "currentRevision.revision", "currentRevision.body"],
+        select: [
+          "*",
+          "currentRevisionId",
+          "currentRevision.revision",
+          "currentRevision.body",
+        ],
         filters: { contextId: context.id },
         limit: 1,
       });
       expect(notes).toMatchObject([
         {
           id: note.id,
+          currentRevisionId: revisions[0]?.id,
           currentRevision: {
             revision: revisions[0]?.revision,
             body: revisions[0]?.body,
