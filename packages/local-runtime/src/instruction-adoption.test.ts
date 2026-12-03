@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
@@ -224,6 +225,31 @@ describe("instructions adopt", () => {
     expect(backups(f)).toEqual([]);
     expect(adoption(f)).toBeUndefined();
     expect(await f.provider.list()).toEqual([]);
+  });
+
+  it("preserves the path and managed-file refusals for oversized inputs", async () => {
+    const f = fixture();
+    const real = join(f.home, "test-source");
+    mkdirSync(real);
+    const linked = join(f.home, "test-linked-directory");
+    symlinkSync(real, linked, "dir");
+    const target = join(real, "AGENTS.md");
+    writeFileSync(target, original);
+    const size = 30 * 1024 * 1024 + 1;
+    truncateSync(target, size);
+    await expect(
+      f.runtime.adoptInstructions(f.project, join(linked, "AGENTS.md")),
+    ).rejects.toMatchObject({ code: "SYMLINK_FORBIDDEN" });
+    expect(statSync(target).size).toBe(size);
+
+    await adoptAndSync(f);
+    truncateSync(f.claude, size);
+    await expect(
+      f.runtime.adoptInstructions(f.project, f.claude),
+    ).rejects.toMatchObject({
+      code: "INSTRUCTIONS_MANAGED",
+    });
+    expect(statSync(f.claude).size).toBe(size);
   });
 
   it("backs the file up, imports an identical draft and leaves the file untouched until publish and sync", async () => {

@@ -1367,6 +1367,11 @@ export class InstructionProjections {
       if (observed.kind === "absent")
         throw new RuntimeError("INSTRUCTIONS_FILE_NOT_FOUND", `${path} does not exist`);
       if (observed.kind !== "file") throw new RuntimeError("UNSAFE_FILE");
+      if (observed.digest === null)
+        throw new RuntimeError(
+          "INSTRUCTIONS_INVALID",
+          `${path} exceeds the instructions import size limit`,
+        );
       const file = readTarget(path);
       if (file.digest !== input.validated)
         throw new RuntimeError(

@@ -24,7 +24,7 @@ import {
   type ProjectionRecord,
 } from "./projections.js";
 import { UsageQueue } from "./analytics.js";
-import { FileSizeLimitError, readSafe, writeAtomic, safeDirectory } from "./files.js";
+import { readSafe, writeAtomic, safeDirectory } from "./files.js";
 import { trustEnvelope, trustExpands } from "./trust.js";
 import {
   catalogName,
@@ -604,13 +604,8 @@ export class Runtime {
     let bytes: Uint8Array | undefined;
     try {
       bytes = readSafe(path);
-    } catch (error) {
-      if (error instanceof FileSizeLimitError)
-        throw new RuntimeError(
-          "INSTRUCTIONS_INVALID",
-          `${path} exceeds the instructions import size limit`,
-        );
-      // The projection layer handles other path refusals.
+    } catch {
+      // Adopt refuses a missing, linked or oversized file itself.
     }
     if (bytes) {
       const request = draftRequest(

@@ -62,16 +62,10 @@ export function safeDirectory(path: string, create = true): string {
   }
   return path;
 }
-export class FileSizeLimitError extends RuntimeError {
-  constructor() {
-    super("UNSAFE_FILE");
-  }
-}
-
 export function readSafe(path: string, max = 30 * 1024 * 1024): Buffer {
   const stat = lstatSync(path);
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new RuntimeError("UNSAFE_FILE");
-  if (stat.size > max) throw new FileSizeLimitError();
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > max)
+    throw new RuntimeError("UNSAFE_FILE");
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     return readFileSync(fd);
