@@ -60,12 +60,11 @@ Create the skill, capture its returned `skillId`, and use it to retrieve the
 published version before syncing:
 
 ```bash
-skill_id=$(
-  skillplane create new-skill.json |
-    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).skillId'
-)
-skillplane retrieve "$skill_id"
-skillplane sync
+created_skill=$(skillplane create new-skill.json) &&
+  skill_id=$(printf '%s\n' "$created_skill" |
+    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).skillId') &&
+  skillplane retrieve "$skill_id" &&
+  skillplane sync
 ```
 
 For an existing skill, run `skillplane list --primary` and copy its `skillId`.
@@ -111,6 +110,8 @@ trust review, recovery, and observed usage reporting.
 | `profile add ALIAS ENDPOINT ACCOUNT` | Read a hosted credential from standard input        |
 | `profile list`                       | List profiles without revealing credentials         |
 | `list`                               | Show the ordered visible skill catalog              |
+| `list --primary`                     | List skill IDs in the primary workspace             |
+| `instructions list`                  | List instructions IDs in the primary workspace      |
 | `create FILE`                        | Create a skill in the primary workspace             |
 | `retrieve SKILL_ID [VERSION_ID]`     | Read a skill version from the primary workspace     |
 | `amend FILE`                         | Propose an exact-base amendment                     |
