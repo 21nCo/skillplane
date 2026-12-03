@@ -1,0 +1,25 @@
+docs/content/docs/guides/self-hosting.mdx
+  s_bc8e1b6c4a5d13::t_43224d852536db 53,57
+.env.example
+  s_bc8e1b6c4a5d13::t_43224d852536db 38
+docs/operations/deployment.md
+  s_bc8e1b6c4a5d13::t_43224d852536db 208-210,287-293
+scripts/topology-config-dry-run.mjs
+  s_bc8e1b6c4a5d13::t_43224d852536db 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "846248b72ce7d0f9312359fb371a1aad380ea5d3",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
