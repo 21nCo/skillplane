@@ -1,6 +1,7 @@
 import {
   decodeSignedCursor,
   encodeSignedCursor,
+  type SignedCursorBoundary,
   type SignedCursorScope,
 } from "@skillplane/domain";
 
@@ -14,7 +15,7 @@ export class McpCursorCodec {
     }
   }
 
-  encode(scope: SignedCursorScope, boundary: Readonly<Record<string, unknown>>) {
+  encode(scope: SignedCursorScope, boundary: SignedCursorBoundary) {
     return encodeSignedCursor(this.secret, scope, boundary, this.now());
   }
 

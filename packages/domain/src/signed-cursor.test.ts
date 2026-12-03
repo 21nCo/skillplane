@@ -36,6 +36,20 @@ describe("signed cursors", () => {
     ).resolves.toEqual(boundary);
   });
 
+  it("uses the same encoding when distinct Unicode keys appear in a different order", async () => {
+    const first = { "\u00e9": "first", "e\u0301": "second" };
+    const second = { "e\u0301": "second", "\u00e9": "first" };
+    const firstScope = { ...scope, filters: first };
+    const secondScope = { ...scope, filters: second };
+    const token = await encodeSignedCursor(testSecret, firstScope, first, now);
+    await expect(
+      encodeSignedCursor(testSecret, secondScope, second, now),
+    ).resolves.toBe(token);
+    await expect(
+      decodeSignedCursor(testSecret, token, secondScope, now),
+    ).resolves.toEqual(second);
+  });
+
   it("rejects changes to the signed body, signature, and token format", async () => {
     const cursor = await encodeSignedCursor(testSecret, scope, boundary, now);
     const [body, signature] = cursor.split(".") as [string, string];

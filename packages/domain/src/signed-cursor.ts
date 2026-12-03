@@ -1,24 +1,22 @@
-import { stableJson } from "@skillplane/storage";
 import { DomainError } from "./errors.js";
 
 const ttlMs = 15 * 60 * 1_000;
 
 type FilterScalar = boolean | number | string | null;
-type CursorFilters = Readonly<Record<string, FilterScalar | readonly FilterScalar[]>>;
+type CursorRecord = Readonly<Record<string, FilterScalar | readonly FilterScalar[]>>;
+export type SignedCursorBoundary = CursorRecord;
 
 export interface SignedCursorScope {
   readonly purpose: string;
   readonly workspaceId: string | null;
-  readonly filters: CursorFilters;
+  readonly filters: CursorRecord;
 }
-
-type Boundary = Readonly<Record<string, unknown>>;
 
 interface CursorEnvelope {
   readonly version: 2;
   readonly purpose: string;
   readonly scopeHash: string;
-  readonly boundary: Boundary;
+  readonly boundary: SignedCursorBoundary;
   readonly expiresAt: number;
 }
 
@@ -63,7 +61,7 @@ function isFilterScalar(value: unknown): value is FilterScalar {
   );
 }
 
-function isCursorFilters(value: unknown): value is CursorFilters {
+function isCursorRecord(value: unknown): value is CursorRecord {
   if (!value || typeof value !== "object") return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return (
@@ -76,23 +74,33 @@ function isCursorFilters(value: unknown): value is CursorFilters {
   );
 }
 
+function sortCursorRecord(record: CursorRecord): CursorRecord {
+  return Object.fromEntries(
+    Object.entries(record)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, value]) => [key, Array.isArray(value) ? Array.from(value) : value]),
+  );
+}
+
 async function hashScope({
   purpose,
   workspaceId,
   filters,
 }: SignedCursorScope): Promise<string> {
-  if (!isCursorFilters(filters)) {
+  if (!isCursorRecord(filters)) {
     throw new DomainError(
       "CURSOR_INVALID",
       "Cursor filters must contain JSON scalars or lists of scalars",
       400,
     );
   }
-  const value = new TextEncoder().encode(stableJson({ purpose, workspaceId, filters }));
+  const value = new TextEncoder().encode(
+    JSON.stringify([purpose, workspaceId, sortCursorRecord(filters)]),
+  );
   return encodeBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", value)));
 }
 
-function isRecord(value: unknown): value is Boundary {
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -103,24 +111,25 @@ function isEnvelope(value: unknown): value is CursorEnvelope {
     typeof value.purpose === "string" &&
     typeof value.scopeHash === "string" &&
     Number.isSafeInteger(value.expiresAt) &&
-    isRecord(value.boundary)
+    isCursorRecord(value.boundary)
   );
 }
 
 export async function encodeSignedCursor(
   secret: string,
   scope: SignedCursorScope,
-  boundary: Boundary,
+  boundary: SignedCursorBoundary,
   now = new Date(),
 ): Promise<string> {
+  if (!isCursorRecord(boundary)) throw invalidCursor();
   const envelope: CursorEnvelope = {
     version: 2,
     purpose: scope.purpose,
     scopeHash: await hashScope(scope),
-    boundary,
+    boundary: sortCursorRecord(boundary),
     expiresAt: now.getTime() + ttlMs,
   };
-  const body = new TextEncoder().encode(stableJson(envelope));
+  const body = new TextEncoder().encode(JSON.stringify(envelope));
   const signature = await crypto.subtle.sign("HMAC", await signingKey(secret), body);
   return `${encodeBase64Url(body)}.${encodeBase64Url(new Uint8Array(signature))}`;
 }
@@ -130,7 +139,7 @@ export async function decodeSignedCursor(
   cursor: string,
   scope: SignedCursorScope,
   now = new Date(),
-): Promise<Boundary> {
+): Promise<SignedCursorBoundary> {
   const parts = cursor.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) throw invalidCursor();
 
@@ -169,7 +178,7 @@ export async function decodeSignedCursor(
   return envelope.boundary;
 }
 
-export function rankedCursorBoundary(boundary: Boundary): {
+export function rankedCursorBoundary(boundary: SignedCursorBoundary): {
   score: string;
   id: string;
 } {
