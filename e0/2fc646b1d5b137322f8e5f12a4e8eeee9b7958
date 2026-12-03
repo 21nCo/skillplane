@@ -1,0 +1,24 @@
+packages/db/migrations/0059_control_atomic_kv.sql
+  s_5f2ec54614ea33::t_f946f1f9d0946a 1
+packages/db/src/migrate.test.ts
+  s_5f2ec54614ea33::t_f946f1f9d0946a 73,92-93
+  s_5f2ec54614ea33::t_8b9cdbb66a18be 94-95
+packages/db/src/rate-limit.ts
+  s_5f2ec54614ea33::t_f946f1f9d0946a 36-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e02fc646b1d5b137322f8e5f12a4e8eeee9b7958",
+  "prompts": {},
+  "sessions": {
+    "s_5f2ec54614ea33": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d2c-7daa-76b1-9643-b971618235d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
