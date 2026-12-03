@@ -1,0 +1,22 @@
+packages/observability/src/posthog-fetch.test.ts
+  s_8ecb86cd75e9ab::t_3491d62b5630c7 1-25
+  s_8ecb86cd75e9ab::t_6323fdc113937a 26-35
+packages/observability/src/posthog-fetch.ts
+  s_8ecb86cd75e9ab::t_3491d62b5630c7 1-10,19-21,25-26,28-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd7bbc97d2e4363303c058e4fb7b269dd4d4092c",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
