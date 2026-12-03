@@ -1,0 +1,23 @@
+packages/shared-domain/src/amendment-operations.ts
+  s_8ce7844903f5cf::t_97de829140ebd7 57-80,157
+packages/local-runtime/bundle-licenses.mjs
+  s_8ce7844903f5cf::t_97de829140ebd7 75-79,81
+packages/shared-domain/src/learning-metadata.ts
+  s_8ce7844903f5cf::t_97de829140ebd7 146-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6f6bf42c5b0567dff49493d6eb100d114e506904",
+  "prompts": {},
+  "sessions": {
+    "s_8ce7844903f5cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-6f3a-7411-b009-1f1b077e1633",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
