@@ -18,6 +18,14 @@ function readOnly(fields: readonly string[]) {
   return { read: { fields: [...fields] }, write: { fields: [] } };
 }
 
+const inventoryFields = [
+  id,
+  { name: "parentId", type: "string", required: true, readonly: true },
+  { name: "archive", type: "string", required: true, readonly: true },
+  { name: "items", type: "array", required: true, readonly: true },
+] as const;
+const inventoryPermissions = readOnly(["id", "parentId", "archive", "items"]);
+
 export const skillplaneDatafnSchema = defineSchema({
   version: 1,
   namespaced: true,
@@ -562,6 +570,18 @@ export const skillplaneDatafnSchema = defineSchema({
       ]),
     },
     {
+      name: "contextInventories",
+      version: 1,
+      fields: inventoryFields,
+      permissions: inventoryPermissions,
+    },
+    {
+      name: "contextNoteInventories",
+      version: 1,
+      fields: inventoryFields,
+      permissions: inventoryPermissions,
+    },
+    {
       name: "analyticsSnapshots",
       version: 1,
       fields: [
@@ -588,13 +608,6 @@ export const skillplaneDatafnSchema = defineSchema({
       type: "many-one",
       relation: "currentKnowledge",
       fkField: "currentKnowledgeRevisionId",
-    },
-    {
-      from: "contextNotes",
-      to: "contextNoteRevisions",
-      type: "many-one",
-      relation: "currentRevision",
-      fkField: "currentRevisionId",
     },
   ],
 });

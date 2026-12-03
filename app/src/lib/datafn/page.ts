@@ -1,20 +1,29 @@
-const pageSize = 100;
+import type { SkillplaneDatafnClient } from "@skillplane/datafn/client";
+
+type Query = Parameters<SkillplaneDatafnClient["skills"]["query"]>[0];
+type Cursor = NonNullable<Query["cursor"]>;
 
 export async function readDatafnPages<Row>(
-  read: (page: { limit: number; offset: number }) => Promise<{
+  read: (page: Pick<Query, "cursor" | "limit">) => Promise<{
     readonly data: readonly Row[];
     readonly nextCursor?: unknown;
   }>,
 ): Promise<Row[]> {
   const rows: Row[] = [];
+  let cursor: Cursor | undefined;
   for (;;) {
-    // Keep ordering in Postgres. DataFn's Date cursors round away sub-millisecond
-    // precision, while the existing inventory order uses the full timestamp.
-    const result = await read({ limit: pageSize, offset: rows.length });
+    const result = await read({ limit: 100, ...(cursor ? { cursor } : {}) });
     rows.push(...result.data);
     if (result.nextCursor == null) return rows;
-    if (result.data.length !== pageSize) {
-      throw new Error("DataFn returned an incomplete page");
+    const boundary = result.nextCursor;
+    // DataFn's wire response contains the last row's sort keys.
+    if (
+      typeof boundary !== "object" ||
+      Array.isArray(boundary) ||
+      JSON.stringify(boundary) === JSON.stringify(cursor?.after)
+    ) {
+      throw new Error("DataFn returned an invalid page cursor");
     }
+    cursor = { after: boundary as Record<string, unknown> };
   }
 }

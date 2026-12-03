@@ -18,7 +18,6 @@ import type {
   SkillContext,
 } from "./types.js";
 
-const recentFirst = ["-updatedAt", "id"];
 const newestRevisionFirst = ["-revision", "id"];
 const contextFields = [
   "*",
@@ -44,36 +43,29 @@ function requiredNumber(row: DatafnRecord, field: string): number {
   return value;
 }
 
-function archiveFilters(
-  archive: ContextArchiveFilter = "active",
-): Record<string, unknown> {
-  if (archive === "active") return { archivedAt: { is_null: true } };
-  if (archive === "archived") return { archivedAt: { is_not_null: true } };
-  return {};
-}
-
-function currentRevision(
-  parent: DatafnRecord,
-  projection: "currentKnowledge" | "currentRevision",
-  pointer: "currentKnowledgeRevisionId" | "currentRevisionId",
-  owner: "contextId" | "noteId",
-): DatafnRecord | null {
-  const revisionId = optionalString(parent, pointer);
+function currentKnowledge(row: DatafnRecord): DatafnRecord | null {
+  const revisionId = optionalString(row, "currentKnowledgeRevisionId");
   if (revisionId === null) return null;
-  const revision = recordValue(parent, projection);
-  if (revision.id !== revisionId || revision[owner] !== requiredString(parent, "id")) {
+  const revision = recordValue(row, "currentKnowledge");
+  if (revision.id !== revisionId || revision.contextId !== requiredString(row, "id")) {
     throw new Error("DataFn could not load the current revision. Try again.");
   }
   return revision;
 }
 
+function inventoryItems(
+  rows: readonly DatafnRecord[],
+  missing: string,
+): readonly unknown[] {
+  const row = rows.at(0);
+  if (!row) throw contextNotFound(missing);
+  if (!Array.isArray(row.items))
+    throw new Error("DataFn returned an invalid inventory");
+  return row.items;
+}
+
 function contextRecord(row: DatafnRecord, workspaceId: string): SkillContext {
-  const current = currentRevision(
-    row,
-    "currentKnowledge",
-    "currentKnowledgeRevisionId",
-    "contextId",
-  );
+  const current = currentKnowledge(row);
   return {
     id: requiredString(row, "id"),
     workspaceId,
@@ -123,50 +115,22 @@ function knowledgeRecord(
   };
 }
 
-function noteRecord(row: DatafnRecord, revision: DatafnRecord, workspaceId: string) {
-  return {
-    id: requiredString(row, "id"),
-    workspaceId,
-    contextId: requiredString(row, "contextId"),
-    key: requiredString(row, "noteKey"),
-    title: requiredString(row, "title"),
-    currentRevisionId: requiredString(revision, "id"),
-    currentRevision: requiredNumber(revision, "revision"),
-    currentRevisionBaseId: optionalString(revision, "baseRevisionId"),
-    currentRevisionCreatedAt: dateString(revision, "createdAt"),
-    body: requiredString(revision, "body"),
-    bodyDigest: requiredString(revision, "bodyDigest") as `sha256:${string}`,
-    learningMetadata: recordValue(revision, "learningMetadata"),
-    archivedAt: optionalDateString(row, "archivedAt"),
-    createdAt: dateString(row, "createdAt"),
-    updatedAt: dateString(row, "updatedAt"),
-  };
-}
-
 export function listContexts(options: {
   readonly workspaceId: string;
   readonly skillId: string;
   readonly archive?: ContextArchiveFilter;
 }): Promise<readonly SkillContext[]> {
-  const { workspaceId, skillId, archive } = options;
+  const { workspaceId, skillId, archive = "active" } = options;
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readDatafnPages<DatafnRecord>((page) =>
-      client.skillContexts.query({
-        ...page,
-        select: contextFields,
-        filters: { skillId, ...archiveFilters(archive) },
-        sort: recentFirst,
-      }),
-    );
-    if (!rows.length) {
-      const skill = await client.skills.query({
-        select: ["id"],
-        filters: { id: skillId },
-        limit: 1,
-      });
-      if (!skill.data.length) throw contextNotFound("Skill contexts were not found");
-    }
-    return rows.map((row) => contextRecord(row, workspaceId));
+    const result = await client.contextInventories.query({
+      select: ["items"],
+      filters: { parentId: skillId, archive },
+      limit: 1,
+    });
+    return inventoryItems(
+      result.data,
+      "Skill contexts were not found",
+    ) as readonly SkillContext[];
   });
 }
 
@@ -209,12 +173,7 @@ export function getContextKnowledge(
     });
     const row = result.data.at(0);
     if (!row) throw contextNotFound("Context knowledge was not found");
-    const revision = currentRevision(
-      row,
-      "currentKnowledge",
-      "currentKnowledgeRevisionId",
-      "contextId",
-    );
+    const revision = currentKnowledge(row);
     if (!revision) {
       throw contextNotFound("Context knowledge was not found");
     }
@@ -244,34 +203,17 @@ export function listContextNotes(options: {
   readonly contextId: string;
   readonly archive?: ContextArchiveFilter;
 }): Promise<readonly ContextNote[]> {
-  const { workspaceId, contextId, archive } = options;
+  const { workspaceId, contextId, archive = "active" } = options;
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readDatafnPages<DatafnRecord>((page) =>
-      client.contextNotes.query({
-        ...page,
-        select: ["*", "currentRevisionId", "currentRevision.*"],
-        filters: { contextId, ...archiveFilters(archive) },
-        sort: recentFirst,
-      }),
-    );
-    const notes = rows.flatMap((row) => {
-      const revision = currentRevision(
-        row,
-        "currentRevision",
-        "currentRevisionId",
-        "noteId",
-      );
-      return revision ? [noteRecord(row, revision, workspaceId)] : [];
+    const result = await client.contextNoteInventories.query({
+      select: ["items"],
+      filters: { parentId: contextId, archive },
+      limit: 1,
     });
-    if (!notes.length) {
-      const context = await client.skillContexts.query({
-        select: ["id"],
-        filters: { id: contextId },
-        limit: 1,
-      });
-      if (!context.data.length) throw contextNotFound();
-    }
-    return notes;
+    return inventoryItems(
+      result.data,
+      "Context was not found",
+    ) as readonly ContextNote[];
   });
 }
 

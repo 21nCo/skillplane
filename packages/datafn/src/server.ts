@@ -21,10 +21,10 @@ import type {
   IndexedDirectoryStoreAdapter,
 } from "@superfunctions/db";
 import {
-  analyticsSnapshotResource,
-  isAnalyticsSnapshotQuery,
-  readAnalyticsSnapshot,
-} from "./analytics-snapshot.js";
+  isProjectionQuery,
+  projectionActions,
+  readProjection,
+} from "./read-projections.js";
 import { collectDatafnStructuralResources } from "./resource-selectors.js";
 import { DATAFN_RESOURCE_NAMES, skillplaneDatafnSchema } from "./schema.js";
 
@@ -75,8 +75,8 @@ function createReadAdapter(database: DatabaseClient): Adapter {
       return record ? normalizeRecordDates(record) : null;
     },
     findMany: async <T = unknown>(params: FindManyParams) => {
-      if (params.model === analyticsSnapshotResource) {
-        return (await readAnalyticsSnapshot(pool, params)) as T[];
+      if (projectionActions.has(params.model)) {
+        return (await readProjection(pool, params)) as T[];
       }
       return (await adapter.findMany<T>(params)).map(normalizeRecordDates);
     },
@@ -142,15 +142,16 @@ export async function createSkillplaneDatafnServer(
       if (!["status", "query", "search"].includes(action)) return false;
       const resources = collectDatafnStructuralResources(payload);
       if (action !== "status" && resources.size === 0) return false;
-      if (
-        resources.has(analyticsSnapshotResource) &&
-        (action !== "query" ||
-          !canPerform(context.principal, "analytics:read") ||
-          !isAnalyticsSnapshotQuery(payload))
-      ) {
-        return false;
-      }
-      return [...resources].every((resource) => allowedResources.has(resource));
+      return [...resources].every((resource) => {
+        if (!allowedResources.has(resource)) return false;
+        const projectionAction = projectionActions.get(resource);
+        return (
+          !projectionAction ||
+          (action === "query" &&
+            canPerform(context.principal, projectionAction) &&
+            isProjectionQuery(payload))
+        );
+      });
     },
     namespaceProvider: {
       getNamespace: (context) => context.principal.workspaceId,

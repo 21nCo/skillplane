@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  getContextBySlug,
-  getContextKnowledge,
-  listContextNotes,
-} from "../../src/lib/contexts/api.js";
+import { getContextBySlug, getContextKnowledge } from "../../src/lib/contexts/api.js";
 
 const workspaceId = "workspace:test";
 const contextId = "context:test";
@@ -24,11 +20,6 @@ describe("current context revisions", () => {
         }),
     ],
     ["current knowledge", context, () => getContextKnowledge(workspaceId, contextId)],
-    [
-      "notes",
-      { id: "note:test", currentRevisionId: "note-revision:test" },
-      () => listContextNotes({ workspaceId, contextId }),
-    ],
   ] as const)(
     "reports an unavailable projection when loading %s",
     async (_, row, read) => {

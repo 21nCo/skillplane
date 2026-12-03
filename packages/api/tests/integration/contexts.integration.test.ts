@@ -170,7 +170,7 @@ describe("context knowledge and shared note API", () => {
     }
   });
 
-  it("pages by the database's full timestamp precision", async () => {
+  it("preserves the database's full timestamp ordering", async () => {
     const newest = `context:${suffix}:z`;
     const older = `context:${suffix}:a`;
     await services.database.pool.query(
@@ -180,16 +180,16 @@ describe("context knowledge and shared note API", () => {
          ($4, $1, $2, 'microseconds-older', 'Older', '2026-01-01T00:00:00.123100Z')`,
       [owner.workspaceId, owner.skillId, newest, older],
     );
-    for (const [offset, id] of [newest, older].entries()) {
-      const rows = await datafnRows(owner, owner.workspaceId, "skillContexts", {
-        select: ["id", "updatedAt"],
-        filters: { id: { in: [newest, older] } },
-        sort: ["-updatedAt", "id"],
-        limit: 1,
-        offset,
-      });
-      expect(rows).toEqual([{ id, updatedAt: "2026-01-01T00:00:00.123Z" }]);
-    }
+    const rows = await datafnRows(owner, owner.workspaceId, "contextInventories", {
+      select: ["items"],
+      filters: { parentId: owner.skillId, archive: "all" },
+      limit: 1,
+    });
+    expect(rows.at(0)?.items).toMatchObject([
+      { id: owner.contextId },
+      { id: newest, updatedAt: "2026-01-01T00:00:00.123Z" },
+      { id: older, updatedAt: "2026-01-01T00:00:00.123Z" },
+    ]);
   });
 
   it("persists immutable, idempotent, conflict-safe context and note streams", async () => {
@@ -566,26 +566,30 @@ describe("context knowledge and shared note API", () => {
           currentKnowledge: { revision: context.currentKnowledgeRevision },
         },
       ]);
-      const notes = await datafnRows(tenant, owner.workspaceId, "contextNotes", {
-        select: [
-          "*",
-          "currentRevisionId",
-          "currentRevision.revision",
-          "currentRevision.body",
+      for (const [resource, parentId, path, key] of [
+        [
+          "contextInventories",
+          owner.skillId,
+          `/api/v1/skills/${owner.skillId}/contexts`,
+          "contexts",
         ],
-        filters: { contextId: context.id },
-        limit: 1,
-      });
-      expect(notes).toMatchObject([
-        {
-          id: note.id,
-          currentRevisionId: revisions[0]?.id,
-          currentRevision: {
-            revision: revisions[0]?.revision,
-            body: revisions[0]?.body,
-          },
-        },
-      ]);
+        [
+          "contextNoteInventories",
+          context.id,
+          `/api/v1/contexts/${context.id}/notes`,
+          "notes",
+        ],
+      ] as const) {
+        const legacyInventory = await app.request(path, { headers: headers(tenant) });
+        expect(legacyInventory.status).toBe(200);
+        const inventory = await data<Record<string, unknown>>(legacyInventory);
+        const records = await datafnRows(tenant, owner.workspaceId, resource, {
+          select: ["items"],
+          filters: { parentId, archive: "active" },
+          limit: 1,
+        });
+        expect(records.at(0)?.items).toEqual(inventory[key]);
+      }
       const noteHistoryRows = await datafnRows(
         tenant,
         owner.workspaceId,

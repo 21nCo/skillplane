@@ -86,7 +86,7 @@ test("@contexts exposes an actionable context-inventory error and retry state", 
     }
   });
   await page.route("**/datafn/query", async (route) => {
-    if (!fail || route.request().postDataJSON()?.resource !== "skillContexts") {
+    if (!fail || route.request().postDataJSON()?.resource !== "contextInventories") {
       await route.continue();
       return;
     }
