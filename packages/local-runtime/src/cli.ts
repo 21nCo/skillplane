@@ -25,7 +25,8 @@ declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
 Global flags: --home DIR (private runtime state), --project DIR
-  --help, -h                           Show help for the root command or a subcommand`;
+  --help, -h                           Show help for the root command or a subcommand
+  --                                   Treat remaining arguments as literal values`;
 const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI version";
 const commandHelp = new Map([
   [
@@ -127,14 +128,6 @@ const commandHelp = new Map([
 ]);
 const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
-const valueOptions = new Set([
-  "--home",
-  "--project",
-  "--agent",
-  "--target",
-  "--artifact",
-  "--git",
-]);
 const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
 
 function printHelp(path: readonly string[] = []): boolean {
@@ -154,53 +147,49 @@ function printHelp(path: readonly string[] = []): boolean {
   return true;
 }
 
-function printRequestedHelp(args: readonly string[]): boolean {
-  const path: string[] = [];
-  let gitExport = false;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg === undefined) continue;
-    if (arg === "--help" || arg === "-h") {
-      if (path[0] === "help") return printHelp();
-      if (path[0] === "export" && gitExport) return printHelp(["export", "--git"]);
-      return printHelp(path);
-    }
-    if (valueOptions.has(arg)) {
-      if (arg === "--git") gitExport = true;
-      const next = args[index + 1];
-      if (next && !next.startsWith("--")) index++;
-    } else if (!booleanOptions.has(arg)) {
-      path.push(arg);
-    }
-  }
-  return false;
-}
-
 export async function main(args = process.argv.slice(2)): Promise<void> {
-  if (printRequestedHelp(args)) return;
-
+  const separator = args.indexOf("--");
+  const options = args.slice(0, separator === -1 ? args.length : separator);
+  const literals = separator === -1 ? [] : args.slice(separator + 1);
+  const gitExport = options.includes("--git");
+  let missingOption: string | undefined;
   const value = (flag: string, fallback?: string): string | undefined => {
-    const index = args.indexOf(flag);
+    const index = options.indexOf(flag);
     if (index < 0) return fallback;
-    const found = args[index + 1];
-    if (!found || found.startsWith("--"))
-      throw new RuntimeError("ARGUMENT_REQUIRED", flag);
-    args.splice(index, 2);
+    const found = options[index + 1];
+    if (!found || found.startsWith("--")) {
+      missingOption ??= flag;
+      options.splice(index, 1);
+      return fallback;
+    }
+    options.splice(index, 2);
     return found;
   };
   const homeOption = value("--home");
   const projectOption = value("--project");
-  const agent = requireValue(value("--agent", "unknown"));
+  const agentOption = value("--agent", "unknown");
   const target = value("--target");
   const git = value("--git");
   const artifact = value("--artifact");
-  const flags = new Set(args.filter((arg) => booleanOptions.has(arg)));
-  const [command, ...rest] = args.filter((a) => !flags.has(a));
-  if (!command || command === "help") {
+  const flags = new Set(options.filter((arg) => booleanOptions.has(arg)));
+  const operands = options.filter((arg) => !flags.has(arg));
+  const helpIndex = operands.findIndex((arg) => arg === "--help" || arg === "-h");
+  if (helpIndex !== -1) {
+    const path = operands.slice(0, helpIndex);
+    if (path[0] === "help" && printHelp()) return;
+    if (path[0] === "export" && gitExport && printHelp(["export", "--git"])) return;
+    if (printHelp(path)) return;
+  }
+  if (missingOption !== undefined)
+    throw new RuntimeError("ARGUMENT_REQUIRED", missingOption);
+
+  const [command, ...rest] = [...operands, ...literals];
+  const optionCommand = operands[0];
+  if (!command || optionCommand === "help") {
     printHelp();
     return;
   }
-  if (command === "--version" || command === "-v") {
+  if (optionCommand === "--version" || optionCommand === "-v") {
     const version =
       typeof SKILLPLANE_CLI_VERSION === "undefined"
         ? (
@@ -220,6 +209,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     ),
   );
   const project = resolve(requireValue(projectOption ?? process.cwd()));
+  const agent = requireValue(agentOption);
   if (git !== undefined && command !== "export")
     throw new RuntimeError("ARGUMENT_INVALID", "--git applies only to export");
   if (flags.has("--force") && !["export", "rollback", "uninstall"].includes(command))

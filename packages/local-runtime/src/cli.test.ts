@@ -94,14 +94,16 @@ describe("packaged global CLI", () => {
       "usage-record",
       "usage-consent",
     ];
+    const output = async (args: string[]) => {
+      log.mockClear();
+      await main(args);
+      expect(log).toHaveBeenCalledTimes(1);
+      return String(log.mock.calls[0]?.[0]);
+    };
     for (const flag of ["--help", "-h"]) {
-      const run = async (command: string[]) => {
-        log.mockClear();
-        await main(["--home", state, ...command, flag]);
-        expect(log).toHaveBeenCalledTimes(1);
-        return String(log.mock.calls[0]?.[0]);
-      };
+      const run = (command: string[]) => output(["--home", state, ...command, flag]);
       const rootHelp = await run([]);
+      expect(await output(["--project", "--home", state, root, flag])).toBe(rootHelp);
       expect(rootHelp).toContain("skillplane --version, skillplane -v");
       for (const command of commands) {
         const text = await run(command.split(" "));
@@ -150,6 +152,23 @@ describe("packaged global CLI", () => {
       );
     const config = run("init", "Offline", "--target", "codex");
     expect(config.primary.provider).toBe("local");
+    const literalProject = join(root, "literal-project");
+    mkdirSync(literalProject);
+    execFileSync(
+      process.execPath,
+      [
+        installed,
+        "--home",
+        join(root, "state"),
+        "--project",
+        literalProject,
+        "init",
+        "--",
+        "-h",
+      ],
+      { stdio: "pipe" },
+    );
+    expect(existsSync(join(literalProject, "skillplane.json"))).toBe(true);
     const file = join(root, "create.json");
     writeFileSync(
       file,
