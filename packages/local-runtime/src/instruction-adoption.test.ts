@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -181,6 +182,50 @@ async function adoptAndSync(f: Fixture) {
 }
 
 describe("instructions adopt", () => {
+  it("refuses a cloud primary before backing up or changing the target", async () => {
+    const f = fixture();
+    f.runtime.configure(f.project, {
+      ...f.runtime.project(f.project),
+      primary: {
+        provider: "cloud",
+        profile: "test-profile",
+        endpoint: "https://mcp.example.test/mcp",
+        id: "workspace:test-cloud",
+      },
+    });
+    const configurationPath = join(f.project, "skillplane.json");
+    const configuration = readFileSync(configurationPath);
+
+    await expect(
+      f.runtime.adoptInstructions(f.project, f.claude),
+    ).rejects.toMatchObject({
+      code: "ADOPT_LOCAL_PRIMARY_REQUIRED",
+    });
+    expect(readFileSync(f.claude, "utf8")).toBe(original);
+    expect(readFileSync(configurationPath)).toEqual(configuration);
+    expect(backups(f)).toEqual([]);
+    expect(adoption(f)).toBeUndefined();
+  });
+
+  it("rejects an oversized instructions file before recording an adoption", async () => {
+    const f = fixture();
+    const configurationPath = join(f.project, "skillplane.json");
+    const configuration = readFileSync(configurationPath);
+    const size = 30 * 1024 * 1024 + 1;
+    truncateSync(f.claude, size);
+
+    await expect(
+      f.runtime.adoptInstructions(f.project, f.claude),
+    ).rejects.toMatchObject({
+      code: "INSTRUCTIONS_INVALID",
+    });
+    expect(statSync(f.claude).size).toBe(size);
+    expect(readFileSync(configurationPath)).toEqual(configuration);
+    expect(backups(f)).toEqual([]);
+    expect(adoption(f)).toBeUndefined();
+    expect(await f.provider.list()).toEqual([]);
+  });
+
   it("backs the file up, imports an identical draft and leaves the file untouched until publish and sync", async () => {
     const f = fixture();
     const before = statSync(f.claude);
