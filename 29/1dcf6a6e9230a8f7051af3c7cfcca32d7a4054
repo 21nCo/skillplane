@@ -1,0 +1,30 @@
+packages/api/src/routes/workspaces.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 175
+packages/api/src/middleware/authentication.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 96
+packages/api/tests/integration/tenancy.integration.test.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 133,217
+mcp/src/tools/shared.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 287-288,298
+packages/api/src/product-analytics.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 7,16,49
+packages/api/src/product-analytics.test.ts
+  s_8ecb86cd75e9ab::t_3912761dcf90fd 8-9,64-72
+  s_8ecb86cd75e9ab::t_aae3ab46d1b19f 73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "291dcf6a6e9230a8f7051af3c7cfcca32d7a4054",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
