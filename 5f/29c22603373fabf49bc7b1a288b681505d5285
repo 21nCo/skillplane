@@ -1,0 +1,21 @@
+docs/tests/documentation-links.test.mjs
+  s_bc8e1b6c4a5d13::t_05f8c09c2afbd1 3,5,21,24-25,42,48
+docs/scripts/check-links.mjs
+  s_bc8e1b6c4a5d13::t_96b112a5d1a01d 2,4,91,96-98,180-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f29c22603373fabf49bc7b1a288b681505d5285",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
