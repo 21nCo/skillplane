@@ -1,0 +1,69 @@
+README.md
+  s_3899730e16470a::t_b4b20e8d0131c5 314,319
+packages/domain/src/skill-input.ts
+  s_3899730e16470a::t_6d4d8add620795 1
+packages/local-runtime/package.json
+  s_3899730e16470a::t_6d4d8add620795 47
+  s_3899730e16470a::t_b4b20e8d0131c5 28-29
+packages/shared-domain/src/errors.ts
+  s_3899730e16470a::t_6d4d8add620795 1-84
+packages/domain/src/errors.ts
+  s_3899730e16470a::t_6d4d8add620795 1,3
+packages/shared-domain/src/version.ts
+  s_3899730e16470a::t_6d4d8add620795 1-36
+packages/domain/src/learning-metadata.ts
+  s_3899730e16470a::t_6d4d8add620795 1
+packages/local-runtime/build.mjs
+  s_3899730e16470a::t_b4b20e8d0131c5 2-4,6-7,12-13,17-18,28-34
+scripts/verify-cli-release.mjs
+  s_3899730e16470a::t_b4b20e8d0131c5 3,46-52
+packages/domain/package.json
+  s_3899730e16470a::t_6d4d8add620795 27
+packages/domain/src/skill-versions.ts
+  s_3899730e16470a::t_6d4d8add620795 35-37
+packages/shared-domain/src/validation.ts
+  s_3899730e16470a::t_6d4d8add620795 1-27,33-64
+  s_3899730e16470a::t_660bffacac56b0 28-32
+packages/domain/src/publication.ts
+  s_3899730e16470a::t_6d4d8add620795 19-22
+packages/shared-domain/src/amendment-operations.ts
+  s_3899730e16470a::t_6d4d8add620795 1-2,9-210
+  s_3899730e16470a::t_660bffacac56b0 3-8
+packages/local-runtime/src/remediation.test.ts
+  s_3899730e16470a::t_6d4d8add620795 1
+packages/local-runtime/src/local-provider.ts
+  s_3899730e16470a::t_6d4d8add620795 8-11
+packages/domain/src/amendments.ts
+  s_3899730e16470a::t_6d4d8add620795 12-21,46-51
+packages/shared-domain/tsconfig.json
+  s_3899730e16470a::t_6d4d8add620795 1-8
+packages/shared-domain/package.json
+  s_3899730e16470a::t_6d4d8add620795 1-50
+packages/shared-domain/LICENSE
+  s_3899730e16470a::t_6d4d8add620795 1-21
+packages/local-runtime/bundle-licenses.mjs
+  s_3899730e16470a::t_660bffacac56b0 39-41,60-65,68-72
+  s_3899730e16470a::t_b4b20e8d0131c5 1-38,42-59,66-67,73
+packages/shared-domain/src/learning-metadata.ts
+  s_3899730e16470a::t_6b16a5c3d6eeaa 1-308
+packages/shared-domain/src/skill-input.ts
+  s_3899730e16470a::t_910a8b0830aeb6 1-91
+pnpm-lock.yaml
+  s_3899730e16470a::t_ad3912cfb65565 714-716,770-772,827-836
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acd61f926631214b3507842c871bf30a0c70e37a",
+  "prompts": {},
+  "sessions": {
+    "s_3899730e16470a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ad2-2715-7982-991a-d93ee036a3db",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
