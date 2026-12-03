@@ -1,6 +1,5 @@
 import { SkillplaneApiError } from "$lib/api/client.js";
 import { withWorkspaceDatafnReadClient } from "$lib/datafn/client.js";
-import { readRevisionPages } from "$lib/datafn/page.js";
 import {
   dateString,
   optionalDateString,
@@ -18,7 +17,6 @@ import type {
   SkillContext,
 } from "./types.js";
 
-const newestRevisionFirst = ["-revision", "id"];
 const contextFields = [
   "*",
   "currentKnowledgeRevisionId",
@@ -53,14 +51,16 @@ function currentKnowledge(row: DatafnRecord): DatafnRecord | null {
   return revision;
 }
 
-function inventoryItems(
+function collectionItems(
   rows: readonly DatafnRecord[],
   missing: string,
+  code = "CONTEXT_NOT_FOUND",
 ): readonly unknown[] {
   const row = rows.at(0);
-  if (!row) throw contextNotFound(missing);
+  if (!row)
+    throw new SkillplaneApiError(404, { code, message: missing, requestId: "" });
   if (!Array.isArray(row.items))
-    throw new Error("DataFn returned an invalid inventory");
+    throw new Error("DataFn returned an invalid collection");
   return row.items;
 }
 
@@ -127,7 +127,7 @@ export function listContexts(options: {
       filters: { parentId: skillId, archive },
       limit: 1,
     });
-    return inventoryItems(
+    return collectionItems(
       result.data,
       "Skill contexts were not found",
     ) as readonly SkillContext[];
@@ -186,15 +186,15 @@ export function listKnowledgeHistory(
   contextId: string,
 ): Promise<readonly ContextKnowledgeRevision[]> {
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readRevisionPages((page) =>
-      client.contextKnowledgeRevisions.query({
-        ...page,
-        filters: { ...page.filters, contextId },
-        sort: newestRevisionFirst,
-      }),
-    );
-    if (!rows.length) throw contextNotFound("Context knowledge was not found");
-    return rows.map((row) => knowledgeRecord(row, workspaceId));
+    const result = await client.contextKnowledgeHistories.query({
+      select: ["items"],
+      filters: { parentId: contextId },
+      limit: 1,
+    });
+    return collectionItems(
+      result.data,
+      "Context knowledge was not found",
+    ) as readonly ContextKnowledgeRevision[];
   });
 }
 
@@ -210,7 +210,7 @@ export function listContextNotes(options: {
       filters: { parentId: contextId, archive },
       limit: 1,
     });
-    return inventoryItems(
+    return collectionItems(
       result.data,
       "Context was not found",
     ) as readonly ContextNote[];
@@ -222,25 +222,15 @@ export function listNoteHistory(
   noteId: string,
 ): Promise<readonly ContextNoteRevision[]> {
   return withWorkspaceDatafnReadClient(workspaceId, async (client) => {
-    const rows = await readRevisionPages((page) =>
-      client.contextNoteRevisions.query({
-        ...page,
-        filters: { ...page.filters, noteId },
-        sort: newestRevisionFirst,
-      }),
-    );
-    if (!rows.length) {
-      throw new SkillplaneApiError(404, {
-        code: "NOTE_NOT_FOUND",
-        message: "Context note was not found",
-        requestId: "",
-      });
-    }
-    return rows.map((row) => ({
-      ...revisionFields(row, workspaceId),
-      noteId: requiredString(row, "noteId"),
-      title: requiredString(row, "title"),
-      body: requiredString(row, "body"),
-    }));
+    const result = await client.contextNoteHistories.query({
+      select: ["items"],
+      filters: { parentId: noteId },
+      limit: 1,
+    });
+    return collectionItems(
+      result.data,
+      "Context note was not found",
+      "NOTE_NOT_FOUND",
+    ) as readonly ContextNoteRevision[];
   });
 }

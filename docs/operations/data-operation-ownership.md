@@ -15,7 +15,7 @@ This matrix is the architecture decision for first-party Skillplane application 
 
 The SvelteKit app must use the shared `withWorkspaceDatafnReadClient` boundary for every operation above. When direct routing is enabled, that boundary authenticates one ticket-bootstrap request through the canonical gateway, caches the short-lived route grant in memory, and sends read traffic without cookies to the ticket-authorized regional DataFn endpoint. The selected workspace remains only a requested namespace: the gateway verifies the AuthFn session, membership, and placement before issuing the grant, while the regional DataFn server verifies the ticket and derives the principal again before applying mandatory row-level namespace filtering. Recoverable transport, expiry, or placement failures temporarily fall back to canonical `/datafn`; policy denials remain terminal.
 
-Context and note inventories use a single ordered database read with their current revisions. Knowledge and note histories page over immutable revision numbers.
+Context and note inventories use a single ordered database read with their current revisions. Knowledge and note history projections return the ordered revision stream in one DataFn request.
 
 ## Hono reads retained by design
 

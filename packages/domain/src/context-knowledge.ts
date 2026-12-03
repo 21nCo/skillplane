@@ -59,6 +59,29 @@ const revisionSelect = `
          revision.created_for_user_id, revision.created_at
     FROM context_knowledge_revisions revision`;
 
+export async function readContextKnowledgeHistory(
+  pool: Pool,
+  workspaceId: string,
+  contextId: string,
+  allowArchived = false,
+) {
+  const result = await pool.query<KnowledgeRow>(
+    `${revisionSelect}
+      JOIN skill_contexts context
+        ON context.id = revision.context_id
+       AND context.workspace_id = revision.workspace_id
+     WHERE context.id = $1
+       AND context.workspace_id = $2
+       AND ($3::boolean OR context.archived_at IS NULL)
+     ORDER BY revision.revision DESC, revision.id`,
+    [contextId, workspaceId, allowArchived],
+  );
+  if (result.rows.length === 0) {
+    throw new DomainError("CONTEXT_NOT_FOUND", "Context knowledge was not found", 404);
+  }
+  return result.rows.map(toContextKnowledgeRevisionRecord);
+}
+
 export class ContextKnowledgeService {
   constructor(
     readonly pool: Pool,
@@ -103,29 +126,12 @@ export class ContextKnowledgeService {
     readonly allowArchived?: boolean;
   }): Promise<readonly ContextKnowledgeRevisionRecord[]> {
     authorize(options.principal, "contexts:read");
-    const result = await this.pool.query<KnowledgeRow>(
-      `${revisionSelect}
-        JOIN skill_contexts context
-          ON context.id = revision.context_id
-         AND context.workspace_id = revision.workspace_id
-       WHERE context.id = $1
-         AND context.workspace_id = $2
-         AND ($3::boolean OR context.archived_at IS NULL)
-       ORDER BY revision.revision DESC, revision.id`,
-      [
-        options.contextId,
-        options.principal.workspaceId,
-        options.allowArchived ?? false,
-      ],
+    return readContextKnowledgeHistory(
+      this.pool,
+      options.principal.workspaceId,
+      options.contextId,
+      options.allowArchived,
     );
-    if (result.rows.length === 0) {
-      throw new DomainError(
-        "CONTEXT_NOT_FOUND",
-        "Context knowledge was not found",
-        404,
-      );
-    }
-    return result.rows.map(toContextKnowledgeRevisionRecord);
   }
 
   async update(options: {

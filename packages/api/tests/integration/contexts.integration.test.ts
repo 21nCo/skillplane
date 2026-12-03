@@ -533,18 +533,6 @@ describe("context knowledge and shared note API", () => {
       title: createNoteBody.title,
       body: createNoteBody.body,
     });
-    const nextRevision = await datafnRows(
-      viewer,
-      owner.workspaceId,
-      "contextNoteRevisions",
-      {
-        select: ["revision"],
-        filters: { noteId: note.id, revision: { lt: 3 } },
-        sort: ["-revision", "id"],
-        limit: 1,
-      },
-    );
-    expect(nextRevision).toMatchObject([{ revision: 2 }]);
 
     for (const tenant of [owner, editor, viewer]) {
       const legacy = await app.request(
@@ -591,35 +579,29 @@ describe("context knowledge and shared note API", () => {
           `/api/v1/contexts/${context.id}/notes`,
           "notes",
         ],
+        [
+          "contextKnowledgeHistories",
+          context.id,
+          `/api/v1/contexts/${context.id}/knowledge/history`,
+          "revisions",
+        ],
+        [
+          "contextNoteHistories",
+          note.id,
+          `/api/v1/context-notes/${note.id}/history`,
+          "revisions",
+        ],
       ] as const) {
         const legacyInventory = await app.request(path, { headers: headers(tenant) });
         expect(legacyInventory.status).toBe(200);
         const inventory = await data<Record<string, unknown>>(legacyInventory);
         const records = await datafnRows(tenant, owner.workspaceId, resource, {
           select: ["items"],
-          filters: { parentId, archive: "active" },
+          filters: { parentId, ...(key === "revisions" ? {} : { archive: "active" }) },
           limit: 1,
         });
         expect(records.at(0)?.items).toEqual(inventory[key]);
       }
-      const noteHistoryRows = await datafnRows(
-        tenant,
-        owner.workspaceId,
-        "contextNoteRevisions",
-        {
-          select: ["revision", "baseRevisionId", "title", "body"],
-          filters: { noteId: note.id },
-          sort: ["-revision", "id"],
-        },
-      );
-      expect(noteHistoryRows).toMatchObject(
-        revisions.map(({ revision, baseRevisionId, title, body }) => ({
-          revision,
-          ...(baseRevisionId === null ? {} : { baseRevisionId }),
-          title,
-          body,
-        })),
-      );
     }
     const foreignContexts = await datafnRows(
       outsider,

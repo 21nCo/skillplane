@@ -1,6 +1,8 @@
 import type { DatabaseClient } from "@skillplane/db";
 import {
   DomainError,
+  readContextKnowledgeHistory,
+  readContextNoteHistory,
   readContextNotes,
   readSkillContexts,
   type WorkspaceAction,
@@ -12,6 +14,8 @@ export const projectionActions = new Map<string, WorkspaceAction>([
   ["analyticsSnapshots", "analytics:read"],
   ["contextInventories", "contexts:read"],
   ["contextNoteInventories", "contexts:read"],
+  ["contextKnowledgeHistories", "contexts:read"],
+  ["contextNoteHistories", "contexts:read"],
 ]);
 const projectionQueryFields = new Set([
   "resource",
@@ -86,24 +90,39 @@ export async function readProjection(
   }
 
   const parentId = exactFilter(params.where, "parentId");
+  if (!parentId) return [];
   const archive = exactFilter(params.where, "archive");
-  if (
-    !parentId ||
-    params.where.length !== 3 ||
-    (archive !== "active" && archive !== "archived" && archive !== "all")
-  )
-    return [];
-
-  // Each mutable inventory has one database snapshot, including archived rows
-  // and the current revisions joined by the existing domain reader.
   try {
+    if (
+      params.model === "contextKnowledgeHistories" ||
+      params.model === "contextNoteHistories"
+    ) {
+      if (params.where.length !== 2) return [];
+      const items =
+        params.model === "contextKnowledgeHistories"
+          ? await readContextKnowledgeHistory(pool, workspaceId, parentId, true)
+          : await readContextNoteHistory(pool, workspaceId, parentId, true);
+      return [{ id: parentId, parentId, items }];
+    }
+    if (
+      params.where.length !== 3 ||
+      (archive !== "active" && archive !== "archived" && archive !== "all")
+    )
+      return [];
+
+    // Each mutable inventory has one database snapshot, including archived
+    // rows and the current revisions joined by the existing domain reader.
     const items =
       params.model === "contextInventories"
         ? await readSkillContexts(pool, workspaceId, parentId, archive)
         : await readContextNotes(pool, workspaceId, parentId, archive, true);
     return [{ id: parentId, parentId, archive, items }];
   } catch (error) {
-    if (error instanceof DomainError && error.code === "CONTEXT_NOT_FOUND") return [];
+    if (
+      error instanceof DomainError &&
+      (error.code === "CONTEXT_NOT_FOUND" || error.code === "NOTE_NOT_FOUND")
+    )
+      return [];
     throw error;
   }
 }

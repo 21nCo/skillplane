@@ -18,13 +18,17 @@ function readOnly(fields: readonly string[]) {
   return { read: { fields: [...fields] }, write: { fields: [] } };
 }
 
-const inventoryFields = [
+const collectionFields = [
   id,
   { name: "parentId", type: "string", required: true, readonly: true },
-  { name: "archive", type: "string", required: true, readonly: true },
   { name: "items", type: "array", required: true, readonly: true },
 ] as const;
+const inventoryFields = [
+  ...collectionFields,
+  { name: "archive", type: "string", required: true, readonly: true },
+] as const;
 const inventoryPermissions = readOnly(["id", "parentId", "archive", "items"]);
+const collectionPermissions = readOnly(["id", "parentId", "items"]);
 
 export const skillplaneDatafnSchema = defineSchema({
   version: 1,
@@ -580,6 +584,18 @@ export const skillplaneDatafnSchema = defineSchema({
       version: 1,
       fields: inventoryFields,
       permissions: inventoryPermissions,
+    },
+    {
+      name: "contextKnowledgeHistories",
+      version: 1,
+      fields: collectionFields,
+      permissions: collectionPermissions,
+    },
+    {
+      name: "contextNoteHistories",
+      version: 1,
+      fields: collectionFields,
+      permissions: collectionPermissions,
     },
     {
       name: "analyticsSnapshots",

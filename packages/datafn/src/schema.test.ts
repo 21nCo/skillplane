@@ -20,6 +20,8 @@ describe("Skillplane DataFn schema", () => {
       "analyticsDaily",
       "contextInventories",
       "contextNoteInventories",
+      "contextKnowledgeHistories",
+      "contextNoteHistories",
       "analyticsSnapshots",
     ]);
     for (const secret of DATAFN_SECRET_TABLES) {
