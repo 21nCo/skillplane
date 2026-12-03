@@ -45,7 +45,11 @@ test("checks documentation pages and headings and submits README links for live 
   const report = await readFile(output, "utf8");
   for (const href of working) assert.ok(report.includes(href), href);
 
-  const broken = [`${page}#missing-test-heading`, `${site}/test-missing-page`];
+  const broken = [
+    `${page}#missing-test-heading`,
+    `${site}/test-missing-page`,
+    `${site}/guides/migrate-v1.2#steps`,
+  ];
   await writeFile(input, broken.join("\n"));
   await assert.rejects(check(), (error) => {
     for (const href of broken)

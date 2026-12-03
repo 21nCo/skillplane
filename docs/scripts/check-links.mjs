@@ -18,6 +18,27 @@ assert.ok(
 );
 
 const site = new URL("https://skillplane.dev/docs");
+const staticFileExtensions = new Set([
+  ".avif",
+  ".bmp",
+  ".css",
+  ".gif",
+  ".htm",
+  ".html",
+  ".ico",
+  ".jpeg",
+  ".jpg",
+  ".js",
+  ".json",
+  ".pdf",
+  ".png",
+  ".svg",
+  ".txt",
+  ".webp",
+  ".woff",
+  ".woff2",
+  ".zip",
+]);
 // Next normally sets this value in its build. Use the same base for SSR here.
 process.env.__NEXT_ROUTER_BASEPATH = site.pathname;
 const { NextProvider } = await import("fumadocs-core/framework/next");
@@ -95,7 +116,7 @@ function hasDocumentationTarget(documents, target) {
   const page = source.getPage(slugs);
   if (page) return hasFragment(documents.get(page.path).anchors, fragment);
   // Unmatched file URLs are outside the documentation page route check.
-  return Boolean(extname(slugs.at(-1) ?? ""));
+  return staticFileExtensions.has(extname(slugs.at(-1) ?? "").toLowerCase());
 }
 
 const external = new Set();
