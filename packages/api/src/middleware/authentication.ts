@@ -93,7 +93,7 @@ export function authenticationMiddleware(
             ),
         );
         if (created) {
-          await recordWorkspaceCreated(
+          recordWorkspaceCreated(
             context,
             session.actorId,
             workspaceId,

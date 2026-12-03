@@ -284,6 +284,8 @@ export async function executeReadTool<T extends object>(
     } else if (auditEvents.length > 1) {
       await persistMcpAuditBatch(runtime.audit, auditEvents);
     }
+    const auditEvent = auditEvents[0];
+    if (auditEvents.length === 1 && auditEvent) runtime.stageRetrieval?.(auditEvent);
     emitMcpOperationalEvent({
       requestId,
       tool,
@@ -293,10 +295,7 @@ export async function executeReadTool<T extends object>(
       ...(scope.resourceId ? { resourceId: scope.resourceId } : {}),
       latencyMs,
     });
-    const response = result(success.output);
-    const auditEvent = auditEvents[0];
-    if (auditEvents.length === 1 && auditEvent) runtime.stageRetrieval?.(auditEvent);
-    return response;
+    return result(success.output);
   } catch (caught) {
     const error = mapMcpToolError(caught);
     const latencyMs = Math.max(0, performance.now() - startedAt);

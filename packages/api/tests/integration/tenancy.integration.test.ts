@@ -130,6 +130,7 @@ describe("tenancy integration", () => {
         properties: { kind: "personal" },
       },
     ]);
+    await Promise.all(posthog.flush.mock.results.map(({ value }) => value));
     expect(committedAnalyticsWorkspaces).toEqual([workspaceId]);
 
     const listing = await app.request("/api/v1/workspaces", {
@@ -213,6 +214,7 @@ describe("tenancy integration", () => {
         properties: { kind: "organization" },
       },
     ]);
+    await Promise.all(posthog.flush.mock.results.map(({ value }) => value));
     expect(committedAnalyticsWorkspaces.at(-1)).toBe(organizationId);
 
     const removal = await app.request(

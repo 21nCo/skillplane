@@ -172,7 +172,7 @@ export function registerWorkspaceRoutes(
     } finally {
       client.release();
     }
-    await recordWorkspaceCreated(
+    recordWorkspaceCreated(
       context,
       session.actorId,
       workspaceId,

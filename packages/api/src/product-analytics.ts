@@ -4,7 +4,7 @@ import { PostHog } from "posthog-node/edge";
 
 export type WorkspacePostHog = Pick<PostHog, "capture" | "flush">;
 
-export async function recordWorkspaceCreated(
+export function recordWorkspaceCreated(
   context: {
     readonly env?: RuntimeBindings;
     readonly executionCtx: Pick<ExecutionContext, "waitUntil">;
@@ -13,7 +13,7 @@ export async function recordWorkspaceCreated(
   workspaceId: string,
   kind: "personal" | "organization",
   configuredClient?: WorkspacePostHog | null,
-): Promise<void> {
+): void {
   if (configuredClient === null) return;
   const rawToken = context.env?.POSTHOG_PROJECT_TOKEN;
   const rawHost = context.env?.POSTHOG_HOST;
@@ -46,7 +46,6 @@ export async function recordWorkspaceCreated(
   try {
     context.executionCtx.waitUntil(delivery);
   } catch {
-    // Direct requests and local servers may have no Worker execution context.
-    await delivery;
+    // Node servers can finish delivery in the background without a Worker context.
   }
 }

@@ -5,14 +5,8 @@ import { recordWorkspaceCreated, type WorkspacePostHog } from "./product-analyti
 
 function analyticsApp(client?: WorkspacePostHog) {
   const app = new Hono<ApiEnvironment>();
-  app.get("/", async (context) => {
-    await recordWorkspaceCreated(
-      context,
-      "user:test",
-      "workspace:test",
-      "personal",
-      client,
-    );
+  app.get("/", (context) => {
+    recordWorkspaceCreated(context, "user:test", "workspace:test", "personal", client);
     return context.text("ok");
   });
   return app;
@@ -66,5 +60,15 @@ describe("workspace product analytics delivery", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("returns while the flush is pending without a Worker context", async () => {
+    const pending = new Promise<void>(() => undefined);
+    const client = { capture: vi.fn(), flush: vi.fn(() => pending) };
+
+    const response = await analyticsApp(client).request("/");
+
+    expect(response.status).toBe(200);
+    expect(client.flush).toHaveBeenCalledOnce();
   });
 });
