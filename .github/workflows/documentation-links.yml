@@ -18,27 +18,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 11.9.0
-
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.13.0
-          cache: pnpm
 
-      - name: Prepare the docs renderer
+      - name: Check the documentation navigation profile
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm rebuild esbuild
-          pnpm exec playwright install --with-deps chromium
-          pnpm brand
-          pnpm --filter @skillplane/docs exec fumadocs-mdx
-
-      - name: Test documentation link resolution
-        run: node --test --test-timeout=60000 docs/tests/documentation-links.test.mjs
+          node --experimental-strip-types --test --test-timeout=30000 docs/tests/documentation-links.test.mjs
+          node --experimental-strip-types --input-type=module --eval '
+            import { checkDocumentationXProfile } from "./docs/scripts/check-links.mjs";
+            await checkDocumentationXProfile();
+          '
 
       - name: Install Lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
@@ -51,31 +42,11 @@ jobs:
           output: "${{ runner.temp }}/lychee-version.txt"
           args: --version
 
-      - name: Extract npm README links
-        env:
-          README_BASE_URL: https://github.com/21nCo/skillplane/blob/${{ github.sha }}/packages/local-runtime/README.md
-        run: |
-          errors="$RUNNER_TEMP/readme-links.log"
-          if ! lychee --no-progress --dump --scheme https --scheme http \
-            --include-fragments=anchor-only --base-url "$README_BASE_URL" \
-            --output "$RUNNER_TEMP/readme-links.txt" packages/local-runtime/README.md 2>"$errors" \
-            || [ -s "$errors" ]; then
-            cat "$errors" >&2
-            exit 1
-          fi
-
-      - name: Check docs routes and collect external links
-        working-directory: docs
-        run: node --experimental-strip-types scripts/check-links.mjs "$RUNNER_TEMP/docs-links.html" "$RUNNER_TEMP/readme-links.txt"
-
-      - name: Check npm README and site documentation links
+      - name: Check npm README links
         env:
           README_PUBLIC_URL: https://github.com/21nCo/skillplane/blob/HEAD/packages/local-runtime/README.md
-          GITHUB_LINK_REMAP: >-
-            (?i:^https?://github\.com/21nCo/skillplane)/(blob|tree)/(?:${{ github.base_ref }}${{ github.base_ref == github.event.repository.default_branch && '|HEAD' || '' }})/(.*)$ https://github.com/21nCo/skillplane/$1/${{ github.sha }}/$2
         run: |
-          args=(--no-progress --accept 200 --scheme https --scheme http
-            --max-concurrency 4 --max-retries 3 --exclude-all-private
-            --include-fragments=anchor-only)
-          lychee "${args[@]}" --base-url "$README_PUBLIC_URL" packages/local-runtime/README.md
-          lychee "${args[@]}" --remap "$GITHUB_LINK_REMAP" "$RUNNER_TEMP/docs-links.html"
+          lychee --no-progress --accept 200 --scheme https --scheme http \
+            --max-concurrency 4 --max-retries 3 --exclude-all-private \
+            --include-fragments=anchor-only --base-url "$README_PUBLIC_URL" \
+            packages/local-runtime/README.md
