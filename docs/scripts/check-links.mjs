@@ -18,6 +18,7 @@ assert.ok(
 
 const site = new URL("https://skillplane.dev/docs");
 const publicFiles = new URL("../public/", import.meta.url);
+const publicDirectory = fileURLToPath(publicFiles);
 // Next normally sets this value in its build. Use the same base for SSR here.
 process.env.__NEXT_ROUTER_BASEPATH = site.pathname;
 const { NextProvider } = await import("fumadocs-core/framework/next");
@@ -68,23 +69,44 @@ function parseDocument(parser, markup) {
   }, markup);
 }
 
+// The docs Worker uses Cloudflare's default auto-trailing-slash HTML handling.
+async function findPublicFile(path) {
+  const url = new URL(`.${path}`, publicFiles);
+  if (!url.href.startsWith(publicFiles.href) || /%2f/i.test(url.pathname))
+    return undefined;
+  const filename = fileURLToPath(url);
+  const stem = filename.replace(/(?:\/index(?:\.html)?|\.html|\/)$/, "");
+  const aliases = [`${stem}.html`, `${stem}/index.html`];
+  if (/(?:\/index(?:\.html)?|\/)$/.test(filename)) aliases.reverse();
+  const candidates = new Set([
+    filename,
+    ...aliases,
+    `${filename}.html`,
+    `${filename}/index.html`,
+  ]);
+  for (const candidate of candidates) {
+    if (
+      candidate.startsWith(publicDirectory) &&
+      (await stat(candidate).catch(() => undefined))?.isFile()
+    )
+      return candidate;
+  }
+  return undefined;
+}
+
 async function hasLocalTarget(parser, documents, target) {
   const path = target.pathname.slice(site.pathname.length);
-  const slugs = path.split("/").filter(Boolean).map(decodeURIComponent);
   const anchor = decodeURIComponent(target.hash.slice(1).split(":~:", 1)[0]);
   const needsAnchor = anchor && anchor.toLowerCase() !== "top";
+  const file = await findPublicFile(path);
+  if (file) {
+    if (!needsAnchor || !/\.html?$/i.test(file)) return true;
+    const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
+    return anchors.includes(anchor);
+  }
+  const slugs = path.split("/").filter(Boolean).map(decodeURIComponent);
   const page = source.getPage(slugs);
-  if (page) return !needsAnchor || documents.get(page.path).anchors.includes(anchor);
-
-  const file = new URL(`.${path}`, publicFiles);
-  if (
-    !file.href.startsWith(publicFiles.href) ||
-    !(await stat(file).catch(() => undefined))?.isFile()
-  )
-    return false;
-  if (!needsAnchor || !/\.html?$/i.test(fileURLToPath(file))) return true;
-  const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
-  return anchors.includes(anchor);
+  return !!page && (!needsAnchor || documents.get(page.path).anchors.includes(anchor));
 }
 
 const documents = new Map();
