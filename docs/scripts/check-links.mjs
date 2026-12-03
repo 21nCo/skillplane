@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { register as registerLoader } from "node:module";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { flattenTree } from "fumadocs-core/page-tree";
@@ -69,36 +70,77 @@ function parseDocument(parser, markup) {
   }, markup);
 }
 
-// The docs Worker uses Cloudflare's default auto-trailing-slash HTML handling.
-async function findPublicFile(path) {
-  const url = new URL(`.${path}`, publicFiles);
-  if (!url.href.startsWith(publicFiles.href) || /%2f/i.test(url.pathname))
+async function existingPublicFile(pathname) {
+  if (pathname.split("/").some((part) => part === "." || part === ".."))
     return undefined;
-  const filename = fileURLToPath(url);
-  const stem = filename.replace(/(?:\/index(?:\.html)?|\.html|\/)$/, "");
-  const aliases = [`${stem}.html`, `${stem}/index.html`];
-  if (/(?:\/index(?:\.html)?|\/)$/.test(filename)) aliases.reverse();
-  const candidates = new Set([
-    filename,
-    ...aliases,
-    `${filename}.html`,
-    `${filename}/index.html`,
-  ]);
-  for (const candidate of candidates) {
-    if (
-      candidate.startsWith(publicDirectory) &&
-      (await stat(candidate).catch(() => undefined))?.isFile()
-    )
-      return candidate;
-  }
+  const file = resolve(publicDirectory, `.${pathname}`);
+  if (
+    file.startsWith(publicDirectory) &&
+    (await stat(file).catch(() => undefined))?.isFile()
+  )
+    return file;
   return undefined;
+}
+
+// The docs Worker uses Cloudflare's default auto-trailing-slash HTML handling.
+function publicHtmlRedirects(pathname) {
+  if (/\/index(?:\.html)?$/.test(pathname)) {
+    const folder = pathname.replace(/index(?:\.html)?$/, "");
+    const page = folder.slice(0, -1);
+    return [
+      [`${folder}index.html`, folder],
+      [`${page}.html`, page],
+    ];
+  }
+  if (pathname.endsWith("/")) {
+    const page = pathname.slice(0, -1);
+    return [[`${page}.html`, page]];
+  }
+  if (pathname.endsWith(".html")) {
+    const page = pathname.slice(0, -5);
+    return [
+      [pathname, page],
+      [`${page}/index.html`, `${page}/`],
+    ];
+  }
+  return [];
+}
+
+async function publicRedirect(from, to) {
+  const file = await existingPublicFile(from);
+  if (
+    file &&
+    !(await existingPublicFile(to)) &&
+    (await findPublicFile(to, false)) === file
+  )
+    return file;
+  return undefined;
+}
+
+async function findPublicFile(pathname, followRedirects = true) {
+  const exact = await existingPublicFile(pathname);
+  if (exact && pathname.endsWith("/index")) return exact;
+  if (pathname.endsWith("/")) {
+    const index = await existingPublicFile(`${pathname}index.html`);
+    if (index) return index;
+  }
+  if (followRedirects) {
+    for (const [from, to] of publicHtmlRedirects(pathname)) {
+      const file = await publicRedirect(from, to);
+      if (file) return file;
+    }
+  }
+  const direct = exact ?? (await existingPublicFile(`${pathname}.html`));
+  if (direct || !followRedirects) return direct;
+  return publicRedirect(`${pathname}/index.html`, `${pathname}/`);
 }
 
 async function hasLocalTarget(parser, documents, target) {
   const path = target.pathname.slice(site.pathname.length);
   const anchor = decodeURIComponent(target.hash.slice(1).split(":~:", 1)[0]);
   const needsAnchor = anchor && anchor.toLowerCase() !== "top";
-  const file = await findPublicFile(path);
+  const assetPath = decodeURIComponent(path || "/").replace(/\/+/g, "/");
+  const file = await findPublicFile(assetPath);
   if (file) {
     if (!needsAnchor || !/\.html?$/i.test(file)) return true;
     const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
