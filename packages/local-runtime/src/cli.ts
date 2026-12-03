@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -63,7 +63,7 @@ const commandHelp = new Map([
   ],
   [
     "retrieve",
-    "  retrieve SKILL_ID [VERSION_ID]        Read primary workspace version",
+    "  retrieve SKILL_ID [VERSION_ID] [--agent PRODUCT]    Read primary workspace version",
   ],
   ["export", "  export SKILL_ID FILE [VERSION_ID]     Export an immutable bundle"],
   [
@@ -133,10 +133,11 @@ const valueOptions = new Set([
   "--agent",
   "--target",
   "--artifact",
+  "--git",
 ]);
 const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
 
-function printHelp(path: readonly string[] = []): void {
+function printHelp(path: readonly string[] = []): boolean {
   const [command, subcommand] = path;
   const nested =
     command && subcommand ? commandHelp.get(`${command} ${subcommand}`) : undefined;
@@ -147,24 +148,35 @@ function printHelp(path: readonly string[] = []): void {
           ([name]) => !command || name === command || name.startsWith(`${command} `),
         )
         .map(([, usage]) => usage);
-  if (details.length === 0) throw new RuntimeError("UNKNOWN_COMMAND");
+  if (details.length === 0) return false;
   console.log([helpHeader, ...details, helpFooter].join("\n"));
+  return true;
+}
+
+function printRequestedHelp(args: readonly string[]): boolean {
+  const path: string[] = [];
+  let gitExport = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === undefined) continue;
+    if (arg === "--help" || arg === "-h") {
+      if (path[0] === "help") return printHelp();
+      if (path[0] === "export" && gitExport) return printHelp(["export", "--git"]);
+      return printHelp(path);
+    }
+    if (valueOptions.has(arg)) {
+      if (arg === "--git") gitExport = true;
+      const next = args[index + 1];
+      if (next && !next.startsWith("--")) index++;
+    } else if (!booleanOptions.has(arg)) {
+      path.push(arg);
+    }
+  }
+  return false;
 }
 
 export async function main(args = process.argv.slice(2)): Promise<void> {
-  const helpIndex = args.findIndex((arg) => arg === "--help" || arg === "-h");
-  if (helpIndex !== -1) {
-    const path = args
-      .slice(0, helpIndex)
-      .filter(
-        (arg, index, previous) =>
-          !valueOptions.has(arg) &&
-          !valueOptions.has(previous[index - 1] ?? "") &&
-          !booleanOptions.has(arg),
-      );
-    printHelp(path);
-    return;
-  }
+  if (printRequestedHelp(args)) return;
 
   const value = (flag: string, fallback?: string): string | undefined => {
     const index = args.indexOf(flag);
@@ -192,7 +204,17 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     return;
   }
   if (command === "--version" || command === "-v") {
-    console.log(SKILLPLANE_CLI_VERSION);
+    const version =
+      typeof SKILLPLANE_CLI_VERSION === "undefined"
+        ? (
+            JSON.parse(
+              readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+            ) as {
+              version: string;
+            }
+          ).version
+        : SKILLPLANE_CLI_VERSION;
+    console.log(version);
     return;
   }
   if (git !== undefined && command !== "export")

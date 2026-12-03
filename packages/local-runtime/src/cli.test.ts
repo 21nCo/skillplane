@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -40,6 +40,19 @@ describe("packaged global CLI", () => {
     }
   });
 
+  it("prints the manifest version when called from source", async () => {
+    const { main } = await import("./cli.js");
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+
+    await main(["--version"]);
+
+    expect(log).toHaveBeenCalledExactlyOnceWith(manifest.version);
+  });
+
   it("prints scoped help for the root and every command without creating state", () => {
     const root = mkdtempSync(join(tmpdir(), "skillplane-cli-help-"));
     roots.push(root);
@@ -57,7 +70,6 @@ describe("packaged global CLI", () => {
       "decide",
       "retrieve",
       "export",
-      "export --git",
       "import",
       "sync",
       "resolve",
@@ -88,6 +100,12 @@ describe("packaged global CLI", () => {
           expect(text, command).not.toContain("  doctor [--online]");
       }
       expect(run(["profile", "add"])).not.toContain("  profile list ");
+      expect(run(["help"])).toBe(rootHelp);
+      expect(run(["retrieve"])).toContain("--agent PRODUCT");
+      const exportHelp = run(["export", "--git", "./test-output"]);
+      expect(run(["--git", "./test-output", "export"])).toBe(exportHelp);
+      expect(exportHelp).toContain("  export --git DIR [--force]");
+      expect(exportHelp).not.toContain("  export SKILL_ID");
     }
     expect(existsSync(state)).toBe(false);
   }, 30_000);
@@ -125,6 +143,14 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", file);
     expect(created.skillId).toMatch(/^skill:/);
+    expect(run("read", "--help").instructions).toBe("Read the supplied document.");
+    const listWithFlagLikeHome = spawnSync(
+      process.execPath,
+      [installed, "--home", "-h", "--project", project, "list"],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(listWithFlagLikeHome.status).toBe(1);
+    expect(listWithFlagLikeHome.stderr).toContain('"error":"workspace_not_found"');
     const records = run("sync");
     expect(records).toHaveLength(1);
     const record = records[0];
