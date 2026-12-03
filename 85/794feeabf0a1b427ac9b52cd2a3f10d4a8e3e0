@@ -1,0 +1,46 @@
+docs/operations/development.md
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 94-98
+mcp/src/client-profiles.ts
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 325-326,333,342,355-364
+mcp/src/analytics.ts
+  s_8ecb86cd75e9ab::t_fa991f00df3bb6 90,101
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 53,87-89,91-100,102-107
+  s_bc8e1b6c4a5d13::t_b785986719dd7d 108-109
+mcp/tests/integration/mcp-read.integration.test.ts
+  s_8ecb86cd75e9ab::t_2c4294cf458157 635-638,640-643,666-668
+  s_8ecb86cd75e9ab::t_e0a93820fa869f 12-14,633-634,639,644-665,669-678
+  s_8ecb86cd75e9ab::t_5a56eb66d98324 679
+packages/observability/src/redaction.ts
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 22-23,25
+mcp/src/index.ts
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 36,185,204,519,527,559
+mcp/src/tools/shared.test.ts
+  s_8ecb86cd75e9ab::t_f7f45bc52fa271 4-5,30-31,45,47-55,70,77-81,86-87,109,133,136-146,148-154,156-159,161-171,173-175,178,190,192,196,203-220
+  s_8ecb86cd75e9ab::t_9e088652b760ba 155,191,221-222
+mcp/src/tools/shared.ts
+  s_8ecb86cd75e9ab::t_4f8fce06a57c8a 25,34,298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "85794feeabf0a1b427ac9b52cd2a3f10d4a8e3e0",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
