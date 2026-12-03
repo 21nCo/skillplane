@@ -37,7 +37,7 @@ export async function ensurePersonalWorkspace(
   pool: Pool,
   session: AuthFnSession,
   homeRegionId: string | (() => string) = "legacy",
-): Promise<string> {
+): Promise<{ readonly workspaceId: string; readonly created: boolean }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -50,7 +50,8 @@ export async function ensurePersonalWorkspace(
         LIMIT 1`,
       [session.actorId],
     );
-    let workspaceId = existing.rows[0]?.id;
+    const existingId = existing.rows[0]?.id;
+    let workspaceId = existingId;
     if (!workspaceId) {
       const resolvedHomeRegionId =
         typeof homeRegionId === "function" ? homeRegionId() : homeRegionId;
@@ -95,7 +96,7 @@ export async function ensurePersonalWorkspace(
       [workspaceId],
     );
     await client.query("COMMIT");
-    return workspaceId;
+    return { workspaceId, created: !existingId };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

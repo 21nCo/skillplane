@@ -59,7 +59,7 @@ required by `deployment/topology.production.json`.
 
 The hosted deploy step sets `PUBLIC_POSTHOG_HOST` to
 `https://user.skillplane.dev` for the app's proxy and `POSTHOG_HOST` to
-`https://us.i.posthog.com` for MCP. The production environment provides the
+`https://us.i.posthog.com` for server events. The production environment provides the
 `POSTHOG_PROJECT_TOKEN` secret.
 
 The CLI publishes through npm trusted publishing (OIDC). The `skillplane`

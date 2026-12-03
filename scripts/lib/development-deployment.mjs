@@ -28,7 +28,12 @@ export const developmentWorkers = Object.freeze({
     directory: resolve(root, "app"),
     config: resolve(root, "app", "wrangler.development.generated.json"),
     template: resolve(root, "deployment", "wrangler", "app.development.json"),
-    secrets: ["AUTHFN_SECRET", "OAUTH_TOKEN_PEPPER", "TURNSTILE_SECRET_KEY"],
+    secrets: [
+      "AUTHFN_SECRET",
+      "OAUTH_TOKEN_PEPPER",
+      "TURNSTILE_SECRET_KEY",
+      "POSTHOG_PROJECT_TOKEN",
+    ],
   },
   mcp: {
     name: "skillplane-mcp-dev",
@@ -442,13 +447,14 @@ export async function renderDevelopmentConfigs(options = {}) {
       vars: {
         ...template.vars,
         ...buildVariables,
+        POSTHOG_HOST: developmentPostHogHost,
         ...(kind === "app"
           ? {
               PUBLIC_TURNSTILE_SITE_KEY: siteKey,
               PUBLIC_POSTHOG_KEY: postHogProjectToken,
               PUBLIC_POSTHOG_HOST: developmentPostHogProxyHost,
             }
-          : { POSTHOG_HOST: developmentPostHogHost }),
+          : {}),
       },
     };
     assertDevelopmentConfig(kind, config, hyperdriveId, postHogProjectToken);
@@ -500,8 +506,8 @@ export function assertDevelopmentConfig(
   ) {
     throw new Error("The app development PostHog bindings are incomplete");
   }
-  if (kind === "mcp" && config.vars?.POSTHOG_HOST !== developmentPostHogHost) {
-    throw new Error("The MCP development PostHog host is incomplete");
+  if (config.vars?.POSTHOG_HOST !== developmentPostHogHost) {
+    throw new Error("The Worker development PostHog host is incomplete");
   }
   if (kind === "mcp" && config.send_email !== undefined) {
     throw new Error("The MCP development Worker must not receive email bindings");

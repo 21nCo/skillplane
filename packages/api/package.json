@@ -36,7 +36,8 @@
     "@skillplane/storage": "workspace:*",
     "authfn": "catalog:",
     "hono": "catalog:",
-    "pg": "catalog:"
+    "pg": "catalog:",
+    "posthog-node": "5.21.2"
   },
   "devDependencies": {
     "@skillplane/testing": "workspace:*",

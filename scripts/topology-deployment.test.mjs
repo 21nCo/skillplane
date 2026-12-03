@@ -344,8 +344,11 @@ for (const { name, settings, appHost, mcpHost } of [
       appHost ? projectToken : undefined,
     );
     assert.equal(app.config.vars.PUBLIC_POSTHOG_HOST, appHost);
-    for (const output of rendered.outputs.filter(({ kind }) => kind === "mcp")) {
-      assert.equal(output.config.vars.POSTHOG_HOST, mcpHost);
+    for (const output of rendered.outputs) {
+      assert.equal(
+        output.config.vars.POSTHOG_HOST,
+        ["app", "mcp"].includes(output.kind) ? mcpHost : undefined,
+      );
     }
   });
 }

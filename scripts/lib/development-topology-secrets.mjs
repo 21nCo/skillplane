@@ -1,7 +1,4 @@
-import {
-  developmentSecrets,
-  developmentPostHogProjectToken,
-} from "./development-deployment.mjs";
+import { developmentSecrets } from "./development-deployment.mjs";
 import {
   requireEnvironment,
   requireSecretEnvironment,
@@ -13,6 +10,7 @@ export function topologySecrets(output) {
   const development = developmentSecrets();
   const shared = {
     OAUTH_TOKEN_PEPPER: development.OAUTH_TOKEN_PEPPER,
+    POSTHOG_PROJECT_TOKEN: development.POSTHOG_PROJECT_TOKEN,
     WORKSPACE_ROUTING_KEYS: JSON.stringify({
       current: requireSecretEnvironment("SKILLPLANE_DEV_WORKSPACE_ROUTING_SECRET"),
     }),
@@ -41,12 +39,7 @@ export function topologySecrets(output) {
         : {}),
     };
   }
-  if (output.kind === "mcp") {
-    return {
-      ...shared,
-      POSTHOG_PROJECT_TOKEN: developmentPostHogProjectToken(),
-    };
-  }
+  if (output.kind === "mcp") return shared;
   return {
     ...shared,
     ...(direct ? { DATAFN_ROUTE_PUBLIC_KEYS: ticketKeys.publicKeysJson } : {}),

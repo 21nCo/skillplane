@@ -16,6 +16,18 @@ let recipient: TenantFixture;
 let outsider: TenantFixture;
 let app: ReturnType<typeof createApiApp>;
 const messages: unknown[] = [];
+const committedAnalyticsWorkspaces: string[] = [];
+const posthog = {
+  capture: vi.fn<(event: { groups?: { workspace?: string } }) => void>(),
+  shutdown: vi.fn(async () => {
+    const workspaceId = posthog.capture.mock.lastCall?.[0].groups?.workspace;
+    const committed = await services.database.pool.query<{ id: string }>(
+      "SELECT id FROM workspaces WHERE id = $1",
+      [workspaceId],
+    );
+    if (committed.rows[0]) committedAnalyticsWorkspaces.push(committed.rows[0].id);
+  }),
+};
 const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 const ownerSuffix = `tenancy-owner-${suffix}`;
 const recipientSuffix = `tenancy-recipient-${suffix}`;
@@ -60,6 +72,7 @@ beforeAll(async () => {
   app = createApiApp({
     requestId: () => "req_tenancy",
     getServices: async () => services,
+    createPostHog: () => ({ ...posthog }),
   });
 });
 
@@ -96,13 +109,30 @@ describe("tenancy integration", () => {
       ),
     );
     expect(responses.every((response) => response.status === 200)).toBe(true);
-    const count = await services.database.pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count
+    const workspaces = await services.database.pool.query<{ id: string }>(
+      `SELECT id
          FROM workspaces
         WHERE kind = 'personal' AND personal_owner_user_id = $1`,
       [owner.userId],
     );
-    expect(count.rows[0]?.count).toBe("1");
+    expect(workspaces.rows).toHaveLength(1);
+    const workspaceId = workspaces.rows[0]?.id;
+    expect(posthog.capture.mock.calls.flat()).toEqual([
+      {
+        distinctId: owner.userId,
+        event: "account_created",
+        groups: { workspace: workspaceId },
+        properties: { workspaceId },
+      },
+      {
+        distinctId: owner.userId,
+        event: "workspace_created",
+        groups: { workspace: workspaceId },
+        properties: { workspaceId, kind: "personal" },
+      },
+    ]);
+    await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
+    expect(committedAnalyticsWorkspaces).toEqual([workspaceId]);
 
     const listing = await app.request("/api/v1/workspaces", {
       headers: headers(owner),
@@ -115,6 +145,7 @@ describe("tenancy integration", () => {
     }>(listing);
     expect(listingBody.data.regions).toEqual([{ id: "legacy", name: "Local" }]);
     expect(listingBody.data.recommendedRegionId).toBe("legacy");
+    expect(posthog.capture).toHaveBeenCalledTimes(2);
   });
 
   it("requires an explicit available region for organization workspaces", async () => {
@@ -139,18 +170,21 @@ describe("tenancy integration", () => {
   });
 
   it("creates an organization and preserves the final-owner invariant", async () => {
-    const created = await app.request("/api/v1/workspaces", {
-      method: "POST",
-      headers: {
-        ...headers(owner),
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        name: `Tenancy ${suffix}`,
-        slug: `tenancy-${suffix}`,
-        regionId: "legacy",
-      }),
-    });
+    posthog.capture.mockClear();
+    const createOrganization = () =>
+      app.request("/api/v1/workspaces", {
+        method: "POST",
+        headers: {
+          ...headers(owner),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: `Tenancy ${suffix}`,
+          slug: `tenancy-${suffix}`,
+          regionId: "legacy",
+        }),
+      });
+    const created = await createOrganization();
     expect(created.status).toBe(201);
     const body = await json<{
       data: { workspace: { id: string; role: string } };
@@ -172,6 +206,17 @@ describe("tenancy integration", () => {
       epoch: "1",
       state: "active",
     });
+    expect((await createOrganization()).status).toBe(409);
+    expect(posthog.capture.mock.calls.flat()).toEqual([
+      {
+        distinctId: owner.userId,
+        event: "workspace_created",
+        groups: { workspace: organizationId },
+        properties: { workspaceId: organizationId, kind: "organization" },
+      },
+    ]);
+    await Promise.all(posthog.shutdown.mock.results.map(({ value }) => value));
+    expect(committedAnalyticsWorkspaces.at(-1)).toBe(organizationId);
 
     const removal = await app.request(
       `/api/v1/workspaces/${organizationId}/members/${owner.userId}`,
