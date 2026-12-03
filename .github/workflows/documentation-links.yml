@@ -37,7 +37,7 @@ jobs:
           pnpm brand
           pnpm --filter @skillplane/docs exec fumadocs-mdx
 
-      - name: Extract npm README links
+      - name: Install Lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           lycheeVersion: v0.24.2
@@ -45,32 +45,32 @@ jobs:
           format: compact
           checkbox: false
           failIfEmpty: false
-          output: "${{ runner.temp }}/readme-links.txt"
-          args: >-
-            --dump
-            --scheme https
-            --scheme http
-            --include-fragments=anchor-only
-            --base-url 'https://github.com/21nCo/skillplane/blob/${{ github.sha }}/packages/local-runtime/README.md'
-            packages/local-runtime/README.md
+          output: "${{ runner.temp }}/lychee-version.txt"
+          args: --version
+
+      - name: Extract npm README links
+        env:
+          README_BASE_URL: https://github.com/21nCo/skillplane/blob/${{ github.sha }}/packages/local-runtime/README.md
+        run: |
+          errors="$RUNNER_TEMP/readme-links.log"
+          if ! lychee --no-progress --dump --scheme https --scheme http \
+            --include-fragments=anchor-only --base-url "$README_BASE_URL" \
+            --output "$RUNNER_TEMP/readme-links.txt" packages/local-runtime/README.md 2>"$errors" \
+            || [ -s "$errors" ]; then
+            cat "$errors" >&2
+            exit 1
+          fi
 
       - name: Check docs routes and collect external links
         working-directory: docs
         run: node --experimental-strip-types scripts/check-links.mjs "$RUNNER_TEMP/docs-links.html" "$RUNNER_TEMP/readme-links.txt"
 
       - name: Check npm README and site documentation links
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        with:
-          lycheeVersion: v0.24.2
-          token: ""
-          args: >-
-            --no-progress
-            --accept 200
-            --scheme https
-            --scheme http
-            --max-concurrency 4
-            --max-retries 3
-            --exclude-all-private
-            --include-fragments=anchor-only
-            --remap '(?i:^https?://github\.com/21nCo/skillplane)/(blob|tree)/(?:${{ github.base_ref }}${{ github.base_ref == github.event.repository.default_branch && '|HEAD' || '' }})/(.*)$ https://github.com/21nCo/skillplane/$1/${{ github.sha }}/$2'
-            "${{ runner.temp }}/docs-links.html"
+        env:
+          GITHUB_LINK_REMAP: >-
+            (?i:^https?://github\.com/21nCo/skillplane)/(blob|tree)/(?:${{ github.base_ref }}${{ github.base_ref == github.event.repository.default_branch && '|HEAD' || '' }})/(.*)$ https://github.com/21nCo/skillplane/$1/${{ github.sha }}/$2
+        run: >-
+          lychee --no-progress --accept 200 --scheme https --scheme http
+          --max-concurrency 4 --max-retries 3 --exclude-all-private
+          --include-fragments=anchor-only --remap "$GITHUB_LINK_REMAP"
+          "$RUNNER_TEMP/docs-links.html"

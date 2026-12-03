@@ -82,7 +82,7 @@ async function hasLocalTarget(parser, documents, target) {
     !(await stat(file).catch(() => undefined))?.isFile()
   )
     return false;
-  if (!needsAnchor || !/\.html?$/i.test(target.pathname)) return true;
+  if (!needsAnchor || !/\.html?$/i.test(fileURLToPath(file))) return true;
   const { anchors } = await parseDocument(parser, await readFile(file, "utf8"));
   return anchors.includes(anchor);
 }
