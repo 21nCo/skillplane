@@ -41,18 +41,20 @@ describe("browser security headers", () => {
     expect(source.headers.get("content-security-policy")).toBe(basePolicy);
   });
 
-  it.each([undefined, "https://app.posthog.com"])(
-    "allows the US ingest and asset origins for %s",
-    (host) => {
-      const response = withBrowserSecurityHeaders(html(), {
-        projectKey: "test-project-key",
-        host,
-      });
-      expect(response.headers.get("content-security-policy")).toBe(
-        "default-src 'self'; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com; object-src 'none'",
-      );
-    },
-  );
+  it.each([
+    [undefined, "us"],
+    ["https://app.posthog.com", "us"],
+    ["https://eu.posthog.com", "eu"],
+    ["https://eu-assets.i.posthog.com", "eu"],
+  ])("allows only the regional ingest and asset origins for %s", (host, region) => {
+    const response = withBrowserSecurityHeaders(html(), {
+      projectKey: "test-project-key",
+      host,
+    });
+    expect(response.headers.get("content-security-policy")).toBe(
+      `default-src 'self'; connect-src 'self' https://${region}.i.posthog.com https://${region}-assets.i.posthog.com; object-src 'none'`,
+    );
+  });
 
   it.each([
     { projectKey: "", host: "https://analytics.example.test" },
@@ -65,12 +67,15 @@ describe("browser security headers", () => {
     },
   );
 
-  it("preserves an explicit policy that forbids connections", () => {
-    const policy = "default-src 'self'; connect-src 'none'";
-    const response = withBrowserSecurityHeaders(html(policy), {
-      projectKey: "test-project-key",
-      host: "https://analytics.example.test",
-    });
-    expect(response.headers.get("content-security-policy")).toBe(policy);
-  });
+  it.each(["connect-src 'none'", "connect-src 'NONE'", "CONNECT-SRC"])(
+    "preserves a connection-denying %s directive",
+    (directive) => {
+      const policy = `default-src 'self'; ${directive}`;
+      const response = withBrowserSecurityHeaders(html(policy), {
+        projectKey: "test-project-key",
+        host: "https://analytics.example.test",
+      });
+      expect(response.headers.get("content-security-policy")).toBe(policy);
+    },
+  );
 });

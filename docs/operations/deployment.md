@@ -110,8 +110,9 @@ Product analytics are off when `POSTHOG_PROJECT_TOKEN` is unset or blank. To
 enable them, supply a project token separately. The renderer exposes it to the
 browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP Workers as a secret.
 The app serves a content security policy for the selected analytics origin.
-The hosted release workflow requires the token and configures the app
-proxy and MCP origin explicitly.
+Skillplane’s hosted release requires the token and sets the app proxy and MCP
+origin explicitly. Use the same inputs for a hosted recovery release from a
+local checkout.
 
 | Variable                                              | Purpose                                                                 |
 | ----------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -188,14 +189,24 @@ accepted.
 
 ## Release sequence
 
-Run the blocking app/MCP release sequence from the repository root:
+Run the blocking app/MCP release sequence from the repository root. For
+Skillplane’s hosted release, put `POSTHOG_PROJECT_TOKEN` in the process or
+`.env.production.local`. The hosted recovery sequence explicitly preserves the
+app proxy and checks the token before migration:
 
 ```bash
-pnpm deploy:check
-pnpm db:migrate:topology
-pnpm deploy:all
-pnpm smoke:production:release
+export PUBLIC_POSTHOG_HOST=https://user.skillplane.dev
+export POSTHOG_HOST=https://us.i.posthog.com
+node --env-file-if-exists=.env.production.local --input-type=module -e \
+  'import { requirePostHogProjectToken } from "./scripts/lib/production-deployment.mjs"; requirePostHogProjectToken();' &&
+  pnpm deploy:check &&
+  pnpm db:migrate:topology &&
+  pnpm deploy:all &&
+  pnpm smoke:production:release
 ```
+
+For a self-hosted release, run the same `pnpm` commands with the analytics
+settings described above.
 
 `pnpm deploy:check` also runs `pnpm test:worker`: it starts the built app Worker
 in workerd and runs a Git source provider snapshot there against a stubbed GitHub,

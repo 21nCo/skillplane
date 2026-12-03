@@ -56,4 +56,4 @@ The repository provides `deploy:app`, `deploy:mcp`, `deploy:all`, `smoke:product
 
 The app and MCP Workers leave product analytics off by default. Set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token to turn it on. The app uses `PUBLIC_POSTHOG_HOST` and the MCP Worker uses `POSTHOG_HOST`. Both default to `https://us.i.posthog.com` when the token is set.
 
-Set a custom host to an HTTPS origin. Use a DNS hostname or IPv4 address for `PUBLIC_POSTHOG_HOST` so the app can include it in its content security policy. The browser maps the legacy `https://app.posthog.com` address to `https://us.i.posthog.com`.
+Set a custom host to an HTTPS origin. Use a DNS hostname or IPv4 address for `PUBLIC_POSTHOG_HOST` so the app can include it in its content security policy. The browser maps the legacy `https://app.posthog.com` address to US ingest and regional PostHog UI and asset addresses to their own region’s ingest endpoint.

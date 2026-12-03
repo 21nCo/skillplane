@@ -1,7 +1,12 @@
 const defaultPostHogHost = "https://us.i.posthog.com";
 const cloudRegions = new Map([
   [defaultPostHogHost, "us"],
+  ["https://app.posthog.com", "us"],
+  ["https://us.posthog.com", "us"],
+  ["https://us-assets.i.posthog.com", "us"],
   ["https://eu.i.posthog.com", "eu"],
+  ["https://eu.posthog.com", "eu"],
+  ["https://eu-assets.i.posthog.com", "eu"],
 ]);
 const httpsAuthority = /^https:\/\/[^/\\?#@\s]+\/?$/iu;
 // Only host characters that keep the origin a single, exact CSP source.
@@ -32,7 +37,8 @@ export function postHogOrigin(value, bindingName = "PUBLIC_POSTHOG_HOST") {
     if (url.hostname.startsWith("[")) {
       throw new Error(`${bindingName} must use a DNS hostname or IPv4 address`);
     }
-    if (url.origin === "https://app.posthog.com") return defaultPostHogHost;
+    const region = postHogCloudRegion(url.origin);
+    if (region) return `https://${region}.i.posthog.com`;
   }
   return url.origin;
 }

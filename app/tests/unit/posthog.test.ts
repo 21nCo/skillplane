@@ -53,10 +53,14 @@ describe("PostHog browser configuration", () => {
     );
   });
 
-  it("maps the legacy PostHog Cloud browser alias to the US ingest origin", () => {
-    expect(explicitProductAnalyticsConfig("https://app.posthog.com").api_host).toBe(
-      "https://us.i.posthog.com",
-    );
+  it.each([
+    ["https://app.posthog.com", "https://us.i.posthog.com"],
+    ["https://us.posthog.com", "https://us.i.posthog.com"],
+    ["https://us-assets.i.posthog.com", "https://us.i.posthog.com"],
+    ["https://eu.posthog.com", "https://eu.i.posthog.com"],
+    ["https://eu-assets.i.posthog.com", "https://eu.i.posthog.com"],
+  ])("routes cloud alias %s to its regional ingest origin", (alias, origin) => {
+    expect(explicitProductAnalyticsConfig(alias).api_host).toBe(origin);
   });
 
   it("uses the configured HTTPS origin", () => {

@@ -11,10 +11,17 @@ function allowPostHogOrigin(headers: Headers, analytics: BrowserAnalyticsConfig)
 
   const directives = policy.split(";");
   const index = directives.findIndex((directive) =>
-    /^\s*connect-src(?:\s|$)/u.test(directive),
+    /^\s*connect-src(?:\s|$)/iu.test(directive),
   );
   const connect = directives[index];
-  if (!connect || connect.split(/\s+/u).includes("'none'")) return;
+  if (!connect) return;
+  const sources = connect.trim().split(/\s+/u).slice(1);
+  if (
+    sources.length === 0 ||
+    sources.some((source) => source.toLowerCase() === "'none'")
+  ) {
+    return;
+  }
 
   let origins: readonly string[];
   try {
