@@ -47,8 +47,11 @@ function exactFilter(
 }
 
 function dayTimestamp(value: string): number {
-  return /^\d{4}-\d{2}-\d{2}$/u.test(value)
-    ? Date.parse(`${value}T00:00:00.000Z`)
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/u.test(value)) return NaN;
+  const day = new Date(`${value}T00:00:00.000Z`);
+  const timestamp = day.getTime();
+  return Number.isFinite(timestamp) && day.toISOString().slice(0, 10) === value
+    ? timestamp
     : NaN;
 }
 

@@ -149,6 +149,14 @@ describe("context knowledge and shared note API", () => {
     });
     expect(outsiderQuery.ok).toBe(false);
     expect(await outsiderQuery.text()).not.toContain("Test agent");
+    for (const invalidDay of ["2026-02-30", "0000-01-01"]) {
+      const rows = await datafnRows(owner, owner.workspaceId, "analyticsSnapshots", {
+        select: ["snapshot"],
+        filters: { skillId: "", from: invalidDay, to: invalidDay },
+        limit: 1,
+      });
+      expect(rows).toEqual([]);
+    }
     for (const unsupported of [
       { count: true },
       { offset: 1 },
