@@ -311,7 +311,7 @@ fields.
 
 Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
 
-The CLI build checks that every bundled workspace package declares MIT and includes its own `LICENSE`. Bundled third-party libraries keep their own licences, which are included in the CLI's `dist/THIRD-PARTY-NOTICES.txt`.
+The CLI build checks that every bundled workspace package declares MIT and includes its own `LICENSE`. The MIT grant covers the code that 21n owns or has the right to license, including contributions made under the CLA. If you rebuild the CLI, follow the licences of the packages it contains. Bundled third-party libraries keep their own licences, which are included in the CLI's `dist/THIRD-PARTY-NOTICES.txt`.
 
 ### MIT packages
 
