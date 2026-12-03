@@ -45,7 +45,10 @@ const commandHelp = new Map([
     "profile list",
     "  profile list                         List named account profiles (no credentials)",
   ],
-  ["list", "  list                                 Show ordered visible catalog"],
+  [
+    "list",
+    "  list [--primary]                     List catalog IDs, optionally only from the primary workspace",
+  ],
   [
     "create",
     "  create FILE                          Create an initial published version in the primary workspace",
@@ -132,7 +135,13 @@ const commandHelp = new Map([
 ]);
 const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
-const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
+const booleanOptions = new Set([
+  "--live-only",
+  "--cache-only",
+  "--online",
+  "--force",
+  "--primary",
+]);
 
 function printHelp(path: readonly string[] = []): boolean {
   const [command, subcommand] = path;
@@ -216,6 +225,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const agent = requireValue(agentOption);
   if (git !== undefined && command !== "export")
     throw new RuntimeError("ARGUMENT_INVALID", "--git applies only to export");
+  if (flags.has("--primary") && command !== "list")
+    throw new RuntimeError("ARGUMENT_INVALID", "--primary applies only to list");
   if (flags.has("--force") && !["export", "rollback", "uninstall"].includes(command))
     throw new RuntimeError(
       "ARGUMENT_INVALID",
@@ -271,13 +282,18 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         } else throw new RuntimeError("UNKNOWN_COMMAND");
         break;
       }
-      case "list":
-        result = (await runtime.catalog(runtime.project(project))).map((i) => ({
+      case "list": {
+        const context = runtime.project(project);
+        const catalog = await runtime.catalog(
+          flags.has("--primary") ? { ...context, mounts: [] } : context,
+        );
+        result = catalog.map((i) => ({
           name: i.name,
           workspace: workspaceKey(i.provider.workspace),
           skillId: i.skillId,
         }));
         break;
+      }
       case "create":
         result = await runtime.create(
           runtime.project(project),
@@ -332,7 +348,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
             ) {
               throw new RuntimeError(
                 error.code,
-                `${error.message}\nPass the full ID (typically skill:<id>). Run skillplane list for skills or skillplane instructions list for instructions in your primary workspace.`,
+                `${error.message}\nIf you passed a slug, use the full ID (typically skill:<id>) from skillplane list --primary or skillplane instructions list.`,
               );
             }
             throw error;

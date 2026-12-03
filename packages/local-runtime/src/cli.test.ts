@@ -153,7 +153,9 @@ describe("packaged global CLI", () => {
       main([...context, "retrieve", "old-opaque-id", "test-version"]),
     ).rejects.toMatchObject({
       code: error.code,
-      message: expect.stringMatching(/^Cloud connection failed\n.*skillplane list/),
+      message: expect.stringMatching(
+        /^Cloud connection failed\nIf you passed a slug, .*skillplane list --primary/,
+      ),
     });
     expect(retrieve).toHaveBeenCalledWith("old-opaque-id", "test-version");
     await expect(main([...context, "retrieve", "skill:test-id"])).rejects.toBe(error);
@@ -213,6 +215,39 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", file);
     expect(created.skillId).toMatch(/^skill:/);
+    const missingMount = join(root, "missing-mount-project");
+    mkdirSync(missingMount);
+    writeFileSync(
+      join(missingMount, "skillplane.json"),
+      JSON.stringify({
+        ...config,
+        mounts: [
+          {
+            workspace: {
+              provider: "local",
+              id: "00000000-0000-4000-8000-000000000001",
+            },
+          },
+        ],
+      }),
+    );
+    const listPrimary = spawnSync(
+      process.execPath,
+      [
+        installed,
+        "list",
+        "--primary",
+        "--home",
+        join(root, "state"),
+        "--project",
+        missingMount,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(listPrimary.status).toBe(0);
+    expect(JSON.parse(listPrimary.stdout)).toEqual([
+      { name: "read", workspace: expect.any(String), skillId: created.skillId },
+    ]);
     const slug = spawnSync(
       process.execPath,
       ["--disable-warning=ExperimentalWarning", ...cliArgs("retrieve", "read")],

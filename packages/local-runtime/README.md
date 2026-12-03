@@ -68,8 +68,8 @@ skillplane retrieve "$skill_id"
 skillplane sync
 ```
 
-For an existing skill, run `skillplane list` and copy the `skillId` for the skill
-in your primary workspace. The full ID looks like
+For an existing skill, run `skillplane list --primary` and copy its `skillId`.
+The full ID looks like
 `skill:00000000-0000-4000-8000-000000000001`.
 Use `skillplane instructions list` to find IDs for instructions documents.
 
