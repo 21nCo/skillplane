@@ -34,6 +34,7 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm rebuild esbuild
           pnpm exec playwright install --with-deps chromium
+          pnpm brand
           pnpm --filter @skillplane/docs exec fumadocs-mdx
 
       - name: Check docs routes and collect external links
