@@ -60,7 +60,10 @@ describe("packaged global CLI", () => {
     expect(log).toHaveBeenCalledExactlyOnceWith(manifest.version);
   });
 
-  it("prints scoped help for the root and every command without creating state", () => {
+  it("prints scoped help for the root and every command without creating state", async () => {
+    const { main } = await import("./cli.js");
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
     const root = mkdtempSync(join(tmpdir(), "skillplane-cli-help-"));
     roots.push(root);
     const state = join(root, "unused-state");
@@ -92,31 +95,39 @@ describe("packaged global CLI", () => {
       "usage-consent",
     ];
     for (const flag of ["--help", "-h"]) {
-      const run = (command: string[]) =>
-        execFileSync(process.execPath, [cli, "--home", state, ...command, flag], {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-      const rootHelp = run([]);
+      const run = async (command: string[]) => {
+        log.mockClear();
+        await main(["--home", state, ...command, flag]);
+        expect(log).toHaveBeenCalledTimes(1);
+        return String(log.mock.calls[0]?.[0]);
+      };
+      const rootHelp = await run([]);
       expect(rootHelp).toContain("skillplane --version, skillplane -v");
       for (const command of commands) {
-        const text = run(command.split(" "));
+        const text = await run(command.split(" "));
         expect(rootHelp, command).toContain(`  ${command} `);
         expect(text, command).toContain(`  ${command} `);
         expect(text, command).not.toContain("--version");
         if (command !== "doctor")
           expect(text, command).not.toContain("  doctor [--online]");
       }
-      expect(run(["profile", "add"])).not.toContain("  profile list ");
-      expect(run(["help"])).toBe(rootHelp);
-      expect(run(["retrieve"])).toContain("--agent PRODUCT");
-      const exportHelp = run(["export", "--git", "./test-output"]);
-      expect(run(["--git", "./test-output", "export"])).toBe(exportHelp);
+      expect(await run(["profile", "add"])).not.toContain("  profile list ");
+      expect(await run(["help"])).toBe(rootHelp);
+      const retrieveHelp = await run(["retrieve"]);
+      expect(retrieveHelp).toContain("--agent PRODUCT");
+      expect(
+        execFileSync(process.execPath, [cli, "--home", state, "retrieve", flag], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trimEnd(),
+      ).toBe(retrieveHelp);
+      const exportHelp = await run(["export", "--git", "./test-output"]);
+      expect(await run(["--git", "./test-output", "export"])).toBe(exportHelp);
       expect(exportHelp).toContain("  export --git DIR [--force]");
       expect(exportHelp).not.toContain("  export SKILL_ID");
     }
     expect(existsSync(state)).toBe(false);
-  }, 30_000);
+  }, 15_000);
 
   it("installs and completes offline initialization, creation, invocation, export and diagnostics", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-")));
