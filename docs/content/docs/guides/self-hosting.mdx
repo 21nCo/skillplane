@@ -50,10 +50,12 @@ Production forces OTP authentication and uses separate production secrets. Befor
 
 Set `CLOUDFLARE_CONTROL_HYPERDRIVE_ID` to the control-plane Hyperdrive ID. The deploy scripts also accept `CLOUDFLARE_HYPERDRIVE_ID` for the control plane when the first variable is unset or blank. Set `SKILLPLANE_CELL_<REGION>_HYPERDRIVE_ID` for each cell in your topology, such as `SKILLPLANE_CELL_IN_SOUTH_HYPERDRIVE_ID`. Each connection points to its corresponding Postgres database.
 
-The production deployment and smoke commands supplied in the repository expect Skillplane’s hosted domains. A deployment on your own domains needs an adapted production topology validator and release smoke checks. Use independent production credentials for your deployment.
+The production deployment and smoke commands supplied in the repository expect Skillplane’s hosted domains. A deployment on your own domains needs an adapted production topology validator and release smoke checks. Use independent production credentials for your deployment. The [production deployment and recovery runbook](https://github.com/21nCo/skillplane/blob/HEAD/docs/operations/deployment.md) lists the available commands and their prerequisites.
 
 ### Optional PostHog analytics
 
-The app and MCP Workers leave product analytics off by default. Set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token to turn it on. The app uses `PUBLIC_POSTHOG_HOST` and the MCP Worker uses `POSTHOG_HOST`. The production topology renderer defaults both hosts to `https://us.i.posthog.com` when the token is set. If you configure the MCP Worker directly, supply both the token and `POSTHOG_HOST`.
+The app and MCP Workers leave product analytics off by default. For a topology deployment, set `POSTHOG_PROJECT_TOKEN` to your own PostHog project token. The renderer exposes the token to the app as `PUBLIC_POSTHOG_KEY` and supplies it to MCP as `POSTHOG_PROJECT_TOKEN`. It defaults the app’s `PUBLIC_POSTHOG_HOST` and MCP’s `POSTHOG_HOST` to `https://us.i.posthog.com` when the token is set.
+
+When configuring Workers directly, set `PUBLIC_POSTHOG_KEY` on the app and set `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` on MCP. The app uses the US ingest origin when `PUBLIC_POSTHOG_HOST` is unset.
 
 Set a custom host to an HTTPS origin. Use a DNS hostname or IPv4 address for `PUBLIC_POSTHOG_HOST` so the app can include it in its content security policy. The browser maps the legacy `https://app.posthog.com` address to US ingest and regional PostHog UI and asset addresses to their own region’s ingest endpoint.

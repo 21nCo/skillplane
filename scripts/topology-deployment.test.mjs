@@ -248,6 +248,7 @@ async function productionRenderOptions() {
     controlHyperdriveId: ids.control,
     publicBucketName: "test-public-bundles",
     publicTurnstileSiteKey: "test-only-site-key",
+    postHogProjectToken: "",
     write: false,
   };
 }
@@ -394,6 +395,7 @@ it("documents production Hyperdrive and optional analytics bindings", async () =
     "CLOUDFLARE_HYPERDRIVE_ID",
     "SKILLPLANE_CELL_IN_SOUTH_HYPERDRIVE_ID",
     "POSTHOG_PROJECT_TOKEN",
+    "PUBLIC_POSTHOG_KEY",
     "PUBLIC_POSTHOG_HOST",
     "POSTHOG_HOST",
   ]) {
