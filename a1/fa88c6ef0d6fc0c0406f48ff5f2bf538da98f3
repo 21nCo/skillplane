@@ -1,0 +1,27 @@
+docs/lib/layout.shared.tsx
+  s_bc8e1b6c4a5d13::t_ad94e0ef021ff1 3,32,37,42,49,57,65
+docs/scripts/check-links.mjs
+  s_bc8e1b6c4a5d13::t_ad94e0ef021ff1 11,91,120-127,129-131,136,145
+  s_bc8e1b6c4a5d13::t_cc28bc35b06ded 14-17,117-119
+  s_bc8e1b6c4a5d13::t_fd574228d039f1 13,128
+.github/workflows/documentation-links.yml
+  s_bc8e1b6c4a5d13::t_fd574228d039f1 15-16,42-57,60,76
+docs/lib/navigation-links.ts
+  s_bc8e1b6c4a5d13::t_ad94e0ef021ff1 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1fa88c6ef0d6fc0c0406f48ff5f2bf538da98f3",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
