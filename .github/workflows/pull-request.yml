@@ -127,6 +127,14 @@ jobs:
       - name: Generate framework types
         run: pnpm --filter @skillplane/app sync
 
+      - name: Verify Postgres API and OTP rate limits
+        env:
+          NODE_OPTIONS: --conditions=development
+        run: >-
+          pnpm exec vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000
+          packages/api/tests/integration/rate-limit.integration.test.ts
+          packages/auth/tests/integration/auth-otp.integration.test.ts
+
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 

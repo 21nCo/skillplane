@@ -31,7 +31,7 @@ describe("production rollback database safety", () => {
 
     assert.deepEqual(result, {
       immutableTableStateUnchanged: true,
-      operationalTablesAllowedToChange: ["api_rate_limits"],
+      operationalTablesAllowedToChange: ["api_rate_limits", "sf_kv"],
       operationalTableStateChanged: true,
     });
   });

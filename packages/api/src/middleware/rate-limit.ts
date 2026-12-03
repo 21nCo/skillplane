@@ -1,5 +1,6 @@
-import { consumeRateLimit } from "@skillplane/db";
+import { createAtomicPostgresRateLimiter } from "@skillplane/db";
 import type { MiddlewareHandler } from "hono";
+import type { Pool } from "pg";
 import type { ApiEnvironment } from "../context.js";
 import { failure } from "../envelopes.js";
 
@@ -16,7 +17,11 @@ export function rateLimitRouteKey(path: string): string {
   return path;
 }
 
-export function rateLimitMiddleware(): MiddlewareHandler<ApiEnvironment> {
+export function rateLimitMiddleware(limit = 240): MiddlewareHandler<ApiEnvironment> {
+  const limiters = new WeakMap<
+    Pool,
+    ReturnType<typeof createAtomicPostgresRateLimiter>
+  >();
   return async (context, next) => {
     const services = context.get("services");
     if (!services) {
@@ -36,11 +41,14 @@ export function rateLimitMiddleware(): MiddlewareHandler<ApiEnvironment> {
     const session = context.get("session");
     const servicePrincipal = context.get("servicePrincipal");
     const forwarded = context.req.header("cf-connecting-ip") ?? "unknown";
-    const decision = await consumeRateLimit(
-      services.controlDatabase.pool,
+    const pool = services.controlDatabase.pool;
+    let limiter = limiters.get(pool);
+    if (!limiter) {
+      limiter = createAtomicPostgresRateLimiter(pool, limit, 60);
+      limiters.set(pool, limiter);
+    }
+    const decision = await limiter(
       `${rateLimitRouteKey(context.req.path)}:${session?.actorId ?? servicePrincipal?.actorId ?? forwarded}`,
-      240,
-      60,
     );
     context.header("x-ratelimit-remaining", String(decision.remaining));
     if (!decision.allowed) {

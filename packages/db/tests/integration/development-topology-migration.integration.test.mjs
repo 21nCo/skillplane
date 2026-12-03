@@ -54,6 +54,7 @@ const controlRewound = [
   "0051_control_composition_visibility.sql",
   "0057_control_authfn_otp_email_index.sql",
   "0058_control_signup_from.sql",
+  "0059_control_atomic_kv.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -144,9 +145,11 @@ async function rewind() {
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
       DROP INDEX idx_authfn_otp_challenges_email_created_at;
+      DROP TABLE sf_kv;
       DELETE FROM skillplane_schema_migrations
        WHERE id IN ('0051_control_composition_visibility.sql',
-                    '0057_control_authfn_otp_email_index.sql');
+                    '0057_control_authfn_otp_email_index.sql',
+                    '0059_control_atomic_kv.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(
@@ -201,12 +204,12 @@ afterAll(async () => {
 });
 
 describe("development topology schema head", () => {
-  it("reports SCHEMA_BEHIND for each database behind head instead of CELL_TABLE_MISSING", async () => {
+  it("reports SCHEMA_BEHIND for each database behind head before checking ownership", async () => {
     await rewind();
     // The ownership check alone only sees the missing table.
     await assert.rejects(
       verifyDevelopmentTopologyDatabaseOwnership(topology()),
-      /^Error: CELL_TABLE_MISSING:in-south:skill_groups$/u,
+      /^Error: CONTROL_TABLE_MISSING:sf_kv$/u,
     );
     await assert.rejects(verifyDevelopmentTopologyDatabases(topology()), (error) => {
       assert.equal(
@@ -249,6 +252,9 @@ describe("development topology migration", () => {
       },
     });
     assert.ok(first.ownership.cells["us-east"].tableCount > 0);
+    assert.ok((await tables("control")).includes("sf_kv"));
+    assert.ok(!(await tables("in-south")).includes("sf_kv"));
+    assert.ok(!(await tables("us-east")).includes("sf_kv"));
     for (const [label, previous] of Object.entries(before)) {
       const after = await tables(label);
       assert.deepEqual(

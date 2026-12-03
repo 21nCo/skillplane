@@ -1,10 +1,55 @@
 import { createHash } from "node:crypto";
+import { createSqlAtomicKVStore } from "@superfunctions/db/adapters/sql-kv";
+import { createRateLimiter } from "@superfunctions/middleware/rate-limit";
 import type { Pool } from "pg";
 
 export interface RateLimitDecision {
   readonly allowed: boolean;
   readonly remaining: number;
   readonly retryAfterSeconds: number;
+}
+
+function fixedWindow(key: string, windowSeconds: number, now: Date) {
+  const epochSeconds = Math.floor(now.getTime() / 1000);
+  const startedSeconds = Math.floor(epochSeconds / windowSeconds) * windowSeconds;
+  return {
+    bucketHash: createHash("sha256").update(key).digest("hex"),
+    startedSeconds,
+    retryAfterSeconds: Math.max(1, startedSeconds + windowSeconds - epochSeconds),
+  };
+}
+
+export function createAtomicPostgresRateLimiter(
+  pool: Pool,
+  limit: number,
+  windowSeconds: number,
+) {
+  if (!Number.isInteger(limit) || limit < 1 || windowSeconds < 1) {
+    throw new Error("Rate-limit configuration must use positive integers");
+  }
+  const limiter = createRateLimiter({
+    algorithm: "fixed-window",
+    maxRequests: limit,
+    windowMs: windowSeconds * 1000,
+    atomicStore: createSqlAtomicKVStore({
+      dialect: "postgres",
+      query: async (sql, params) => (await pool.query(sql, params)).rows,
+    }),
+  });
+
+  return async (key: string, now = new Date()): Promise<RateLimitDecision> => {
+    const { bucketHash, startedSeconds, retryAfterSeconds } = fixedWindow(
+      key,
+      windowSeconds,
+      now,
+    );
+    // The epoch-aligned key preserves the existing window boundary, even when
+    // a request from the prior window is still waiting on the database.
+    const { allowed, remaining } = await limiter.check({
+      key: `${bucketHash}:${startedSeconds}`,
+    });
+    return { allowed, remaining, retryAfterSeconds };
+  };
 }
 
 export async function consumeRateLimit(
@@ -17,11 +62,13 @@ export async function consumeRateLimit(
   if (!Number.isInteger(limit) || limit < 1 || windowSeconds < 1) {
     throw new Error("Rate-limit configuration must use positive integers");
   }
-  const epochSeconds = Math.floor(now.getTime() / 1000);
-  const startedSeconds = Math.floor(epochSeconds / windowSeconds) * windowSeconds;
+  const { bucketHash, startedSeconds, retryAfterSeconds } = fixedWindow(
+    key,
+    windowSeconds,
+    now,
+  );
   const windowStartedAt = new Date(startedSeconds * 1000);
   const expiresAt = new Date((startedSeconds + windowSeconds * 2) * 1000);
-  const bucketHash = createHash("sha256").update(key).digest("hex");
   const result = await pool.query<{ request_count: number }>(
     `INSERT INTO api_rate_limits
        (bucket_hash, window_started_at, request_count, expires_at)
@@ -35,6 +82,6 @@ export async function consumeRateLimit(
   return {
     allowed: count <= limit,
     remaining: Math.max(0, limit - count),
-    retryAfterSeconds: Math.max(1, startedSeconds + windowSeconds - epochSeconds),
+    retryAfterSeconds,
   };
 }
