@@ -137,8 +137,20 @@ export async function signOut(): Promise<void> {
   }
 }
 
+function saveAuthState(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "QuotaExceededError")
+      throw error;
+    // Give authentication state priority over optional signup attribution.
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    sessionStorage.setItem(key, value);
+  }
+}
+
 export function saveOtpContext(context: OtpContext): void {
-  sessionStorage.setItem(OTP_CONTEXT_KEY, JSON.stringify(context));
+  saveAuthState(OTP_CONTEXT_KEY, JSON.stringify(context));
 }
 export function loadOtpContext(): OtpContext | null {
   const raw = sessionStorage.getItem(OTP_CONTEXT_KEY);
@@ -164,7 +176,7 @@ export function saveReturnTo(value: string | null): void {
     sessionStorage.removeItem(RETURN_TO_KEY);
     return;
   }
-  sessionStorage.setItem(RETURN_TO_KEY, value);
+  saveAuthState(RETURN_TO_KEY, value);
 }
 export function takeReturnTo(): string | null {
   const value = sessionStorage.getItem(RETURN_TO_KEY);

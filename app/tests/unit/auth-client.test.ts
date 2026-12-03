@@ -17,8 +17,12 @@ vi.mock("$lib/datafn/client.js", () => ({ resetWorkspaceDatafnClients }));
 import { SIGNUP_FROM_HEADER } from "@skillplane/auth/session";
 import {
   AuthClientError,
+  loadOtpContext,
+  saveOtpContext,
+  saveReturnTo,
   saveSignupFrom,
   signOut,
+  takeReturnTo,
   verifyOtp,
 } from "../../src/lib/auth/client.js";
 
@@ -36,6 +40,11 @@ afterEach(() => {
 describe("signup attribution", () => {
   const key = "skillplane.auth.signup-from";
   const otp = { email: "test-user@example.test", code: "000001" };
+  const otpContext = {
+    email: otp.email,
+    purpose: "sign-up",
+    expiresAt: 600_000,
+  } as const;
   const storage = new Map<string, string>();
   const fetch = vi.fn<typeof globalThis.fetch>();
 
@@ -97,6 +106,33 @@ describe("signup attribution", () => {
     await verifyOtp(otp);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["OTP context", () => saveOtpContext(otpContext), loadOtpContext, otpContext],
+    [
+      "return destination",
+      () => saveReturnTo("/workspaces"),
+      takeReturnTo,
+      "/workspaces",
+    ],
+  ] as const)(
+    "makes room for the %s when attribution fills the tab quota",
+    (_, save, load, value) => {
+      saveSignupFrom(["hero-b"]);
+      const setItem = vi
+        .spyOn(sessionStorage, "setItem")
+        .mockImplementation((name, data) => {
+          if (storage.has(key))
+            throw new DOMException("Test storage full", "QuotaExceededError");
+          storage.set(name, data);
+        });
+
+      save();
+      expect(storage.has(key)).toBe(false);
+      expect(load()).toEqual(value);
+      expect(setItem).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each(["getItem", "removeItem"] as const)(
     "preserves successful OTP when sessionStorage.%s fails",
