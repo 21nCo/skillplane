@@ -17,7 +17,15 @@ class SkillplaneDatafnReadError extends Error {
   }
 }
 
-const browserClients = new Map<string, SkillplaneDatafnClient>();
+interface RegionalReadClient {
+  readonly client: SkillplaneDatafnClient;
+  activeReads: number;
+  retired: boolean;
+  closing?: Promise<void>;
+}
+
+const browserClients = new Map<string, RegionalReadClient>();
+const liveRegionalClients = new Set<RegionalReadClient>();
 const canonicalUntil = new Map<string, number>();
 const recoverableRouteCodes = new Set([
   "DATAFN_ROUTE_BOOTSTRAP_UNAVAILABLE",
@@ -147,10 +155,30 @@ function createRegionalClient(workspaceId: string): SkillplaneDatafnClient {
 }
 
 export async function resetWorkspaceDatafnClients(): Promise<void> {
-  const clients = [...browserClients.values()];
   browserClients.clear();
   canonicalUntil.clear();
-  await Promise.all(clients.map((client) => client.destroy()));
+  await Promise.all([...liveRegionalClients].map(closeRegionalClient));
+}
+
+function acquireRegionalClient(workspaceId: string): RegionalReadClient {
+  const existing = browserClients.get(workspaceId);
+  if (existing) {
+    existing.activeReads++;
+    return existing;
+  }
+  const entry = {
+    client: createRegionalClient(workspaceId),
+    activeReads: 1,
+    retired: false,
+  };
+  browserClients.set(workspaceId, entry);
+  liveRegionalClients.add(entry);
+  return entry;
+}
+
+function closeRegionalClient(entry: RegionalReadClient): Promise<void> {
+  liveRegionalClients.delete(entry);
+  return (entry.closing ??= entry.client.destroy());
 }
 
 /** Only first-party reads use this boundary, so a failed regional read can be retried canonically. */
@@ -163,20 +191,19 @@ export async function withWorkspaceDatafnReadClient<T>(
     publicEnv.PUBLIC_DATAFN_DIRECT_ENABLED === "true" &&
     (canonicalUntil.get(workspaceId) ?? 0) <= Date.now();
   const started = performance.now();
-  const client = direct
-    ? (browserClients.get(workspaceId) ?? createRegionalClient(workspaceId))
-    : createCanonicalClient(workspaceId);
-  if (direct && !browserClients.has(workspaceId))
-    browserClients.set(workspaceId, client);
+  const regional = direct ? acquireRegionalClient(workspaceId) : null;
+  const client = regional?.client ?? createCanonicalClient(workspaceId);
   try {
     const result = await operation(client);
     report("total", direct ? "regional" : "gateway", started, 200);
     return result;
   } catch (cause) {
-    if (direct && routeFailure(cause)) {
-      browserClients.delete(workspaceId);
-      canonicalUntil.set(workspaceId, Date.now() + 30_000);
-      await client.destroy();
+    if (regional && routeFailure(cause)) {
+      if (browserClients.get(workspaceId) === regional) {
+        browserClients.delete(workspaceId);
+        canonicalUntil.set(workspaceId, Date.now() + 30_000);
+      }
+      regional.retired = true;
       const canonical = createCanonicalClient(workspaceId);
       try {
         const result = await operation(canonical);
@@ -190,6 +217,13 @@ export async function withWorkspaceDatafnReadClient<T>(
     }
     throw datafnError(cause);
   } finally {
-    if (!direct) await client.destroy();
+    if (!regional) {
+      await client.destroy();
+    } else {
+      regional.activeReads--;
+      if (regional.retired && regional.activeReads === 0) {
+        await closeRegionalClient(regional);
+      }
+    }
   }
 }

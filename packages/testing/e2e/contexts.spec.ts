@@ -75,8 +75,18 @@ test("@contexts exposes an actionable context-inventory error and retry state", 
 }) => {
   await authenticate(context);
   let fail = true;
-  await page.route("**/api/v1/skills/*/contexts*", async (route) => {
-    if (!fail) {
+  const legacyReads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "GET" &&
+      /^\/api\/v1\/skills\/[^/]+\/contexts/u.test(path)
+    ) {
+      legacyReads.push(path);
+    }
+  });
+  await page.route("**/datafn/query", async (route) => {
+    if (!fail || route.request().postDataJSON()?.resource !== "contextInventories") {
       await route.continue();
       return;
     }
@@ -107,6 +117,7 @@ test("@contexts exposes an actionable context-inventory error and retry state", 
   fail = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.locator(".inventory article").first()).toBeVisible();
+  expect(legacyReads).toEqual([]);
 });
 
 test("@contexts creates, amends, detects stale revisions, persists notes, archives, restores, and enforces viewer access", async ({
@@ -125,6 +136,16 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   const finalKnowledge =
     "# btnextjs\n\nUse Node 22. Cite current source, test output, and unresolved review threads.\n";
   const noteTitle = "Review conventions";
+  const contextPageLegacyReads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "GET" &&
+      /^\/api\/v1\/(?:skills\/[^/]+\/contexts|contexts\/|context-notes\/)/u.test(path)
+    ) {
+      contextPageLegacyReads.push(path);
+    }
+  });
 
   await page.goto(contextsPath());
   await page.getByRole("button", { name: "New context" }).click();
@@ -157,18 +178,25 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
     "data-surface",
     "context-create",
   );
-  await page.getByLabel("Initial shared knowledge").fill(initialKnowledge);
+  await page.getByTestId("markdown-editor-source").fill(initialKnowledge);
   await page
     .getByLabel("Learning summary")
     .fill("Captured the repository runtime and evidence standard");
   await page
     .getByLabel("Additional learning metadata (JSON)")
     .fill('{"confidence":"high","source":"maintainer"}');
+  const knowledgeQuery = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/datafn/query" &&
+      response.request().postDataJSON()?.resource === "skillContexts" &&
+      response.request().postDataJSON()?.select?.includes("currentKnowledge.*"),
+  );
   await page.getByRole("button", { name: "Create context" }).click();
 
   await expect(page).toHaveURL(
     new RegExp(`/contexts/${contextSlug}\\?created=true$`, "u"),
   );
+  expect((await knowledgeQuery).ok()).toBe(true);
   await expect(
     page.getByText("Context and immutable knowledge revision 1 were created"),
   ).toBeVisible();
@@ -212,7 +240,7 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
     "data-mode",
     "split",
   );
-  await knowledgeDialog.getByLabel("Shared knowledge Markdown").fill(finalKnowledge);
+  await knowledgeDialog.getByTestId("markdown-editor-source").fill(finalKnowledge);
   await knowledgeDialog
     .getByLabel("Learning summary")
     .fill("Added unresolved review-thread checks");
@@ -248,7 +276,7 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   await expect(knowledgeDialog).toBeHidden();
   await expect(page.getByText("Knowledge revision 2", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Amend knowledge" }).click();
-  await knowledgeDialog.getByLabel("Shared knowledge Markdown").fill(finalKnowledge);
+  await knowledgeDialog.getByTestId("markdown-editor-source").fill(finalKnowledge);
   await knowledgeDialog
     .getByLabel("Learning summary")
     .fill("Added unresolved review-thread checks");
@@ -270,7 +298,7 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
     "note",
   );
   await noteDialog
-    .getByLabel("Note Markdown")
+    .getByTestId("markdown-editor-source")
     .fill("Check `reviewThreads` before calling a review complete.");
   await noteDialog
     .getByLabel("Learning summary")
@@ -286,7 +314,7 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
   await noteCard.getByRole("button", { name: "Edit" }).click();
   const amendNoteDialog = page.getByRole("dialog", { name: "Amend shared note" });
   await amendNoteDialog
-    .getByLabel("Note Markdown")
+    .getByTestId("markdown-editor-source")
     .fill(
       "Check `reviewThreads`, resolve actionable threads, and report remaining blockers.",
     );
@@ -403,4 +431,5 @@ test("@contexts creates, amends, detects stale revisions, persists notes, archiv
     path: resolve(screenshotDirectory, "context-detail-mobile-light.png"),
     fullPage: true,
   });
+  expect(contextPageLegacyReads).toEqual([]);
 });

@@ -11,7 +11,10 @@ vi.mock("$env/dynamic/public", () => ({
 }));
 vi.mock("$lib/analytics/posthog.client.js", () => ({ capturePostHog }));
 
-import { resetWorkspaceDatafnClients } from "../../src/lib/datafn/client.js";
+import {
+  resetWorkspaceDatafnClients,
+  withWorkspaceDatafnReadClient,
+} from "../../src/lib/datafn/client.js";
 import { listSkills } from "../../src/lib/skills/api.js";
 
 const appOrigin = "https://skillplane-app.21n.dev";
@@ -25,6 +28,52 @@ afterEach(async () => {
 });
 
 describe("first-party regional DataFn read boundary", () => {
+  it("lets an in-flight regional operation finish after a sibling falls back", async () => {
+    vi.stubGlobal("window", { location: { origin: appOrigin } });
+    vi.stubGlobal("document", { cookie: "skillplane.csrf=csrf-token" });
+    const firstRead = Promise.withResolvers<undefined>();
+    const continueReading = Promise.withResolvers<undefined>();
+    let regionalReads = 0;
+    let canonicalReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), appOrigin);
+        if (url.pathname === "/api/v1/datafn/route") {
+          const now = Date.now();
+          return Response.json({
+            version: 1,
+            httpUrl: "https://skillplane-datafn-in-south.21n.dev/datafn",
+            ticket: "test-route-ticket",
+            expiresAt: now + 60_000,
+            renewAfter: now + 45_000,
+          });
+        }
+        if (url.origin === appOrigin) canonicalReads++;
+        else if (++regionalReads === 2) return new Response(null, { status: 502 });
+        return Response.json({ ok: true, result: { data: [], nextCursor: null } });
+      }),
+    );
+
+    const notes = withWorkspaceDatafnReadClient(workspaceId, async (client) => {
+      await client.contextNoteInventories.query({ limit: 1 });
+      firstRead.resolve(undefined);
+      await continueReading.promise;
+      return client.skillContexts.query({ limit: 1 });
+    });
+    try {
+      await Promise.race([firstRead.promise, notes]);
+      await withWorkspaceDatafnReadClient(workspaceId, (client) =>
+        client.contextKnowledgeRevisions.query({ limit: 1 }),
+      );
+    } finally {
+      continueReading.resolve(undefined);
+      await notes;
+    }
+    expect(canonicalReads).toBe(1);
+    expect(regionalReads).toBe(3);
+  });
+
   it("bootstraps once, omits cookies regionally, and renews after a placement mismatch", async () => {
     vi.stubGlobal("window", { location: { origin: appOrigin } });
     vi.stubGlobal("document", { cookie: "skillplane.csrf=csrf-token" });

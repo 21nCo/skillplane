@@ -411,6 +411,38 @@ const contextSelect = `
       ON current_knowledge.id = context.current_knowledge_revision_id
      AND current_knowledge.context_id = context.id`;
 
+export async function readSkillContexts(
+  pool: Pool,
+  workspaceId: string,
+  skillId: string,
+  archiveFilter: ContextArchiveFilter = "active",
+) {
+  const archive = parseContextArchiveFilter(archiveFilter);
+  const result = await pool.query<ContextRow>(
+    `${contextSelect}
+      JOIN skills skill
+        ON skill.id = context.skill_id
+       AND skill.workspace_id = context.workspace_id
+     WHERE context.workspace_id = $1
+       AND context.skill_id = $2
+       AND ($3 = 'all'
+         OR ($3 = 'active' AND context.archived_at IS NULL)
+         OR ($3 = 'archived' AND context.archived_at IS NOT NULL))
+     ORDER BY context.updated_at DESC, context.id`,
+    [workspaceId, skillId, archive],
+  );
+  if (result.rows.length === 0) {
+    const skill = await pool.query(
+      `SELECT 1 FROM skills WHERE id = $1 AND workspace_id = $2`,
+      [skillId, workspaceId],
+    );
+    if (skill.rowCount !== 1) {
+      throw new DomainError("CONTEXT_NOT_FOUND", "Skill contexts were not found", 404);
+    }
+  }
+  return result.rows.map(toContextRecord);
+}
+
 export class ContextService {
   constructor(
     readonly pool: Pool,
@@ -423,34 +455,12 @@ export class ContextService {
     readonly archive?: ContextArchiveFilter;
   }): Promise<readonly ContextRecord[]> {
     authorize(options.principal, "contexts:read");
-    const archive = parseContextArchiveFilter(options.archive ?? "active");
-    const result = await this.pool.query<ContextRow>(
-      `${contextSelect}
-        JOIN skills skill
-          ON skill.id = context.skill_id
-         AND skill.workspace_id = context.workspace_id
-       WHERE context.workspace_id = $1
-         AND context.skill_id = $2
-         AND ($3 = 'all'
-           OR ($3 = 'active' AND context.archived_at IS NULL)
-           OR ($3 = 'archived' AND context.archived_at IS NOT NULL))
-       ORDER BY context.updated_at DESC, context.id`,
-      [options.principal.workspaceId, options.skillId, archive],
+    return readSkillContexts(
+      this.pool,
+      options.principal.workspaceId,
+      options.skillId,
+      options.archive,
     );
-    if (result.rows.length === 0) {
-      const skill = await this.pool.query(
-        `SELECT 1 FROM skills WHERE id = $1 AND workspace_id = $2`,
-        [options.skillId, options.principal.workspaceId],
-      );
-      if (skill.rowCount !== 1) {
-        throw new DomainError(
-          "CONTEXT_NOT_FOUND",
-          "Skill contexts were not found",
-          404,
-        );
-      }
-    }
-    return result.rows.map(toContextRecord);
   }
 
   async get(options: {
