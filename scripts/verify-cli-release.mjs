@@ -26,7 +26,6 @@ const temporary = await mkdtemp(join(tmpdir(), "skillplane-cli-release-"));
 try {
   run("pnpm", ["--filter", "skillplane", "typecheck"]);
   run("pnpm", ["--filter", "skillplane", "test:unit"]);
-  run("pnpm", ["--filter", "skillplane", "build"]);
   run("pnpm", ["--filter", "skillplane", "pack", "--pack-destination", temporary]);
 
   const archives = (await readdir(temporary)).filter((file) => file.endsWith(".tgz"));

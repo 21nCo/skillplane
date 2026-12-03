@@ -39,7 +39,8 @@
     "build": "tsc --project tsconfig.json && node build.mjs",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "test:unit": "vitest run --exclude 'dist/**' src",
-    "bundle": "node build.mjs"
+    "bundle": "node build.mjs",
+    "prepack": "node build.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
