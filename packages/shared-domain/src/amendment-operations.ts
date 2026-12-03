@@ -54,6 +54,30 @@ function operationContent(operation: AmendmentFileOperation): string {
   return operation.contentBase64;
 }
 
+function parseOperationContent(
+  row: Record<string, unknown>,
+  operation: AmendmentFileOperationName,
+  field: string,
+): string | null {
+  const hasText = typeof row.content === "string";
+  const hasBase64 = typeof row.contentBase64 === "string";
+  if (operation === "delete" ? hasText || hasBase64 : hasText === hasBase64) {
+    throw new DomainError(
+      "VALIDATION_FAILED",
+      operation === "delete"
+        ? "Delete operations cannot include content"
+        : "Add and replace operations require exactly one content encoding",
+      400,
+      { field },
+    );
+  }
+  if (operation === "delete") return null;
+  const bytes = hasText
+    ? new TextEncoder().encode(row.content as string)
+    : decodeBase64(row.contentBase64 as string, `${field}.contentBase64`);
+  return btoa([...bytes].map((byte) => String.fromCodePoint(byte)).join(""));
+}
+
 export function parseAmendmentOperations(
   value: unknown,
 ): readonly AmendmentFileOperation[] {
@@ -130,35 +154,7 @@ export function parseAmendmentOperations(
         { field: `${field}.expectedSha256` },
       );
     }
-    const hasText = typeof row.content === "string";
-    const hasBase64 = typeof row.contentBase64 === "string";
-    if (operation === "delete" ? hasText || hasBase64 : hasText === hasBase64) {
-      throw new DomainError(
-        "VALIDATION_FAILED",
-        operation === "delete"
-          ? "Delete operations cannot include content"
-          : "Add and replace operations require exactly one content encoding",
-        400,
-        { field },
-      );
-    }
-    let contentBase64: string | null = null;
-    if (operation !== "delete") {
-      if (hasText) {
-        const encoded = new TextEncoder().encode(row.content as string);
-        contentBase64 = btoa(
-          [...encoded].map((byte) => String.fromCharCode(byte)).join(""),
-        );
-      } else {
-        const bytes = decodeBase64(
-          row.contentBase64 as string,
-          `${field}.contentBase64`,
-        );
-        contentBase64 = btoa(
-          [...bytes].map((byte) => String.fromCharCode(byte)).join(""),
-        );
-      }
-    }
+    const contentBase64 = parseOperationContent(row, operation, field);
     return { operation, path, expectedSha256: expected, contentBase64 };
   });
 }

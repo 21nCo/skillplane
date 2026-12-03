@@ -72,8 +72,13 @@ export function bundledLicenseNotices(metafile, packageRoot, repoRoot) {
       ].join("\n\n"),
     );
   }
+  const sortedNotices = [...thirdParty].sort((left, right) => {
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
+  });
   return (
-    ["Third-party notices for the Skillplane CLI", ...[...thirdParty].sort()].join(
+    ["Third-party notices for the Skillplane CLI", ...sortedNotices].join(
       "\n\n---\n\n",
     ) + "\n"
   );

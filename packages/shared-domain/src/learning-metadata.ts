@@ -143,6 +143,15 @@ function validateExtraValue(
   if (!value || typeof value !== "object") {
     invalid(`${field} contains an unsupported value`, field);
   }
+  return validateExtraObject(value, field, depth, keyCounter);
+}
+
+function validateExtraObject(
+  value: object,
+  field: string,
+  depth: number,
+  keyCounter: { count: number },
+): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
     keyCounter.count += 1;
