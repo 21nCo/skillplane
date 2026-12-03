@@ -12,8 +12,6 @@ jobs:
   documentation-links:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      DOCS_LINK_PATTERN: '^https?://skillplane\.dev/docs(?:[/?#]|$)'
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,7 +37,7 @@ jobs:
           pnpm brand
           pnpm --filter @skillplane/docs exec fumadocs-mdx
 
-      - name: Extract docs routes linked from the npm README
+      - name: Extract npm README links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           lycheeVersion: v0.24.2
@@ -47,17 +45,18 @@ jobs:
           format: compact
           checkbox: false
           failIfEmpty: false
-          output: "${{ runner.temp }}/readme-docs-links.txt"
+          output: "${{ runner.temp }}/readme-links.txt"
           args: >-
             --dump
             --scheme https
             --scheme http
-            --include '${{ env.DOCS_LINK_PATTERN }}'
+            --include-fragments=anchor-only
+            --base-url 'https://github.com/21nCo/skillplane/blob/${{ github.sha }}/packages/local-runtime/README.md'
             packages/local-runtime/README.md
 
       - name: Check docs routes and collect external links
         working-directory: docs
-        run: node --experimental-strip-types scripts/check-links.mjs "$RUNNER_TEMP/docs-links.html" "$RUNNER_TEMP/readme-docs-links.txt"
+        run: node --experimental-strip-types scripts/check-links.mjs "$RUNNER_TEMP/docs-links.html" "$RUNNER_TEMP/readme-links.txt"
 
       - name: Check npm README and site documentation links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
@@ -73,8 +72,5 @@ jobs:
             --max-retries 3
             --exclude-all-private
             --include-fragments=anchor-only
-            --exclude '${{ env.DOCS_LINK_PATTERN }}'
-            --base-url 'https://github.com/21nCo/skillplane/blob/${{ github.sha }}/packages/local-runtime/README.md'
             --remap '(?i:^https?://github\.com/21nCo/skillplane)/(blob|tree)/(?:${{ github.base_ref }}${{ github.base_ref == github.event.repository.default_branch && '|HEAD' || '' }})/(.*)$ https://github.com/21nCo/skillplane/$1/${{ github.sha }}/$2'
-            packages/local-runtime/README.md
             "${{ runner.temp }}/docs-links.html"
