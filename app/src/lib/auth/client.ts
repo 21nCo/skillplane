@@ -99,24 +99,30 @@ export async function verifyOtp(input: {
       sessionMode: "cookie",
     }),
   );
-  // Deliver the value before navigation can start another workspace request.
-  const signupFrom = parseSignupFrom(sessionStorage.getItem(SIGNUP_FROM_KEY));
+  await deliverSignupFrom();
+  await resetDatafnClientsBestEffort();
+}
+
+async function deliverSignupFrom(): Promise<void> {
   try {
-    if (signupFrom) {
-      await apiRequest("/api/v1/workspaces", {
-        headers: { [SIGNUP_FROM_HEADER]: signupFrom },
-        signal: AbortSignal.timeout(10_000),
-      });
+    try {
+      const signupFrom = parseSignupFrom(sessionStorage.getItem(SIGNUP_FROM_KEY));
+      if (signupFrom) {
+        // Deliver before navigation can start another workspace request.
+        await apiRequest("/api/v1/workspaces", {
+          headers: { [SIGNUP_FROM_HEADER]: signupFrom },
+          signal: AbortSignal.timeout(10_000),
+        });
+      }
+    } finally {
+      sessionStorage.removeItem(SIGNUP_FROM_KEY);
     }
   } catch {
     // The app can still load workspaces normally if attribution delivery fails.
     console.error(
       JSON.stringify({ component: "app", event: "auth.signup_from.delivery.failed" }),
     );
-  } finally {
-    sessionStorage.removeItem(SIGNUP_FROM_KEY);
   }
-  await resetDatafnClientsBestEffort();
 }
 
 export async function getSession(): Promise<BrowserSession | null> {
@@ -168,9 +174,10 @@ export function takeReturnTo(): string | null {
 
 export function saveSignupFrom(values: readonly string[]): void {
   const signupFrom = values.length === 1 ? parseSignupFrom(values[0]) : null;
-  if (signupFrom) {
-    sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
-  } else {
+  try {
     sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    if (signupFrom) sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
+  } catch {
+    // Attribution storage is optional for sign-in.
   }
 }

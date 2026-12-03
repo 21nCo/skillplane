@@ -86,6 +86,32 @@ describe("signup attribution", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("continues sign-in when saving attribution exceeds the tab storage quota", async () => {
+    saveSignupFrom(["nav-none"]);
+    vi.spyOn(sessionStorage, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Test storage quota exceeded", "QuotaExceededError");
+    });
+
+    expect(() => saveSignupFrom(["hero-b"])).not.toThrow();
+    expect(storage.has(key)).toBe(false);
+    await verifyOtp(otp);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["getItem", "removeItem"] as const)(
+    "preserves successful OTP when sessionStorage.%s fails",
+    async (method) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      saveSignupFrom(["hero-b"]);
+      vi.spyOn(sessionStorage, method).mockImplementationOnce(() => {
+        throw new DOMException("Test storage unavailable", "SecurityError");
+      });
+
+      await expect(verifyOtp(otp)).resolves.toBeUndefined();
+      expect(resetWorkspaceDatafnClients).toHaveBeenCalledOnce();
+    },
+  );
+
   it("sends the header once after OTP succeeds, then clears it", async () => {
     saveSignupFrom(["hero-b"]);
     let storedAtDelivery: string | undefined;
