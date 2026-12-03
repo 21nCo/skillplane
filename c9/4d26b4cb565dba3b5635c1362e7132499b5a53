@@ -1,0 +1,30 @@
+app/src/lib/server/security-headers.ts
+  s_bc8e1b6c4a5d13::t_3671861811666a 14,17-24
+docs/content/docs/guides/self-hosting.mdx
+  s_bc8e1b6c4a5d13::t_3671861811666a 59
+docs/operations/deployment.md
+  s_bc8e1b6c4a5d13::t_3ce610e5ae3bb1 113-115,192-195,198-205,208-209
+  s_bc8e1b6c4a5d13::t_1a317438aa2896 210
+app/src/lib/analytics/posthog-origin.mjs
+  s_bc8e1b6c4a5d13::t_3671861811666a 4-6,8-9,40-41
+app/tests/unit/posthog.test.ts
+  s_bc8e1b6c4a5d13::t_3671861811666a 56-63
+app/tests/unit/security-headers.test.ts
+  s_bc8e1b6c4a5d13::t_3671861811666a 44-57,70-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c94d26b4cb565dba3b5635c1362e7132499b5a53",
+  "prompts": {},
+  "sessions": {
+    "s_bc8e1b6c4a5d13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23881-fb6d-7da2-b8ea-f17076f94562",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
