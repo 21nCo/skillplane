@@ -106,10 +106,13 @@ Run `pnpm production:secrets:init` once to generate strong independent
 does not print values, rejects duplicate or weak existing assignments, refuses
 symlinks, and enforces mode `0600`.
 
-Supply the existing `POSTHOG_PROJECT_TOKEN` separately; the initializer does
-not generate credentials for external services. The renderer exposes that
-project token to the browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP
-Worker as a secret.
+Product analytics are off when `POSTHOG_PROJECT_TOKEN` is unset or blank. To
+enable them, supply a project token separately. The renderer exposes it to the
+browser as `PUBLIC_POSTHOG_KEY` and supplies it to the MCP Workers as a secret.
+The app serves a content security policy for the selected analytics origin.
+Skillplane’s hosted release requires the token and sets the app proxy and MCP
+origin explicitly. Use the same inputs for a hosted recovery release from a
+local checkout.
 
 | Variable                                              | Purpose                                                                 |
 | ----------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -119,8 +122,9 @@ Worker as a secret.
 | `SKILLPLANE_BACKUP_ENCRYPTION_KEY`                    | At least 32 characters; encrypts logical backups before they reach disk |
 | `AUTHFN_SECRET`                                       | AuthFn signing and tenancy secret, at least 32 characters               |
 | `OAUTH_TOKEN_PEPPER`                                  | OAuth token hashing pepper, at least 32 characters                      |
-| `POSTHOG_PROJECT_TOKEN`                               | Existing PostHog project token used by browser and MCP analytics        |
-| `POSTHOG_HOST`                                        | Optional local MCP override; production uses the canonical US host      |
+| `POSTHOG_PROJECT_TOKEN`                               | Optional project token that enables browser and MCP analytics           |
+| `PUBLIC_POSTHOG_HOST`                                 | App analytics HTTPS origin, default `https://us.i.posthog.com`          |
+| `POSTHOG_HOST`                                        | MCP analytics HTTPS origin, default `https://us.i.posthog.com`          |
 | `TURNSTILE_SECRET_KEY`                                | Production Turnstile secret, at least 32 characters                     |
 | `PUBLIC_TURNSTILE_SITE_KEY`                           | Public site key for the production widget                               |
 | `SKILLPLANE_RELEASE_TAG`                              | Optional stable release label; generated when omitted                   |
@@ -185,14 +189,25 @@ accepted.
 
 ## Release sequence
 
-Run the blocking app/MCP release sequence from the repository root:
+Run the blocking app/MCP release sequence from the repository root. For
+Skillplane’s hosted release, put `POSTHOG_PROJECT_TOKEN` in the process or
+`.env.production.local`. The hosted recovery sequence explicitly preserves the
+app proxy and checks the token before migration:
 
 ```bash
-pnpm deploy:check
-pnpm db:migrate:topology
-pnpm deploy:all
-pnpm smoke:production:release
+export PUBLIC_POSTHOG_HOST=https://user.skillplane.dev
+export POSTHOG_HOST=https://us.i.posthog.com
+node --env-file-if-exists=.env.production.local --input-type=module -e \
+  'import { requirePostHogProjectToken } from "./scripts/lib/production-deployment.mjs"; requirePostHogProjectToken();' &&
+  pnpm deploy:check &&
+  pnpm db:migrate:topology &&
+  pnpm deploy:all &&
+  pnpm smoke:production:release
 ```
+
+These production commands and smoke checks use Skillplane’s hosted public
+authorities. A deployment with independent domains needs an adapted production
+topology validator and release smoke checks.
 
 `pnpm deploy:check` also runs `pnpm test:worker`: it starts the built app Worker
 in workerd and runs a Git source provider snapshot there against a stubbed GitHub,
@@ -269,13 +284,13 @@ The commands enforce these boundaries:
 - Worker secrets are written to a mode-`0600` temporary JSON file, supplied to
   `wrangler deploy --secrets-file`, and deleted in a `finally` block. They are
   never written to Wrangler source configuration or `.conduct`. The app
-  receives AuthFn, OAuth, and Turnstile secrets; MCP receives the OAuth pepper
-  and PostHog project token. The app also receives the public PostHog project
-  key and `https://user.skillplane.dev` proxy host as non-secret variables.
-  The browser SDK keeps `https://us.posthog.com` as its UI host, as required by
-  PostHog. MCP traffic does not use the browser proxy and receives the canonical
-  PostHog ingestion host as a non-secret variable. MCP does not receive Email
-  Service or Turnstile bindings.
+  receives AuthFn, OAuth, and Turnstile secrets. MCP receives the OAuth pepper.
+  When analytics are enabled, the app also receives the public project key and
+  `PUBLIC_POSTHOG_HOST`, and the MCP Workers receive the project token and
+  `POSTHOG_HOST`. Skillplane’s hosted app uses `https://user.skillplane.dev` as
+  its browser proxy, and hosted MCP Workers use `https://us.i.posthog.com` for
+  ingestion. The browser SDK keeps `https://us.posthog.com` as its UI host.
+  The app handles Email Service and Turnstile bindings.
 - Deployment order is app, then MCP. On a first deployment, each Worker receives
   an identical rollback baseline followed by a distinct release version.
 - The blocking release smoke and rollback rehearsal cover only the app and MCP
@@ -371,9 +386,11 @@ pnpm verify:rollback:production
 
 Do not accept production traffic until every command passes and the provider
 dashboards show healthy database-provider backups, Cloudflare Email Service onboarding,
-both application Custom Domains as active, and the PostHog proxy as live. In the
-browser network panel, trigger an explicit product event, confirm its request to
-`user.skillplane.dev` returns `200`, and confirm the event appears in PostHog.
+and both application Custom Domains as active. If product analytics are enabled,
+trigger a product event and use the browser network panel to verify that the
+request to the configured app analytics origin returns `200`. Confirm the event
+appears in the configured PostHog project. Skillplane's hosted deployment uses
+`https://user.skillplane.dev` for this check.
 Verify the independently managed landing zone route from its own workspace.
 The repository-level `pnpm smoke:production:topology` command may be used as a
 cross-system confirmation, but landing repair and rollback remain owned by that

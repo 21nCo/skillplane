@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import {
   createCloudflareTopologyConfigs,
@@ -230,9 +231,7 @@ describe("multi-cell Cloudflare topology adapter", () => {
   });
 });
 
-it("reports bucket identities and build metadata on every generated Worker", async (t) => {
-  const { renderTopologyDeploymentConfigs } =
-    await import("./render-topology-config.mjs");
+async function productionRenderOptions() {
   const manifest = await readProductionTopology();
   const cells = Object.fromEntries(
     manifest.cells.map((cell, index) => [
@@ -243,6 +242,21 @@ it("reports bucket identities and build metadata on every generated Worker", asy
       },
     ]),
   );
+  return {
+    manifest,
+    cells,
+    controlHyperdriveId: ids.control,
+    publicBucketName: "test-public-bundles",
+    publicTurnstileSiteKey: "test-only-site-key",
+    postHogProjectToken: "",
+    write: false,
+  };
+}
+
+it("reports bucket identities and build metadata on every generated Worker", async (t) => {
+  const { renderTopologyDeploymentConfigs } =
+    await import("./render-topology-config.mjs");
+  const options = await productionRenderOptions();
   const tag = "skillplane-cloudflare-v0.0.0-test";
   const originalTag = process.env.SKILLPLANE_RELEASE_TAG;
   t.after(() => {
@@ -254,19 +268,14 @@ it("reports bucket identities and build metadata on every generated Worker", asy
     encoding: "utf8",
   }).trim();
   const rendered = await renderTopologyDeploymentConfigs({
-    manifest,
-    cells,
-    controlHyperdriveId: ids.control,
-    publicBucketName: "test-public-bundles",
-    publicTurnstileSiteKey: "test-only-site-key",
-    postHogProjectToken: "test-only-analytics-token",
-    write: false,
+    ...options,
+    postHogProjectToken: "",
   });
   assert.equal(rendered.buckets.public, "test-public-bundles");
   assert.deepEqual(
     rendered.buckets.cells,
     Object.fromEntries(
-      Object.entries(cells).map(([region, cell]) => [region, cell.bucketName]),
+      Object.entries(options.cells).map(([region, cell]) => [region, cell.bucketName]),
     ),
   );
   const builtAt = rendered.outputs[0].config.vars.SKILLPLANE_BUILT_AT;
@@ -286,5 +295,111 @@ it("reports bucket identities and build metadata on every generated Worker", asy
           ? [rendered.buckets.public, rendered.buckets.cells[output.regionId]]
           : [rendered.buckets.cells[output.regionId]];
     assert.deepEqual(names, expected.sort());
+  }
+});
+
+const projectToken = `phc_${"t".repeat(32)}`;
+for (const { name, settings, appHost, mcpHost } of [
+  {
+    name: "without analytics when the project token is empty",
+    settings: {
+      postHogProjectToken: "",
+      publicPostHogHost: "test-unused-app-host",
+      postHogHost: "test-unused-mcp-host",
+    },
+    appHost: undefined,
+    mcpHost: undefined,
+  },
+  {
+    name: "with the US analytics default for both Workers",
+    settings: {
+      postHogProjectToken: projectToken,
+      publicPostHogHost: "",
+      postHogHost: "",
+    },
+    appHost: "https://us.i.posthog.com",
+    mcpHost: "https://us.i.posthog.com",
+  },
+  {
+    name: "with the configured app and MCP analytics origins",
+    settings: {
+      postHogProjectToken: projectToken,
+      publicPostHogHost: "https://app-analytics.example.test",
+      postHogHost: "https://mcp-analytics.example.test",
+    },
+    appHost: "https://app-analytics.example.test",
+    mcpHost: "https://mcp-analytics.example.test",
+  },
+]) {
+  it(`renders production ${name}`, async () => {
+    const { renderTopologyDeploymentConfigs } =
+      await import("./render-topology-config.mjs");
+    const rendered = await renderTopologyDeploymentConfigs({
+      ...(await productionRenderOptions()),
+      ...settings,
+    });
+    const app = rendered.outputs.find(({ id }) => id === "gateway:app");
+    assert.equal(
+      app.config.vars.PUBLIC_POSTHOG_KEY,
+      appHost ? projectToken : undefined,
+    );
+    assert.equal(app.config.vars.PUBLIC_POSTHOG_HOST, appHost);
+    for (const output of rendered.outputs.filter(({ kind }) => kind === "mcp")) {
+      assert.equal(output.config.vars.POSTHOG_HOST, mcpHost);
+    }
+  });
+}
+
+it("rejects a nonempty invalid analytics project token", async () => {
+  const { renderTopologyDeploymentConfigs } =
+    await import("./render-topology-config.mjs");
+  const options = await productionRenderOptions();
+  await assert.rejects(
+    renderTopologyDeploymentConfigs({
+      ...options,
+      postHogProjectToken: "test-invalid-token",
+    }),
+    /POSTHOG_PROJECT_TOKEN must be a valid PostHog project token/u,
+  );
+});
+
+it("uses the legacy control Hyperdrive ID when the primary binding is blank", async (t) => {
+  const primary = process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID;
+  const legacy = process.env.CLOUDFLARE_HYPERDRIVE_ID;
+  t.after(() => {
+    if (primary === undefined) delete process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID;
+    else process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID = primary;
+    if (legacy === undefined) delete process.env.CLOUDFLARE_HYPERDRIVE_ID;
+    else process.env.CLOUDFLARE_HYPERDRIVE_ID = legacy;
+  });
+  const { renderTopologyDeploymentConfigs } =
+    await import("./render-topology-config.mjs");
+  const { controlHyperdriveId, ...options } = await productionRenderOptions();
+  process.env.CLOUDFLARE_CONTROL_HYPERDRIVE_ID = "";
+  process.env.CLOUDFLARE_HYPERDRIVE_ID = controlHyperdriveId;
+
+  const { outputs } = await renderTopologyDeploymentConfigs(options);
+  const gateway = outputs.find(({ id }) => id === "gateway:app");
+  assert.ok(gateway.config.hyperdrive.some(({ id }) => id === controlHyperdriveId));
+});
+
+it("documents production Hyperdrive and optional analytics bindings", async () => {
+  const guide = await readFile(
+    new URL("../docs/content/docs/guides/self-hosting.mdx", import.meta.url),
+    "utf8",
+  );
+  assert.match(guide, /Cloudflare Hyperdrive/u);
+  assert.match(guide, /Disable query caching/u);
+  assert.match(guide, /### Optional PostHog analytics/u);
+  for (const name of [
+    "CLOUDFLARE_CONTROL_HYPERDRIVE_ID",
+    "CLOUDFLARE_HYPERDRIVE_ID",
+    "SKILLPLANE_CELL_IN_SOUTH_HYPERDRIVE_ID",
+    "POSTHOG_PROJECT_TOKEN",
+    "PUBLIC_POSTHOG_KEY",
+    "PUBLIC_POSTHOG_HOST",
+    "POSTHOG_HOST",
+  ]) {
+    assert.ok(guide.includes(`\`${name}\``), `Self-hosting guide must cover ${name}`);
   }
 });

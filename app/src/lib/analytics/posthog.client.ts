@@ -5,7 +5,10 @@ import type {
   PostHog,
   Properties,
 } from "posthog-js/dist/module.full.no-external";
-import { explicitProductAnalyticsConfig } from "./posthog.config.js";
+import {
+  explicitProductAnalyticsConfig,
+  routePostHogRequests,
+} from "./posthog.config.js";
 
 let initialization: Promise<PostHog | undefined> | undefined;
 let missingKeyWarned = false;
@@ -13,7 +16,7 @@ let missingKeyWarned = false;
 export function initializePostHog(): Promise<PostHog | undefined> {
   if (!browser) return Promise.resolve(undefined);
 
-  const projectKey = env.PUBLIC_POSTHOG_KEY;
+  const projectKey = env.PUBLIC_POSTHOG_KEY?.trim();
   if (!projectKey) {
     if (dev && !missingKeyWarned) {
       console.warn(
@@ -26,6 +29,7 @@ export function initializePostHog(): Promise<PostHog | undefined> {
 
   initialization ??= import("posthog-js/dist/module.full.no-external")
     .then(({ default: posthog }) => {
+      routePostHogRequests(posthog.requestRouter);
       posthog.init(projectKey, explicitProductAnalyticsConfig(env.PUBLIC_POSTHOG_HOST));
       return posthog;
     })

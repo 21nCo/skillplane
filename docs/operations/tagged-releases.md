@@ -57,6 +57,11 @@ the canonical production URL and the control-plane URL, matching the topology
 deployment invariant. `WORKSPACE_ROUTING_KEYS` is the complete JSON keyring
 required by `deployment/topology.production.json`.
 
+The hosted deploy step sets `PUBLIC_POSTHOG_HOST` to
+`https://user.skillplane.dev` for the app's proxy and `POSTHOG_HOST` to
+`https://us.i.posthog.com` for MCP. The production environment provides the
+`POSTHOG_PROJECT_TOKEN` secret.
+
 The CLI publishes through npm trusted publishing (OIDC). The `skillplane`
 package's trusted publisher on npm is GitHub Actions with repository
 `21nCo/skillplane`, workflow `publish-tag.yml` and environment `production`.

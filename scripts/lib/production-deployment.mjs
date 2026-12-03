@@ -17,8 +17,6 @@ export const productionStateDirectory = resolve(root, ".data", "production");
 export const productionBucket = "skillplane-skill-bundles";
 export const productionIssuer = "https://app.skillplane.dev";
 export const productionResource = "https://mcp.skillplane.dev/mcp";
-export const productionPostHogHost = "https://us.i.posthog.com";
-export const productionPostHogProxyHost = "https://user.skillplane.dev";
 
 export const workers = Object.freeze({
   app: {
@@ -90,6 +88,10 @@ export function requirePostHogProjectToken(value = process.env.POSTHOG_PROJECT_T
     throw new Error("POSTHOG_PROJECT_TOKEN must be a valid PostHog project token");
   }
   return normalized;
+}
+
+export function optionalPostHogProjectToken(value = process.env.POSTHOG_PROJECT_TOKEN) {
+  return value?.trim() ? requirePostHogProjectToken(value) : undefined;
 }
 
 const turnstileTestKeyPattern = /^[123]x0{10,}/iu;
