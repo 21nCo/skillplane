@@ -1,0 +1,21 @@
+packages/datafn/src/read-projections.ts
+  s_8ecb86cd75e9ab::t_42206c88f32ab0 50-54
+packages/api/tests/integration/contexts.integration.test.ts
+  s_8ecb86cd75e9ab::t_42206c88f32ab0 152-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5662438cb13828b35032f8593ff2325cac4ea383",
+  "prompts": {},
+  "sessions": {
+    "s_8ecb86cd75e9ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23917-2597-7d53-9555-3afa97d49487",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
