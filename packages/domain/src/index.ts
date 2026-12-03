@@ -15,6 +15,7 @@ export * from "./projection-events.js";
 export * from "./publication.js";
 export * from "./reviews.js";
 export * from "./search.js";
+export * from "./signed-cursor.js";
 export * from "./service-principals.js";
 export * from "./skill-versions.js";
 export * from "./skills.js";

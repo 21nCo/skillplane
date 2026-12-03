@@ -1,8 +1,12 @@
-import { stableJson } from "@skillplane/storage";
 import type { Pool } from "pg";
 import { authorize } from "./authorization.js";
 import { DomainError } from "./errors.js";
 import type { Principal } from "./principal.js";
+import {
+  decodeSignedCursor,
+  encodeSignedCursor,
+  rankedCursorBoundary,
+} from "./signed-cursor.js";
 import type { SkillKind, SkillVisibility } from "./skills.js";
 import {
   SKILL_ARCHIVE_FILTERS,
@@ -10,14 +14,6 @@ import {
   parseSkillKind,
   type SkillArchiveFilter,
 } from "./skills.js";
-
-interface SearchCursorPayload {
-  readonly version: 1;
-  readonly filterHash: string;
-  readonly score: string;
-  readonly id: string;
-  readonly expiresAt: number;
-}
 
 export interface SkillSearchResult {
   readonly id: string;
@@ -59,121 +55,6 @@ interface SearchRow {
   readonly created_at: Date;
   readonly updated_at: Date;
   readonly score: string;
-}
-
-function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-function decodeBase64Url(value: string): Uint8Array {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-  try {
-    const decoded = Uint8Array.from(atob(padded), (character) =>
-      character.charCodeAt(0),
-    );
-    if (encodeBase64Url(decoded) !== value) {
-      throw new Error("non-canonical base64url");
-    }
-    return decoded;
-  } catch {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-}
-
-async function hmacKey(secret: string): Promise<CryptoKey> {
-  if (secret.length < 32) {
-    throw new DomainError(
-      "CURSOR_INVALID",
-      "Search cursor configuration is unavailable",
-      500,
-    );
-  }
-  return crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"],
-  );
-}
-
-async function filterHash(value: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(stableJson(value));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return encodeBase64Url(new Uint8Array(digest));
-}
-
-async function signCursor(
-  payload: SearchCursorPayload,
-  secret: string,
-): Promise<string> {
-  const body = new TextEncoder().encode(stableJson(payload));
-  const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), body);
-  return `${encodeBase64Url(body)}.${encodeBase64Url(new Uint8Array(signature))}`;
-}
-
-async function parseCursor(
-  cursor: string,
-  secret: string,
-  expectedFilterHashes: readonly string[],
-  now: Date,
-): Promise<SearchCursorPayload> {
-  const parts = cursor.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-  const body = decodeBase64Url(parts[0]);
-  const signature = decodeBase64Url(parts[1]);
-  const bodyInput = new Uint8Array(body.byteLength);
-  bodyInput.set(body);
-  const signatureInput = new Uint8Array(signature.byteLength);
-  signatureInput.set(signature);
-  const valid = await crypto.subtle.verify(
-    "HMAC",
-    await hmacKey(secret),
-    signatureInput,
-    bodyInput,
-  );
-  if (!valid) {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-  } catch {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    (value as { version?: unknown }).version !== 1 ||
-    typeof (value as { filterHash?: unknown }).filterHash !== "string" ||
-    typeof (value as { score?: unknown }).score !== "string" ||
-    !/^\d+$/.test((value as { score: string }).score) ||
-    typeof (value as { id?: unknown }).id !== "string" ||
-    typeof (value as { expiresAt?: unknown }).expiresAt !== "number"
-  ) {
-    throw new DomainError("CURSOR_INVALID", "Search cursor is invalid", 400);
-  }
-  const payload = value as SearchCursorPayload;
-  if (payload.expiresAt <= now.getTime()) {
-    throw new DomainError("CURSOR_INVALID", "Search cursor has expired", 400);
-  }
-  if (!expectedFilterHashes.includes(payload.filterHash)) {
-    throw new DomainError(
-      "CURSOR_FILTER_MISMATCH",
-      "Search cursor does not match the current filters",
-      400,
-    );
-  }
-  return payload;
 }
 
 function normalizeSearchInput(options: {
@@ -264,26 +145,6 @@ export function normalizePublicSearchInput(options: {
   };
 }
 
-function searchScope(options: {
-  readonly principal?: Principal | null;
-  readonly workspaceId?: string;
-  readonly groupId?: string;
-  readonly sourceId?: string;
-}): string {
-  if (options.principal) {
-    const group = options.groupId ? `:group:${options.groupId}` : "";
-    const source = options.sourceId ? `:source:${options.sourceId}` : "";
-    return `workspace:${options.principal.workspaceId}${group}${source}`;
-  }
-  if (options.groupId || options.sourceId)
-    throw new DomainError(
-      "AUTHENTICATION_REQUIRED",
-      "Group and source discovery require workspace membership",
-      401,
-    );
-  return options.workspaceId ? `public-workspace:${options.workspaceId}` : "public";
-}
-
 export class SkillSearchService {
   constructor(
     private readonly pool: Pool,
@@ -357,25 +218,32 @@ export class SkillSearchService {
     }
     const normalized = normalizeSearchInput({ ...options, allowEmptyQuery });
     const kind = options.kind === undefined ? null : parseSkillKind(options.kind);
-    const scope = searchScope(options);
-    const filters = {
-      query: normalized.query,
-      tags: normalized.tags,
-      visibility: normalized.visibility,
-      archive: normalized.archive,
-      scope,
+    if (!options.principal && (options.groupId || options.sourceId)) {
+      throw new DomainError(
+        "AUTHENTICATION_REQUIRED",
+        "Group and source discovery require workspace membership",
+        401,
+      );
+    }
+    const workspaceId = options.principal?.workspaceId ?? options.workspaceId ?? null;
+    const cursorScope = {
+      purpose: "skill_search",
+      workspaceId,
+      filters: {
+        query: normalized.query,
+        tags: normalized.tags,
+        visibility: normalized.visibility,
+        archive: normalized.archive,
+        audience: options.principal ? "workspace" : "public",
+        groupId: options.groupId ?? null,
+        sourceId: options.sourceId ?? null,
+        kind,
+      },
     };
-    // An all-kinds search binds "*", so only a cursor issued before kinds
-    // existed hashes without kind. Every artifact was then a skill, so that
-    // cursor continues a skill or all-kinds search, never an instructions one.
-    const digest = await filterHash({ ...filters, kind: kind ?? "*" });
     const now = options.now ?? new Date();
     const cursor = options.cursor
-      ? await parseCursor(
-          options.cursor,
-          this.cursorSecret,
-          kind === "instructions" ? [digest] : [digest, await filterHash(filters)],
-          now,
+      ? rankedCursorBoundary(
+          await decodeSignedCursor(this.cursorSecret, options.cursor, cursorScope, now),
         )
       : null;
     const document = options.principal
@@ -392,7 +260,6 @@ export class SkillSearchService {
          AND skill.visibility = 'public'
          AND skill.archived_at IS NULL
          AND skill.current_published_version_id IS NOT NULL`;
-    const workspaceId = options.principal?.workspaceId ?? options.workspaceId ?? null;
     const result = await this.pool.query<SearchRow>(
       `WITH authorized AS MATERIALIZED (
          SELECT skill.id, skill.workspace_id, skill.slug, skill.name,
@@ -501,15 +368,11 @@ export class SkillSearchService {
     return {
       skills,
       nextCursor: boundary
-        ? await signCursor(
-            {
-              version: 1,
-              filterHash: digest,
-              score: boundary.score,
-              id: boundary.id,
-              expiresAt: now.getTime() + 15 * 60 * 1000,
-            },
+        ? await encodeSignedCursor(
             this.cursorSecret,
+            cursorScope,
+            { score: boundary.score, id: boundary.id },
+            now,
           )
         : null,
     };
