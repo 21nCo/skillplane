@@ -1,0 +1,19 @@
+docs/tests/canonical.test.mjs
+  s_0dff47d00b1459::t_f7062054f40032 35-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3ca825853a1af6ae9edf8fa5b3b7db349a35f83",
+  "prompts": {},
+  "sessions": {
+    "s_0dff47d00b1459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa59d1e7-1fdb-4953-99ef-dd83f86946a8",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
