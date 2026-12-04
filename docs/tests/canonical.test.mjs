@@ -30,5 +30,8 @@ test("the docs page metadata sets the canonical from the page URL", () => {
     new URL("../app/(docs)/[[...slug]]/page.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /alternates:\s*\{\s*canonical:\s*canonicalDocsUrl\(page\.url\)/);
+  // The helper's result is used exactly as returned: nothing appended or wrapped
+  // (a trailing "/" would make the index canonical redirect).
+  assert.match(source, /\balternates:\s*\{\s*canonical:\s*canonicalDocsUrl\(page\.url\)\s*,?\s*\}/);
+  assert.equal(source.match(/canonical\s*:/g)?.length, 1, "exactly one canonical in the docs page metadata");
 });
