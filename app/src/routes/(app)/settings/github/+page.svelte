@@ -5,8 +5,8 @@
   import {
     githubInstallHref,
     githubSetupErrorMessage,
+    listAllGitHubRepositories,
     listGitHubInstallations,
-    listGitHubRepositories,
     unbindGitHubInstallation,
     type GitHubInstallation,
     type GitHubRepository,
@@ -38,12 +38,22 @@
     store.active?.role === "owner" || store.active?.role === "admin",
   );
 
+  // Each workspace visit and each load gets a number, so a response from an
+  // earlier visit or load never updates the current view.
+  let visit = 0;
+  let generation = 0;
+  let shownFor: string | null = null;
+  let connectedId: string | null = null;
+
   // The install callback returns here with the outcome in the query string.
   $effect(() => {
     const connected = page.url.searchParams.get("github_connected");
     const failed = page.url.searchParams.get("github_error");
     if (!connected && !failed) return;
-    if (connected) notice = "GitHub installation connected.";
+    if (connected) {
+      notice = "GitHub installation connected.";
+      connectedId = connected;
+    }
     if (failed)
       actionError = githubSetupErrorMessage(
         failed,
@@ -53,43 +63,64 @@
   });
 
   $effect(() => {
-    if (store.activeId) void load();
+    const workspaceId = store.activeId;
+    if (!workspaceId) return;
+    if (shownFor !== null && shownFor !== workspaceId) {
+      notice = actionError = connectedId = null;
+      unbindTarget = null;
+      visit += 1;
+    }
+    shownFor = workspaceId;
+    void load();
   });
 
   async function load() {
     const workspaceId = store.activeId;
     if (!workspaceId) return;
+    const g = ++generation;
     loading = true;
     error = null;
     try {
       const data = await listGitHubInstallations(workspaceId);
-      if (workspaceId !== store.activeId) return;
+      if (g !== generation) return;
       installations = data.installations;
       installable = data.installable;
       repositories = {};
       truncated = {};
+      // The callback binds to the workspace the install started from, which
+      // may not be the one active in this browser now.
+      if (
+        connectedId &&
+        !data.installations.some((i) => String(i.installationId) === connectedId)
+      )
+        notice = "GitHub installation connected to the workspace you started from.";
+      connectedId = null;
       for (const installation of data.installations)
         if (installation.status === "active")
-          void loadRepositories(workspaceId, installation.installationId);
+          void loadRepositories(g, workspaceId, installation.installationId);
     } catch (caught) {
-      error =
-        caught instanceof Error
-          ? caught.message
-          : "GitHub installations could not be loaded.";
+      if (g === generation)
+        error =
+          caught instanceof Error
+            ? caught.message
+            : "GitHub installations could not be loaded.";
     } finally {
-      loading = false;
+      if (g === generation) loading = false;
     }
   }
 
-  async function loadRepositories(workspaceId: string, installationId: number) {
+  async function loadRepositories(
+    g: number,
+    workspaceId: string,
+    installationId: number,
+  ) {
     try {
-      const data = await listGitHubRepositories(workspaceId, installationId);
-      if (workspaceId === store.activeId) {
-        repositories = { ...repositories, [installationId]: data.repositories };
-        truncated = { ...truncated, [installationId]: data.truncated };
-      }
+      const data = await listAllGitHubRepositories(workspaceId, installationId);
+      if (g !== generation) return;
+      repositories = { ...repositories, [installationId]: data.repositories };
+      truncated = { ...truncated, [installationId]: data.truncated };
     } catch (caught) {
-      if (workspaceId === store.activeId)
+      if (g === generation)
         repositories = {
           ...repositories,
           [installationId]:
@@ -104,22 +135,25 @@
     const workspaceId = store.activeId;
     const target = unbindTarget;
     if (!workspaceId || !target || unbinding) return;
+    const v = visit;
     unbinding = true;
     actionError = null;
     try {
       const result = await unbindGitHubInstallation(workspaceId, target.installationId);
+      if (v !== visit) return;
       notice =
         result.sourcesMarked > 0
           ? `${target.accountLogin} was disconnected. ${String(result.sourcesMarked)} source${result.sourcesMarked === 1 ? "" : "s"} now need reconnecting.`
           : `${target.accountLogin} was disconnected.`;
-      unbindTarget = null;
+      if (unbindTarget === target) unbindTarget = null;
       await load();
     } catch (caught) {
+      if (v !== visit) return;
       actionError =
         caught instanceof Error
           ? caught.message
           : "The installation could not be disconnected.";
-      unbindTarget = null;
+      if (unbindTarget === target) unbindTarget = null;
     } finally {
       unbinding = false;
     }
@@ -226,7 +260,9 @@
                     {/each}
                   </ul>
                   {#if truncated[installation.installationId]}
-                    <span>More repositories are available on GitHub than are listed.</span>
+                    <span
+                      >More repositories are available on GitHub than are listed.</span
+                    >
                   {/if}
                 {/if}
               </div>
@@ -380,6 +416,13 @@
     display: grid;
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 40rem) {
+    .installation-row {
+      flex-wrap: wrap;
+    }
   }
 
   .empty-wrap {

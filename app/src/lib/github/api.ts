@@ -44,15 +44,32 @@ export function unbindGitHubInstallation(workspaceId: string, installationId: nu
   );
 }
 
-export function listGitHubRepositories(workspaceId: string, installationId: number) {
-  return apiRequest<{
-    repositories: GitHubRepository[];
-    truncated: boolean;
-    nextCursor: string | null;
-  }>(
-    `${base(workspaceId)}/installations/${String(installationId)}/repositories`,
+export function listGitHubRepositories(
+  workspaceId: string,
+  installationId: number,
+  cursor: string | null = null,
+) {
+  const page = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  return apiRequest<{ repositories: GitHubRepository[]; nextCursor: string | null }>(
+    `${base(workspaceId)}/installations/${String(installationId)}/repositories${page}`,
     { headers: { "x-skillplane-workspace-id": workspaceId } },
   );
+}
+
+/** Follows `nextCursor` for up to ten pages; `truncated` when more remain. */
+export async function listAllGitHubRepositories(
+  workspaceId: string,
+  installationId: number,
+) {
+  const repositories: GitHubRepository[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page += 1) {
+    const r = await listGitHubRepositories(workspaceId, installationId, cursor);
+    repositories.push(...r.repositories);
+    cursor = r.nextCursor;
+    if (!cursor) break;
+  }
+  return { repositories, truncated: cursor !== null };
 }
 
 const SETUP_ERRORS: Readonly<Record<string, string>> = {
@@ -74,16 +91,12 @@ const SETUP_ERRORS: Readonly<Record<string, string>> = {
   AUTHENTICATION_REQUIRED: "Sign in again, then connect GitHub.",
 };
 
-const SETUP_REASONS: Readonly<Record<string, string>> = {
-  members_permission_required:
-    "Accept the GitHub App's Members: read permission for this organization on GitHub, then connect again.",
-  not_admin:
-    "Only an owner of this GitHub account or an admin of this organization can connect it.",
-};
-
 /** A readable message for the error code (and hint) the install callback returns. */
 export function githubSetupErrorMessage(code: string, reason?: string | null): string {
   const message = SETUP_ERRORS[code] ?? "GitHub could not be connected. Try again.";
-  const hint = reason ? SETUP_REASONS[reason] : undefined;
-  return hint ? `${message} ${hint}` : message;
+  if (reason === "members_permission_required")
+    return `${message} Accept the App's Members: read permission on GitHub first.`;
+  return reason === "not_admin"
+    ? `${message} Only an account owner or organization admin can connect it.`
+    : message;
 }

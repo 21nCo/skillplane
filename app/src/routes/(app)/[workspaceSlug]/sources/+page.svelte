@@ -12,8 +12,8 @@
     type Run,
   } from "$lib/sources/api.js";
   import {
+    listAllGitHubRepositories,
     listGitHubInstallations,
-    listGitHubRepositories,
     type GitHubInstallation,
     type GitHubRepository,
   } from "$lib/github/api.js";
@@ -44,7 +44,12 @@
     installationId = $state(""),
     repositories = $state<GitHubRepository[]>([]),
     repositoryChoice = $state(""),
-    repositoryError = $state("");
+    repositoryError = $state(""),
+    repositoriesTruncated = $state(false);
+  // The URL and branch the repository picker filled in, cleared with the pick
+  // while the user has not edited them.
+  let pickedUrl: string | null = null,
+    pickedRef: string | null = null;
   let available = $state<{ id: string; name: string; slug: string }[]>([]),
     bindQuery = $state("");
   // Each workspace keeps one creation key until the page has selected the source
@@ -149,12 +154,19 @@
     repositories = [];
     repositoryChoice = "";
     repositoryError = "";
+    repositoriesTruncated = false;
+    if (pickedUrl !== null && repositoryUrl === pickedUrl) repositoryUrl = "";
+    if (pickedRef !== null && ref === pickedRef) ref = "HEAD";
+    pickedUrl = pickedRef = null;
     if (!workspace || !value) return;
     const id = workspace.id,
       g = generation;
     try {
-      const r = await listGitHubRepositories(id, Number(value));
-      if (current(id, g) && installationId === value) repositories = r.repositories;
+      const r = await listAllGitHubRepositories(id, Number(value));
+      if (current(id, g) && installationId === value) {
+        repositories = r.repositories;
+        repositoriesTruncated = r.truncated;
+      }
     } catch (e) {
       if (current(id, g) && installationId === value)
         repositoryError =
@@ -165,8 +177,11 @@
     repositoryChoice = fullName;
     const repository = repositories.find((r) => r.fullName === fullName);
     if (!repository) return;
-    repositoryUrl = repository.url;
-    if (repository.defaultBranch && ref === "HEAD") ref = repository.defaultBranch;
+    repositoryUrl = pickedUrl = repository.url;
+    if (ref === "HEAD" || ref === pickedRef) {
+      ref = repository.defaultBranch ?? "HEAD";
+      pickedRef = ref;
+    }
   }
   async function save(
     archived = Boolean(selected?.source.archivedAt),
@@ -213,8 +228,25 @@
     const w = workspace.id,
       g = generation,
       s = selected.source.id;
-    const r = await sourceRequest<Run>(w, `/${encodeURIComponent(s)}/preview`, "POST");
-    if (current(w, g) && selectedSource(s)) preview = r;
+    try {
+      const r = await sourceRequest<Run>(
+        w,
+        `/${encodeURIComponent(s)}/preview`,
+        "POST",
+      );
+      if (current(w, g) && selectedSource(s)) preview = r;
+    } finally {
+      // A preview records or clears auth_failed; show the source's new state.
+      void sourceRequest<SourceDetail>(w, `/${encodeURIComponent(s)}`)
+        .then((r) => {
+          if (current(w, g) && selected && selectedSource(s))
+            selected = {
+              ...selected,
+              source: { ...selected.source, authStatus: r.source.authStatus },
+            };
+        })
+        .catch(() => undefined);
+    }
   }
   async function apply() {
     if (!workspace || !selected || !preview) return;
@@ -288,6 +320,8 @@
       repositories = [];
       repositoryChoice = "";
       repositoryError = "";
+      repositoriesTruncated = false;
+      pickedUrl = pickedRef = null;
       const id = workspace.id,
         g = generation;
       if (canManage) void loadInstallations(id, g);
@@ -371,7 +405,11 @@
             value: r.fullName,
             label: `${r.fullName}${r.private ? " (private)" : ""}`,
           }))}
-        />{#if repositoryError}<p role="alert">{repositoryError}</p>{/if}{/if}
+        />{#if repositoryError}<p role="alert">
+            {repositoryError}
+          </p>{/if}{#if repositoriesTruncated}<p>
+            Not every repository is listed; enter the URL of one that is missing below.
+          </p>{/if}{/if}
       <Input
         label="Repository URL"
         bind:value={repositoryUrl}
