@@ -32,6 +32,7 @@
   let notice = $state<string | null>(null);
   let actionError = $state<string | null>(null);
   let unbindTarget = $state<GitHubInstallation | null>(null);
+  let heading = $state<HTMLElement>();
   let unbinding = $state(false);
 
   const canManage = $derived(
@@ -87,8 +88,7 @@
       installable = data.installable;
       repositories = {};
       truncated = {};
-      // The callback binds to the workspace the install started from, which
-      // may not be the one active in this browser now.
+      // The callback binds the workspace the install started from, not the active one.
       if (
         connectedId &&
         !data.installations.some((i) => String(i.installationId) === connectedId)
@@ -147,6 +147,7 @@
           : `${target.accountLogin} was disconnected.`;
       if (unbindTarget === target) unbindTarget = null;
       await load();
+      if (v === visit) heading?.focus();
     } catch (caught) {
       if (v !== visit) return;
       actionError =
@@ -174,7 +175,7 @@
   <header class="page-header">
     <div>
       <p class="eyebrow">Workspace settings</p>
-      <h1>GitHub</h1>
+      <h1 tabindex="-1" bind:this={heading}>GitHub</h1>
       <p>
         Connect the Skillplane GitHub App so Git sources in {store.active?.name} can read
         private repositories.
@@ -285,26 +286,24 @@
   {/if}
 </main>
 
-{#if unbindTarget}
-  <Dialog
-    open
-    title="Disconnect this installation?"
-    description={`Sources reading ${unbindTarget.accountLogin} repositories are kept with their skills and history, and report auth_failed until the installation is connected again. The App stays installed on GitHub.`}
-    onOpenChange={(open) => {
-      if (!open) unbindTarget = null;
-    }}
-  >
-    {#snippet footer()}
-      <Button onclick={() => (unbindTarget = null)}>Cancel</Button>
-      <Button
-        variant="danger"
-        loading={unbinding}
-        disabled={unbinding}
-        onclick={() => void unbind()}>Disconnect installation</Button
-      >
-    {/snippet}
-  </Dialog>
-{/if}
+<Dialog
+  open={unbindTarget !== null}
+  title="Disconnect this installation?"
+  description={`Sources reading ${unbindTarget?.accountLogin ?? ""} repositories are kept with their skills and history, and report auth_failed until the installation is connected again. The App stays installed on GitHub.`}
+  onOpenChange={(open) => {
+    if (!open) unbindTarget = null;
+  }}
+>
+  {#snippet footer()}
+    <Button onclick={() => (unbindTarget = null)}>Cancel</Button>
+    <Button
+      variant="danger"
+      loading={unbinding}
+      disabled={unbinding}
+      onclick={() => void unbind()}>Disconnect installation</Button
+    >
+  {/snippet}
+</Dialog>
 
 <style>
   .page {

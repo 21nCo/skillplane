@@ -46,8 +46,7 @@
     repositoryChoice = $state(""),
     repositoryError = $state(""),
     repositoriesTruncated = $state(false);
-  // The URL and branch the repository picker filled in, cleared with the pick
-  // while the user has not edited them.
+  // The URL and branch the repository picker filled in, unless since edited.
   let pickedUrl: string | null = null,
     pickedRef: string | null = null,
     picks = 0;
@@ -238,7 +237,6 @@
       );
       if (current(w, g) && selectedSource(s)) preview = r;
     } finally {
-      // A preview records or clears auth_failed; show the source's new state.
       void sourceRequest<SourceDetail>(w, `/${encodeURIComponent(s)}`)
         .then((r) => {
           if (current(w, g) && selected && selectedSource(s))
