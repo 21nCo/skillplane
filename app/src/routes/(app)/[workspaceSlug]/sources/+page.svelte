@@ -11,6 +11,12 @@
     type SourceDetail,
     type Run,
   } from "$lib/sources/api.js";
+  import {
+    listAllGitHubRepositories,
+    listGitHubInstallations,
+    type GitHubInstallation,
+    type GitHubRepository,
+  } from "$lib/github/api.js";
   const store = useWorkspaceStore();
   const workspace = $derived(
     store.workspaces.find((w) => w.slug === page.params.workspaceSlug) ?? null,
@@ -32,6 +38,17 @@
     error = $state("");
   let bindPath = $state(""),
     bindSkillId = $state("");
+  // Private repositories come from the workspace's active GitHub App
+  // installations; "" reads a public repository anonymously.
+  let installations = $state<GitHubInstallation[]>([]),
+    installationId = $state(""),
+    repositories = $state<GitHubRepository[]>([]),
+    repositoryChoice = $state(""),
+    repositoryError = $state(""),
+    repositoriesTruncated = $state(false);
+  // The URL the repository picker filled in, cleared with the pick unless edited.
+  let pickedUrl: string | null = null,
+    picks = 0;
   let available = $state<{ id: string; name: string; slug: string }[]>([]),
     bindQuery = $state("");
   // Each workspace keeps one creation key until the page has selected the source
@@ -112,7 +129,56 @@
     }
   }
   function config() {
-    return { repositoryUrl, ref, refPolicy, path: singlePath ? path : null };
+    return {
+      repositoryUrl,
+      ref,
+      refPolicy,
+      path: singlePath ? path : null,
+      ...(installationId && !selected
+        ? { installationId: Number(installationId) }
+        : {}),
+    };
+  }
+  async function loadInstallations(id: string, g: number) {
+    try {
+      const r = await listGitHubInstallations(id);
+      if (current(id, g))
+        installations = r.installations.filter((i) => i.status === "active");
+    } catch {
+      if (current(id, g)) installations = [];
+    }
+  }
+  async function chooseInstallation(value: string) {
+    installationId = value;
+    repositories = [];
+    repositoryChoice = "";
+    repositoryError = "";
+    repositoriesTruncated = false;
+    if (pickedUrl !== null && repositoryUrl === pickedUrl) repositoryUrl = "";
+    pickedUrl = null;
+    const p = ++picks;
+    if (!workspace || !value) return;
+    const id = workspace.id,
+      g = generation;
+    try {
+      const r = await listAllGitHubRepositories(id, Number(value));
+      if (current(id, g) && p === picks) {
+        repositories = r.repositories;
+        repositoriesTruncated = r.truncated;
+      }
+    } catch (e) {
+      if (current(id, g) && p === picks)
+        repositoryError =
+          e instanceof Error ? e.message : "Repositories could not be loaded";
+    }
+  }
+  function chooseRepository(fullName: string) {
+    repositoryChoice = fullName;
+    pickedUrl = null;
+    const repository = repositories.find((r) => r.fullName === fullName);
+    if (!repository) return;
+    // The branch stays as entered; HEAD follows the repository's default branch.
+    repositoryUrl = pickedUrl = repository.url;
   }
   async function save(
     archived = Boolean(selected?.source.archivedAt),
@@ -159,8 +225,24 @@
     const w = workspace.id,
       g = generation,
       s = selected.source.id;
-    const r = await sourceRequest<Run>(w, `/${encodeURIComponent(s)}/preview`, "POST");
-    if (current(w, g) && selectedSource(s)) preview = r;
+    try {
+      const r = await sourceRequest<Run>(
+        w,
+        `/${encodeURIComponent(s)}/preview`,
+        "POST",
+      );
+      if (current(w, g) && selectedSource(s)) preview = r;
+    } finally {
+      void sourceRequest<SourceDetail>(w, `/${encodeURIComponent(s)}`)
+        .then((r) => {
+          if (current(w, g) && selected && selectedSource(s))
+            selected = {
+              ...selected,
+              source: { ...selected.source, authStatus: r.source.authStatus },
+            };
+        })
+        .catch(() => undefined);
+    }
   }
   async function apply() {
     if (!workspace || !selected || !preview) return;
@@ -229,8 +311,16 @@
       bindPath = "";
       bindSkillId = "";
       available = [];
+      installations = [];
+      installationId = "";
+      repositories = [];
+      repositoryChoice = "";
+      repositoryError = "";
+      repositoriesTruncated = false;
+      pickedUrl = null;
       const id = workspace.id,
         g = generation;
+      if (canManage) void loadInstallations(id, g);
       void load().catch((e: unknown) => {
         if (current(id, g))
           error = e instanceof Error ? e.message : "Sources could not be loaded";
@@ -245,8 +335,9 @@
 <main class="sources-page">
   <h1>Git sources</h1>
   <p>
-    Connect public GitHub repositories to import one skill directory or every discovered
-    skill. Preview the commit before applying changes.
+    Connect public GitHub repositories, or private ones through a connected GitHub App
+    installation, to import one skill directory or every discovered skill. Preview the
+    commit before applying changes.
   </p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if canManage}<Button
@@ -260,6 +351,7 @@
         refPolicy = "track";
         path = "";
         singlePath = false;
+        void chooseInstallation("");
         if (workspace) creationKeys[workspace.id] = undefined;
       }}>New source</Button
     >{/if}
@@ -286,9 +378,38 @@
       }}
     >
       <h2>{selected ? "Source settings" : "Add source"}</h2>
+      {#if !selected && installations.length}<Select
+          label="Repository access"
+          value={installationId}
+          onchange={(e: Event) =>
+            void chooseInstallation((e.currentTarget as HTMLSelectElement).value)}
+          options={[
+            { value: "", label: "Public repository" },
+            ...installations.map((i) => ({
+              value: String(i.installationId),
+              label: `GitHub App · ${i.accountLogin}`,
+            })),
+          ]}
+        />{/if}
+      {#if !selected && installationId}<Select
+          label="Repository"
+          value={repositoryChoice}
+          placeholder="Choose a repository"
+          onchange={(e: Event) =>
+            chooseRepository((e.currentTarget as HTMLSelectElement).value)}
+          options={repositories.map((r) => ({
+            value: r.fullName,
+            label: `${r.fullName}${r.private ? " (private)" : ""}`,
+          }))}
+        />{#if repositoryError}<p role="alert">
+            {repositoryError}
+          </p>{/if}{#if repositoriesTruncated}<p>
+            Not every repository is listed; enter the URL of one that is missing below.
+          </p>{/if}{/if}
       <Input
         label="Repository URL"
         bind:value={repositoryUrl}
+        oninput={() => chooseRepository("")}
         placeholder="https://github.com/owner/repository"
         required
         readonly={Boolean(selected)}
@@ -331,7 +452,12 @@
           >{selected.source.repositoryUrl}</a
         >
         · {selected.source.refPolicy} · {selected.source.ref}
+        {#if selected.source.installationId}· private via GitHub App{/if}
       </p>
+      {#if selected.source.authStatus === "auth_failed"}<p role="alert">
+          GitHub App access to this repository was revoked (auth_failed). Reconnect the
+          installation in GitHub settings, then preview again.
+        </p>{/if}
       {#if canManage && !selected.source.archivedAt}<Button
           disabled={busy}
           onclick={() => void run(previewSource)}>Preview sync</Button
