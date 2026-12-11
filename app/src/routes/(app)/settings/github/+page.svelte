@@ -147,7 +147,7 @@
           : `${target.accountLogin} was disconnected.`;
       if (unbindTarget === target) unbindTarget = null;
       await load();
-      if (v === visit) heading?.focus();
+      if (v === visit && document.activeElement === document.body) heading?.focus();
     } catch (caught) {
       if (v !== visit) return;
       actionError =
