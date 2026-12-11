@@ -1,0 +1,437 @@
+.conduct/authfn-schema.lock.json
+  s_c35e06ba6bf89c::t_5aa41cea0d1606 2,4-6,15-16
+.conduct/verification/SKI-6/official-conformance-summary.json
+  s_c35e06ba6bf89c::t_e5f6b367aa9831 198,202
+.env.example
+  s_c35e06ba6bf89c::t_4fe7b8ee703b68 36,40
+.github/workflows/deploy-cloudflare-dev.yml
+  s_c35e06ba6bf89c::t_bd07942b42b4aa 42-44,136-138
+.github/workflows/deploy-cloudflare-tag.yml
+  s_c35e06ba6bf89c::t_9711db5b4efc2e 118-124,139-145,176-177
+.github/workflows/documentation-links.yml
+  s_c35e06ba6bf89c::t_fa23bd28903d6d 1-52
+.github/workflows/publish-tag.yml
+  s_c35e06ba6bf89c::t_95ea1ed47b4267 106-136,138
+.github/workflows/pull-request.yml
+  s_c35e06ba6bf89c::t_64329e0f32318e 37-39,69-71,121-123,133-135
+.gitignore
+  s_c35e06ba6bf89c::t_f7c8ed57361288 63-80
+CONTRIBUTING.md
+  s_c35e06ba6bf89c::t_e9d9ecf21e408c 1-27
+LICENSE
+  s_c35e06ba6bf89c::t_05a401aa364abf 1-661
+README.md
+  s_c35e06ba6bf89c::t_9b66c66db04bc1 305-319
+SECURITY.md
+  s_c35e06ba6bf89c::t_2cd4c0b0919834 1-21
+app/package.json
+  s_c35e06ba6bf89c::t_399192031fbe0f 5,9,12-14,20-23
+app/src/app.d.ts
+  s_c35e06ba6bf89c::t_d8a382b26ac200 12,15
+app/src/app.html
+  s_c35e06ba6bf89c::t_05039cbebfd374 2,7
+app/src/hooks.server.ts
+  s_c35e06ba6bf89c::t_a95231d112ea6c 1,4,9,11,16-20,23-26
+app/src/lib/analytics/api.ts
+  s_c35e06ba6bf89c::t_174a2219feacc3 1-3,6,12-43
+app/src/lib/analytics/posthog-origin.mjs
+  s_c35e06ba6bf89c::t_e8117721b46a40 1-58
+app/src/lib/analytics/posthog.client.ts
+  s_c35e06ba6bf89c::t_155e05680e83fd 8-11,19,32
+app/src/lib/analytics/posthog.config.ts
+  s_c35e06ba6bf89c::t_b43b1d365b59f2 1-2,6-11,18
+app/src/lib/auth/client.ts
+  s_c35e06ba6bf89c::t_649a724d99122a 6-11,45,102,106-127,140-151,153,179,186-195
+app/src/lib/contexts/api.ts
+  s_c35e06ba6bf89c::t_458998681f188e 2-9
+app/src/lib/contexts/datafn.ts
+  s_c35e06ba6bf89c::t_ce2f9378f7bc31 1-236
+app/src/lib/datafn/client.ts
+  s_c35e06ba6bf89c::t_72e1d23bf1ffa3 20-28,160-181,194-195,201-206,220-227
+app/src/lib/datafn/records.ts
+  s_c35e06ba6bf89c::t_14a9e0c280abdd 1-40
+app/src/lib/layout/Sidebar.svelte
+  s_c35e06ba6bf89c::t_a684c9ab009397 51
+app/src/lib/server/security-headers.ts
+  s_c35e06ba6bf89c::t_6e0f78c82e6de4 1-40,51-56
+app/src/lib/skills/datafn.ts
+  s_c35e06ba6bf89c::t_13567fc9ad8359 3-10
+app/src/routes/+layout.svelte
+  s_c35e06ba6bf89c::t_e60d6ac82fb3cc 3,16
+app/src/routes/api/[...path]/+server.ts
+  s_c35e06ba6bf89c::t_924c508c445ee0 5
+app/src/routes/oauth/consent/+page.svelte
+  s_c35e06ba6bf89c::t_dde3c5f8ac6985 182
+app/src/routes/sign-in/+page.svelte
+  s_c35e06ba6bf89c::t_3472c2654e76bf 11,93
+app/svelte.config.js
+  s_c35e06ba6bf89c::t_d13f0448441ee5 39
+app/tests/unit/auth-client.test.ts
+  s_c35e06ba6bf89c::t_ff3b913232dcc8 5,12,17-27,31,36,40-188
+app/tests/unit/datafn-contexts.test.ts
+  s_c35e06ba6bf89c::t_2b947468ed47a3 1-63
+app/tests/unit/datafn-direct-client.test.ts
+  s_c35e06ba6bf89c::t_3cf3df09e5ef8b 14-17,31-76
+app/tests/unit/posthog.test.ts
+  s_c35e06ba6bf89c::t_90491b693e0bf1 2-6,12,15-18,21,50-69,72-82,91-142
+app/tests/unit/security-headers.test.ts
+  s_c35e06ba6bf89c::t_013190ad29f739 4-14,31-80
+cubic.yaml
+  s_c35e06ba6bf89c::t_39a4d0d40e78dc 2-11,15-17,19-38,76-102
+docs/CLA.md
+  s_c35e06ba6bf89c::t_cb0222ff8380be 1-45
+docs/app/(docs)/[[...slug]]/page.tsx
+  s_c35e06ba6bf89c::t_8f435b7028c156 10,53
+docs/app/global.css
+  s_c35e06ba6bf89c::t_8e329d7c37e448 22-23,25-30
+docs/content/docs/guides/self-hosting.mdx
+  s_c35e06ba6bf89c::t_46d570faf96e10 13,51-61
+docs/content/docs/security.mdx
+  s_c35e06ba6bf89c::t_6968f377f1b88b 45
+docs/lib/canonical.d.mts
+  s_c35e06ba6bf89c::t_0cdcd07cb12dc7 1-3
+docs/lib/canonical.mjs
+  s_c35e06ba6bf89c::t_86913f1d6b7328 1-18
+docs/lib/layout.shared.tsx
+  s_c35e06ba6bf89c::t_c982d48d52077b 3,9-10,12-13,16-26,49
+docs/lib/navigation-links.ts
+  s_c35e06ba6bf89c::t_412677e7cc2237 1
+docs/local-first-workspaces.md
+  s_c35e06ba6bf89c::t_dcf08d9cce6cba 225-229
+docs/operations/data-operation-ownership.md
+  s_c35e06ba6bf89c::t_373ac221a0858a 12-14,18-19,22-28,30
+docs/operations/deployment.md
+  s_c35e06ba6bf89c::t_9161e5792328b1 109-116,126-128,193-196,199-206,209-212,288-294,390-394
+docs/operations/development.md
+  s_c35e06ba6bf89c::t_493fba3941b68e 94-104
+docs/operations/mcpfn.md
+  s_c35e06ba6bf89c::t_148cc9f0b93584 26-28,44-56,115,117-120,122-124,216-218,223-227
+docs/operations/mdfn.md
+  s_c35e06ba6bf89c::t_9361f5866052ab 26-30
+docs/operations/tagged-releases.md
+  s_c35e06ba6bf89c::t_907835220c3b1d 60-64
+docs/package.json
+  s_c35e06ba6bf89c::t_a98b7328f8f6fc 5,8-13
+docs/scripts/check-links.mjs
+  s_c35e06ba6bf89c::t_d2ab3418f7e00a 1-24
+docs/tests/canonical.test.mjs
+  s_c35e06ba6bf89c::t_d37324bb5d77d5 1-44
+docs/tests/documentation-links.test.mjs
+  s_c35e06ba6bf89c::t_db40ce60f51216 1-26
+docs/tests/security-docs.test.mjs
+  s_c35e06ba6bf89c::t_2b23e054f073c4 1-36
+docs/tests/security-policy.test.mjs
+  s_c35e06ba6bf89c::t_326457642c721a 1-34
+mcp/package.json
+  s_c35e06ba6bf89c::t_1ba852c23a3385 5,8-14,17-18,35
+mcp/src/analytics.ts
+  s_c35e06ba6bf89c::t_f9c756a21da54c 3-4,37,54-111
+mcp/src/client-profiles.test.ts
+  s_c35e06ba6bf89c::t_27a6fb09b1661f 22,241-262,264-304,500-505
+mcp/src/client-profiles.ts
+  s_c35e06ba6bf89c::t_fc3b63e28d96b4 5,188-189,205,219-222,314-323,325-326,331-333,342,355-364,369-374,430,433,435-436,444-445,448-450,452,468,474,477,482,487
+mcp/src/index.test.ts
+  s_c35e06ba6bf89c::t_8c3103b67a32b0 65,82,85-93
+mcp/src/index.ts
+  s_c35e06ba6bf89c::t_715e112d1daf5b 18-19,36,47,60-61,70,79,92-93,185,204,464-465,467,495,513-519,527,530-534,554-560,577,603-605,608
+mcp/src/pagination.ts
+  s_c35e06ba6bf89c::t_3549524d720a26 1-6,18-19,22-23
+mcp/src/schema-issues.test.ts
+  s_c35e06ba6bf89c::t_bc65b5c8fd2cba 3,28-32,36-37,42,46-49,57-60,62-64,67-72,74-75,79,81-100
+mcp/src/schema-issues.ts
+  s_c35e06ba6bf89c::t_8d3c7f8c44b989 1,37,49,51-71,73,75-85,87-90,95,105,115-118,186-189,203,215,219-220,232
+mcp/src/tools/catalog.ts
+  s_c35e06ba6bf89c::t_6681d9a0d49a67 125-131,135,146,210-211,213-219,222,276
+mcp/src/tools/context-lifecycle.ts
+  s_c35e06ba6bf89c::t_94728c33bf2b77 179-187,191,235,401-409,413,448
+mcp/src/tools/contexts.ts
+  s_c35e06ba6bf89c::t_aefcce019906e6 64-67,71,86
+mcp/src/tools/shared.test.ts
+  s_c35e06ba6bf89c::t_3cfda37a2412e5 4-5,27-242
+mcp/src/tools/shared.ts
+  s_c35e06ba6bf89c::t_b0d578525178ce 25,34,223-284,349-350,362,403-404,406-411
+mcp/src/tools/skill-lifecycle.ts
+  s_c35e06ba6bf89c::t_a8325db04a0098 390-398,402,447
+mcp/src/tools/versions.ts
+  s_c35e06ba6bf89c::t_0da766253c4170 64-67,71,129
+mcp/src/workspace-routing.test.ts
+  s_c35e06ba6bf89c::t_ca18fa602c3eb0 10-65
+mcp/src/workspace-routing.ts
+  s_c35e06ba6bf89c::t_904ce2a37c9226 10-14,390,520-531
+mcp/tests/conformance/mcp.conformance.test.ts
+  s_c35e06ba6bf89c::t_214f1723cf226a 158-161
+mcp/tests/conformance/mcp.official-conformance.test.ts
+  s_c35e06ba6bf89c::t_bc0f35e2dc802a 34-45
+mcp/tests/integration/mcp-instructions.integration.test.ts
+  s_c35e06ba6bf89c::t_0276e3f7f941f3 15,552,611-615,619-620,622,632
+mcp/tests/integration/mcp-read.integration.test.ts
+  s_c35e06ba6bf89c::t_d6d976c43f6f85 12-14,633-680
+mcp/tests/support/client-profile-contract.ts
+  s_c35e06ba6bf89c::t_9481057cba8bab 2,27-30,256-259,267-270,276-280,438,480-483,490,493,531-534,555,557,573,591,599-629,635,639-653,688-689,764,770,787-794,796-851
+package.json
+  s_c35e06ba6bf89c::t_e16855e73df069 6,21-22,31,46
+packages/api/package.json
+  s_c35e06ba6bf89c::t_4690f5ae7f619b 5,39-40
+packages/api/src/app.ts
+  s_c35e06ba6bf89c::t_ae0d0237ed7399 5,18,34,53,95-101,106,146
+packages/api/src/index.test.ts
+  s_c35e06ba6bf89c::t_7178ce2e489fdb 1-2,17-86
+packages/api/src/index.ts
+  s_c35e06ba6bf89c::t_971e7b6e8c69b0 12
+packages/api/src/middleware/authentication.ts
+  s_c35e06ba6bf89c::t_dc6b46d5debaff 2,6-9,54,89-99,101-110
+packages/api/src/product-analytics.test.ts
+  s_c35e06ba6bf89c::t_664a7efd1fd887 1-150
+packages/api/src/product-analytics.ts
+  s_c35e06ba6bf89c::t_81e8362bc97eb5 1-68
+packages/api/src/public-projections.ts
+  s_c35e06ba6bf89c::t_bbc39c4cb1ef01 3,5,7,141-145,147-149,208,210-211
+packages/api/src/routes/workspaces.ts
+  s_c35e06ba6bf89c::t_4d9e8a9baea9fb 14,39-42,175-181
+packages/api/src/tenancy.test.ts
+  s_c35e06ba6bf89c::t_e2e5756dad7fbb 34
+packages/api/src/tenancy.ts
+  s_c35e06ba6bf89c::t_8df3228ead9d95 40-41,54-55,66-67,73,101
+packages/api/src/version.ts
+  s_c35e06ba6bf89c::t_c7245a18cc7b46 1-2
+packages/api/src/workspace-routing.test.ts
+  s_c35e06ba6bf89c::t_e08f3880cb7b35 1,83-103
+packages/api/src/workspace-routing.ts
+  s_c35e06ba6bf89c::t_1f01d1b3c8da19 3,15,29-33,400,427,438,456,465,473,536,563,577-585,587
+packages/api/tests/integration/contexts.integration.test.ts
+  s_c35e06ba6bf89c::t_c1f9246015da62 41-58,91-99,110-211,554-633
+packages/api/tests/integration/tenancy.integration.test.ts
+  s_c35e06ba6bf89c::t_c9f1d8d232b647 2,20-31,76,106-107,109-115,119-123,128-147,150,160-208,233-248,270-285
+packages/auth/package.json
+  s_c35e06ba6bf89c::t_3ba4a2dbcde7d8 5,36
+packages/auth/src/server.ts
+  s_c35e06ba6bf89c::t_a6f6601839bcd7 21,96-103,125,147
+packages/auth/src/session.ts
+  s_c35e06ba6bf89c::t_6b27c9746884d5 9,32-39
+packages/authfn-mcp-oauth/package.json
+  s_c35e06ba6bf89c::t_e8c9d46a31ef80 5,25
+packages/config/package.json
+  s_c35e06ba6bf89c::t_88eff3e6b2657c 5
+packages/config/src/build-version.ts
+  s_c35e06ba6bf89c::t_1d1a2ed1e7f7ed 1-8,10-13,15-16
+packages/config/src/index.test.ts
+  s_c35e06ba6bf89c::t_2bd677632664f5 234-244
+packages/config/src/index.ts
+  s_c35e06ba6bf89c::t_3ea9c28a731978 9,51-53
+packages/control-plane/package.json
+  s_c35e06ba6bf89c::t_e6848c45245852 5
+packages/datafn/package.json
+  s_c35e06ba6bf89c::t_f2a363e5bcc38f 5,36
+packages/datafn/src/read-projections.ts
+  s_c35e06ba6bf89c::t_c2a839a782a879 1-131
+packages/datafn/src/schema.test.ts
+  s_c35e06ba6bf89c::t_942cf2c0476681 21-25
+packages/datafn/src/schema.ts
+  s_c35e06ba6bf89c::t_b3aec3b622e512 21-32,576-611,621-627
+packages/datafn/src/server.ts
+  s_c35e06ba6bf89c::t_8bd4e0c3b8e7e1 16,23-27,69-70,77-82,100,145-154
+packages/db/migrations/0057_control_authfn_otp_email_index.sql
+  s_c35e06ba6bf89c::t_56bcb640241cf2 1-9
+packages/db/migrations/0058_control_signup_from.sql
+  s_c35e06ba6bf89c::t_8b24b6deb8e2aa 1-15
+packages/db/migrations/rollback/0058_control_signup_from.sql
+  s_c35e06ba6bf89c::t_6b426f46d23f8c 1-7
+packages/db/package.json
+  s_c35e06ba6bf89c::t_391b8c08ce02b7 5
+packages/db/src/migrate.test.ts
+  s_c35e06ba6bf89c::t_46028c075e849b 71-72,82-90
+packages/db/src/schema/authfn.ts
+  s_c35e06ba6bf89c::t_26cf2301a49c8e 73-77
+packages/db/src/schema/domain.ts
+  s_c35e06ba6bf89c::t_677c18c9832d97 45,51-58
+packages/db/tests/integration/development-topology-migration.integration.test.mjs
+  s_c35e06ba6bf89c::t_e80283aaf9e53f 53-57,136-142,146,148-151
+packages/db/tests/integration/signup-from-migration.integration.test.ts
+  s_c35e06ba6bf89c::t_cb552f17f05167 1-70
+packages/domain/package.json
+  s_c35e06ba6bf89c::t_498688837ad356 5,27
+packages/domain/src/amendments.ts
+  s_c35e06ba6bf89c::t_3f6dae033b7026 12-21,46-51
+packages/domain/src/context-knowledge.ts
+  s_c35e06ba6bf89c::t_cd32631fc56270 62-84,129-133
+packages/domain/src/context-notes.ts
+  s_c35e06ba6bf89c::t_ff5868338f72f8 210-268,282-287,315-319
+packages/domain/src/contexts.ts
+  s_c35e06ba6bf89c::t_7baa620da25d75 414-445,458-462
+packages/domain/src/errors.ts
+  s_c35e06ba6bf89c::t_c14b40315597dd 1,3
+packages/domain/src/index.ts
+  s_c35e06ba6bf89c::t_96b3ebfbf61fe1 18
+packages/domain/src/learning-metadata.ts
+  s_c35e06ba6bf89c::t_40a1a0f4c1e66d 1
+packages/domain/src/publication.ts
+  s_c35e06ba6bf89c::t_4b42fe4a643be2 19-22
+packages/domain/src/search.test.ts
+  s_c35e06ba6bf89c::t_eb7074f3b9401a 1-65
+packages/domain/src/search.ts
+  s_c35e06ba6bf89c::t_4369775ad0ff3c 5-9,221-241,245-246,371,373-375
+packages/domain/src/signed-cursor.test.ts
+  s_c35e06ba6bf89c::t_c5bf26420bd3ec 1-168
+packages/domain/src/signed-cursor.ts
+  s_c35e06ba6bf89c::t_071912153d1109 1-192
+packages/domain/src/skill-input.ts
+  s_c35e06ba6bf89c::t_264f3d32f4e92e 1
+packages/domain/src/skill-versions.ts
+  s_c35e06ba6bf89c::t_43d11cbd894587 35-37
+packages/email/package.json
+  s_c35e06ba6bf89c::t_c4a7493a823121 5
+packages/email/src/cloudflare-provider.test.ts
+  s_c35e06ba6bf89c::t_c2b415df779072 83,89-92,95,103-108
+packages/email/src/cloudflare-provider.ts
+  s_c35e06ba6bf89c::t_845650c081b686 75,78,103
+packages/local-runtime/LICENSE
+  s_c35e06ba6bf89c::t_6143408491e74b 3
+packages/local-runtime/README.md
+  s_c35e06ba6bf89c::t_85a8eb03dc9660 59-60,63-67,70-74,113-114,141,164
+packages/local-runtime/build.mjs
+  s_c35e06ba6bf89c::t_42b3a863fc5e52 2-13,17-18,23,28-34
+packages/local-runtime/bundle-licenses.mjs
+  s_c35e06ba6bf89c::t_05d2e15c66815e 1-85
+packages/local-runtime/package.json
+  s_c35e06ba6bf89c::t_f6c320dd5cf7d1 28-29,42-43,48
+packages/local-runtime/src/cli.test.ts
+  s_c35e06ba6bf89c::t_102cfa8c114f2a 1,4-5,27-168,180-187,190,194-210,223-279,351-354
+packages/local-runtime/src/cli.ts
+  s_c35e06ba6bf89c::t_ea6d78141dd842 4,24-26,28-83,85-98,100-109,112-156,158-162,164,166-172,175-177,181-196,199-219,227,277-291,297,339,342-356,426-435,437-440,443
+packages/local-runtime/src/cloud-provider.ts
+  s_c35e06ba6bf89c::t_73f9f49d3653f2 112
+packages/local-runtime/src/instruction-adoption.test.ts
+  s_c35e06ba6bf89c::t_20ad2dadd5eb88 11-12,186-254
+packages/local-runtime/src/local-provider.ts
+  s_c35e06ba6bf89c::t_2e90ac89cf3d66 8-11
+packages/local-runtime/src/projections.ts
+  s_c35e06ba6bf89c::t_111258e8d73d0e 1370-1374
+packages/local-runtime/src/remediation.test.ts
+  s_c35e06ba6bf89c::t_02729a3d0431f3 1
+packages/mcp-schema/LICENSE
+  s_c35e06ba6bf89c::t_3371bde783f79a 1-21
+packages/mcp-schema/package.json
+  s_c35e06ba6bf89c::t_9c47455984a578 5
+packages/observability/package.json
+  s_c35e06ba6bf89c::t_510caaba1215d9 5
+packages/observability/src/index.ts
+  s_c35e06ba6bf89c::t_03829be235f04e 3
+packages/observability/src/posthog-fetch.test.ts
+  s_c35e06ba6bf89c::t_8847cbdb1e3e94 1-41
+packages/observability/src/posthog-fetch.ts
+  s_c35e06ba6bf89c::t_00315d242669b4 1-47
+packages/observability/src/redaction.test.ts
+  s_c35e06ba6bf89c::t_73b7e1a3b4ab68 82-95
+packages/observability/src/redaction.ts
+  s_c35e06ba6bf89c::t_e7c6aadc762c55 22-25,27,58-62
+packages/shared-domain/LICENSE
+  s_c35e06ba6bf89c::t_1302c3cc6d1659 1-21
+packages/shared-domain/package.json
+  s_c35e06ba6bf89c::t_3cd959b42ae072 1-50
+packages/shared-domain/src/amendment-operations.ts
+  s_c35e06ba6bf89c::t_e7108a982ce99d 1-206
+packages/shared-domain/src/errors.ts
+  s_c35e06ba6bf89c::t_111b36ac9d583b 1-90
+packages/shared-domain/src/learning-metadata.ts
+  s_c35e06ba6bf89c::t_ea4b21af8539c5 1-317
+packages/shared-domain/src/skill-input.ts
+  s_c35e06ba6bf89c::t_b13b313daee08a 1-91
+packages/shared-domain/src/validation.ts
+  s_c35e06ba6bf89c::t_c79a7ddfb6e4b7 1-64
+packages/shared-domain/src/version.ts
+  s_c35e06ba6bf89c::t_6957bf466558eb 1-36
+packages/shared-domain/tsconfig.json
+  s_c35e06ba6bf89c::t_4aacbc5d0a9b55 1-8
+packages/storage/LICENSE
+  s_c35e06ba6bf89c::t_58eb8f6c6decb0 1-21
+packages/storage/package.json
+  s_c35e06ba6bf89c::t_2d7b2a015402fa 5
+packages/testing/e2e/analytics-audit.spec.ts
+  s_c35e06ba6bf89c::t_4573f40b4e0ee9 57-72,90-100,109,116,118,123,132,137-138,153,155,164-165
+packages/testing/e2e/contexts.spec.ts
+  s_c35e06ba6bf89c::t_79f43a82d6e480 78-89,120,139-148,181,188-193,199,243,279,301,317,434
+packages/testing/e2e/support/brand-setup.ts
+  s_c35e06ba6bf89c::t_6c16a3015238a1 1-15
+packages/testing/package.json
+  s_c35e06ba6bf89c::t_daccc01e8a569d 5
+packages/testing/playwright.config.ts
+  s_c35e06ba6bf89c::t_4f4178906657ce 5
+packages/ui/package.json
+  s_c35e06ba6bf89c::t_ae1bf1baeff7b5 5,16-20,23-26
+packages/ui/src/components/BrandMark.svelte
+  s_c35e06ba6bf89c::t_c96b8b011bf03a 2-14,17-22,26,28-54
+packages/ui/src/index.ts
+  s_c35e06ba6bf89c::t_18b9222aeab0e4 3
+packages/ui/src/styles/tailwind.css
+  s_c35e06ba6bf89c::t_50fab97256ab1d 1
+packages/ui/src/styles/tokens.css
+  s_c35e06ba6bf89c::t_65f5a40eaf7410 1-4,10-35,38-46,49-52,68-71,73-75,113,116,119-132
+packages/ui/tests/unit/theme.test.ts
+  s_c35e06ba6bf89c::t_3f075fdf7d6c6e 55-63,65-87,89
+pnpm-lock.yaml
+  s_c35e06ba6bf89c::t_a5438c297e42f0 13-14,16-17,22-23,25-26,34-35,37-38,40-41,43-44,55-56,130-131,158,160,175,241,244,246-247,249-250,252-253,255-256,377-378,380-381,384,387,426-427,451,483-484,491-493,512,515,518,525-527,529-530,557-558,567,569-570,605,608,624,627,630,637-639,642,644-645,667,670,673,685,687-688,714-716,749-750,753,766,770-772,827-836,877-878,910,912,914-915,917-918,920-921,1054-1055,1057-1058,1063-1064,1066-1067,1272-1274,1361-1362,1364-1365,1368-1369,2538-2539,2547-2557,2560-2561,2564-2565,2573-2574,2577-2578,2581-2582,2585-2586,2589-2590,2593-2594,2597-2598,2601-2602,2610-2611,2759-2761,3462-3463,3495-3496,3501,3507,3510-3511,3516-3517,3528-3529,3553-3558,3562-3567,4107-4108,4748-4749,6052-6055,6330-6331,6936,6940,7008,7011,7017,7019,7022,7028,7047,7050,7056,7058,7061-7062,7068,7309,7311-7312,7315,7634-7635,7753,7755,7759,7761,7763-7766,7771,8594,8596,8598,8600,8610,8612,8614-8616,8626,8629-8637,8640,8645,8647-8650,8665,8667,8669,8671,8673-8674,8688,8690,8692,8694,8702,8704,8706,8715-8717,8721,8723-8726,8761,8785-8808,8942-8945,8954,8956,9640,9653,9657,9659-9660,9662,9668,9670,9680,9682,9749-9766,9769-9772,10233,10287,10289-10291,10293-10295,10301,10976,12563-12566,12937,12940-12941
+pnpm-workspace.yaml
+  s_c35e06ba6bf89c::t_8082cd53a1a509 25,36-40,42-44,49,54,70,80-81,83-167
+projection/package.json
+  s_c35e06ba6bf89c::t_bbfd56c1059e73 5
+scripts/brand.mjs
+  s_c35e06ba6bf89c::t_8d9c9923113865 1-303
+scripts/brand.test.mjs
+  s_c35e06ba6bf89c::t_2fe2f6e47c6a3c 1-234
+scripts/check-brand-copies.mjs
+  s_c35e06ba6bf89c::t_8f25150ea9edda 1-184
+scripts/deploy-topology.mjs
+  s_c35e06ba6bf89c::t_5f2d6b83b4edff 12,65,69,93,252-255
+scripts/deploy-topology.test.mjs
+  s_c35e06ba6bf89c::t_eba304f2905b41 9,25,62,65,71-93,95-96
+scripts/development-deployment.test.mjs
+  s_c35e06ba6bf89c::t_11ea752eae597e 1,72-76,84-86,402,417-427,430
+scripts/development-topology-deployment.test.mjs
+  s_c35e06ba6bf89c::t_82158a87226a0b 2,49-53,57-63
+scripts/lib/development-deployment.mjs
+  s_c35e06ba6bf89c::t_d67b31219094b0 5,31-36,424,449-450,457,509-510,622-626
+scripts/lib/development-topology-deployment.mjs
+  s_c35e06ba6bf89c::t_46d58cbd14f15d 577-581
+scripts/lib/development-topology-secrets.mjs
+  s_c35e06ba6bf89c::t_281d8ecbf635b5 1,13,42
+scripts/lib/production-deployment.mjs
+  s_c35e06ba6bf89c::t_e61ac09b12bfdc 93-96,451,453,458-470
+scripts/lib/topology-deployment.mjs
+  s_c35e06ba6bf89c::t_2e8027061358ad 161,194-195,199,285,295
+scripts/lint-design-system.mjs
+  s_c35e06ba6bf89c::t_4c35f07c71b27b 10-11,89-95,120
+scripts/release-tags.test.mjs
+  s_c35e06ba6bf89c::t_70fa8fdc2cfce2 435-452
+scripts/render-development-topology-config.mjs
+  s_c35e06ba6bf89c::t_e3494d89a2ca4e 13,94
+scripts/render-topology-config.mjs
+  s_c35e06ba6bf89c::t_4215bb5ffe1d91 4,6,9-10,38-39,67,70-74,84-99
+scripts/run-unit-tests.mjs
+  s_c35e06ba6bf89c::t_c8d607895447b6 14-16
+scripts/topology-config-dry-run.mjs
+  s_c35e06ba6bf89c::t_2b533ec4d7f9d0 15-16
+scripts/topology-deployment.test.mjs
+  s_c35e06ba6bf89c::t_e3bf61ee1d7309 2-3,234,245,251,253-272,278,281-282,284-286,300-408
+scripts/verify-cli-release.mjs
+  s_c35e06ba6bf89c::t_a6f76c0de670c2 3,6,10-13,40,49,51-57,74-78
+scripts/worker-runtime-smoke.mjs
+  s_c35e06ba6bf89c::t_47a9da0fdd9671 9,12,14,31,35,47-57,59-62,64-132,134-136,371
+turbo.json
+  s_c35e06ba6bf89c::t_04872be66a2492 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "057d9717b6d921fe5a00be6d13fe2642958c12ce",
+  "prompts": {},
+  "sessions": {
+    "s_c35e06ba6bf89c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "16d6dd61-e120-4d81-92c4-9dec9d4795d6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
