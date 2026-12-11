@@ -46,7 +46,6 @@
     repositoryChoice = $state(""),
     repositoryError = $state(""),
     repositoriesTruncated = $state(false);
-  // The URL and branch the repository picker filled in, unless since edited.
   let pickedUrl: string | null = null,
     pickedRef: string | null = null,
     picks = 0;
@@ -176,10 +175,12 @@
   }
   function chooseRepository(fullName: string) {
     repositoryChoice = fullName;
+    if (pickedRef !== null && ref === pickedRef) ref = "HEAD";
+    pickedUrl = pickedRef = null;
     const repository = repositories.find((r) => r.fullName === fullName);
     if (!repository) return;
     repositoryUrl = pickedUrl = repository.url;
-    if (ref === "HEAD" || ref === pickedRef) {
+    if (ref === "HEAD") {
       ref = repository.defaultBranch ?? "HEAD";
       pickedRef = ref;
     }
@@ -413,6 +414,7 @@
       <Input
         label="Repository URL"
         bind:value={repositoryUrl}
+        oninput={() => chooseRepository("")}
         placeholder="https://github.com/owner/repository"
         required
         readonly={Boolean(selected)}
