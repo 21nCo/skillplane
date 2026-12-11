@@ -1,20 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
-import { explicitProductAnalyticsConfig } from "../../src/lib/analytics/posthog.config.js";
+import type * as PostHogSdk from "posthog-js/dist/module.full.no-external";
+import {
+  explicitProductAnalyticsConfig,
+  routePostHogRequests,
+} from "../../src/lib/analytics/posthog.config.js";
 
 const posthog = vi.hoisted(() => ({
   capture: vi.fn(),
   identify: vi.fn(),
   init: vi.fn(),
+  requestRouter: {},
   reset: vi.fn(),
+}));
+const publicEnv = vi.hoisted(() => ({
+  PUBLIC_POSTHOG_HOST: "https://user.skillplane.dev",
+  PUBLIC_POSTHOG_KEY: "phc_test_project_key",
 }));
 
 vi.mock("$app/environment", () => ({ browser: true, dev: false }));
-vi.mock("$env/dynamic/public", () => ({
-  env: {
-    PUBLIC_POSTHOG_HOST: "https://user.skillplane.dev",
-    PUBLIC_POSTHOG_KEY: "phc_test_project_key",
-  },
-}));
+vi.mock("$env/dynamic/public", () => ({ env: publicEnv }));
 vi.mock("posthog-js/dist/module.full.no-external", () => ({ default: posthog }));
 
 describe("PostHog browser configuration", () => {
@@ -43,22 +47,97 @@ describe("PostHog browser configuration", () => {
     });
   });
 
-  it("rejects analytics hosts outside the app CSP", () => {
-    expect(() =>
-      explicitProductAnalyticsConfig("https://analytics.example.test"),
-    ).toThrow("PUBLIC_POSTHOG_HOST must be an approved Skillplane proxy");
+  it("uses PostHog US cloud when no browser host is configured", () => {
+    expect(explicitProductAnalyticsConfig(undefined).api_host).toBe(
+      "https://us.i.posthog.com",
+    );
   });
 
-  it("rejects unapproved Skillplane hosts instead of widening the CSP allowlist", () => {
-    expect(() =>
-      explicitProductAnalyticsConfig("https://analytics.skillplane.dev"),
-    ).toThrow("PUBLIC_POSTHOG_HOST must be an approved Skillplane proxy");
+  it.each([
+    ["https://app.posthog.com", "https://us.i.posthog.com"],
+    ["https://us.posthog.com", "https://us.i.posthog.com"],
+    ["https://us-assets.i.posthog.com", "https://us.i.posthog.com"],
+    ["https://eu.posthog.com", "https://eu.i.posthog.com"],
+    ["https://eu-assets.i.posthog.com", "https://eu.i.posthog.com"],
+  ])("routes cloud alias %s to its regional ingest origin", (alias, origin) => {
+    expect(explicitProductAnalyticsConfig(alias).api_host).toBe(origin);
+  });
+
+  it("uses the configured HTTPS origin", () => {
+    expect(
+      explicitProductAnalyticsConfig("https://analytics.example.test/").api_host,
+    ).toBe("https://analytics.example.test");
+  });
+
+  it.each([
+    "http://analytics.example.test",
+    "https://analytics.example.test/api",
+    "https://analytics.example.test/?query=1",
+    "https://analytics.example.test/proxy/..",
+    "https://*.example.test",
+    "https://analytics.example.test;invalid",
+  ])("rejects an insecure or non-origin analytics host %s", (host) => {
+    expect(() => explicitProductAnalyticsConfig(host)).toThrow(
+      "PUBLIC_POSTHOG_HOST must be an HTTPS origin",
+    );
   });
 
   it("allows the isolated development PostHog proxy", () => {
     expect(
       explicitProductAnalyticsConfig("https://user-dev.skillplane.dev").api_host,
     ).toBe("https://user-dev.skillplane.dev");
+  });
+
+  it("rejects IPv6 literals for browser analytics", () => {
+    expect(() => explicitProductAnalyticsConfig("https://[2001:db8::10]:8443")).toThrow(
+      "PUBLIC_POSTHOG_HOST must use a DNS hostname or IPv4 address",
+    );
+  });
+
+  it("captures at a custom origin that starts with a PostHog cloud hostname", async () => {
+    const { default: sdk } = await vi.importActual<typeof PostHogSdk>(
+      "posthog-js/dist/module.full.no-external",
+    );
+    const origin = "https://us.i.posthog.com.example.test";
+    vi.useFakeTimers();
+    const sendRequest = vi
+      .spyOn(sdk, "_send_request")
+      .mockImplementation(() => undefined);
+    try {
+      routePostHogRequests(sdk.requestRouter);
+      sdk.init("test-project-key", {
+        ...explicitProductAnalyticsConfig(origin),
+        persistence: "memory",
+        request_batching: false,
+        capture_pageview: false,
+        autocapture: false,
+        advanced_disable_flags: true,
+        advanced_disable_decide: true,
+      });
+      sdk.capture("workspace_switched", {}, { send_instantly: true });
+      expect(sendRequest.mock.calls.map(([request]) => request.url)).toContain(
+        `${origin}/e/`,
+      );
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      sendRequest.mockRestore();
+    }
+  });
+
+  it("does not initialize the SDK or capture events without a project key", async () => {
+    const key = publicEnv.PUBLIC_POSTHOG_KEY;
+    publicEnv.PUBLIC_POSTHOG_KEY = "";
+    try {
+      const { capturePostHog, initializePostHog } =
+        await import("../../src/lib/analytics/posthog.client.js");
+      capturePostHog("workspace_switched");
+      await expect(initializePostHog()).resolves.toBeUndefined();
+      expect(posthog.init).not.toHaveBeenCalled();
+      expect(posthog.capture).not.toHaveBeenCalled();
+    } finally {
+      publicEnv.PUBLIC_POSTHOG_KEY = key;
+    }
   });
 
   it("queues identify, capture, and reset while the browser SDK initializes", async () => {

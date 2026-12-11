@@ -1,5 +1,4 @@
-@import "@fontsource-variable/dm-sans/wght.css";
-@import "@fontsource-variable/dm-sans/wght-italic.css";
+@import "@21n/fonts/styles.css";
 @import "tailwindcss";
 @import "./tokens.css";
 

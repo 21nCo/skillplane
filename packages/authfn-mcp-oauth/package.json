@@ -2,6 +2,7 @@
   "name": "@skillplane/authfn-mcp-oauth",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -21,7 +22,7 @@
   },
   "dependencies": {
     "@authfn/core": "catalog:",
-    "@mcpfn/auth": "0.0.5",
+    "@mcpfn/auth": "0.1.0",
     "@skillplane/db": "workspace:*",
     "@skillplane/observability": "workspace:*",
     "@superfunctions/db": "catalog:",

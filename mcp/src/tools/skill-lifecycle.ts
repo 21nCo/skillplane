@@ -387,19 +387,19 @@ export function skillCandidatesList(
           { status: 403 },
         );
       }
-      const filters = {
-        skillId: skill.id,
-        status: input.status,
-        actorId: runtime.identity.actorId,
-        credentialId: runtime.identity.credentialId,
+      const cursorScope = {
+        purpose: "skill_candidates_list",
+        workspaceId: skill.workspaceId,
+        filters: {
+          skillId: skill.id,
+          status: input.status,
+          actorId: runtime.identity.actorId,
+          credentialId: runtime.identity.credentialId,
+        },
       };
       const boundary = input.cursor
         ? candidateBoundary(
-            await runtime.cursors.decode(
-              input.cursor,
-              "skill_candidates_list",
-              filters,
-            ),
+            await runtime.cursors.decode(input.cursor, cursorScope),
           )
         : null;
       const result = await runtime.services.database.pool.query<CandidateRow>(
@@ -444,7 +444,7 @@ export function skillCandidatesList(
         skillId: skill.id,
         candidates,
         nextCursor: last
-          ? await runtime.cursors.encode("skill_candidates_list", filters, {
+          ? await runtime.cursors.encode(cursorScope, {
               createdAt: last.review.createdAt,
               id: last.review.id,
             })

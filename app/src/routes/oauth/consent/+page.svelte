@@ -179,7 +179,7 @@
 <main>
   <header>
     <a class="brand" href={resolve("/")} aria-label="Skillplane home">
-      <BrandMark size="1.8rem" radius="0.45rem" />
+      <BrandMark size="1.8rem" />
       Skillplane
     </a>
     <button

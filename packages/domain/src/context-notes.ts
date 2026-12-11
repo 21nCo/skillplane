@@ -207,6 +207,65 @@ const revisionSelect = `
          revision.created_for_user_id, revision.created_at
     FROM context_note_revisions revision`;
 
+export async function readContextNotes(
+  pool: Pool,
+  workspaceId: string,
+  contextId: string,
+  archiveFilter: NoteArchiveFilter = "active",
+  allowArchivedContext = false,
+) {
+  const archive = parseNoteArchiveFilter(archiveFilter);
+  const result = await pool.query<NoteRow>(
+    `${noteSelect}
+      JOIN skill_contexts context
+        ON context.id = note.context_id
+       AND context.workspace_id = note.workspace_id
+     WHERE note.context_id = $1
+       AND note.workspace_id = $2
+       AND ($3::boolean OR context.archived_at IS NULL)
+       AND ($4 = 'all'
+         OR ($4 = 'active' AND note.archived_at IS NULL)
+         OR ($4 = 'archived' AND note.archived_at IS NOT NULL))
+     ORDER BY note.updated_at DESC, note.id`,
+    [contextId, workspaceId, allowArchivedContext, archive],
+  );
+  if (result.rows.length === 0) {
+    const context = await pool.query(
+      `SELECT 1
+         FROM skill_contexts
+        WHERE id = $1 AND workspace_id = $2
+          AND ($3::boolean OR archived_at IS NULL)`,
+      [contextId, workspaceId, allowArchivedContext],
+    );
+    if (context.rowCount !== 1) {
+      throw new DomainError("CONTEXT_NOT_FOUND", "Context was not found", 404);
+    }
+  }
+  return result.rows.map(toNoteRecord);
+}
+
+export async function readContextNoteHistory(
+  pool: Pool,
+  workspaceId: string,
+  noteId: string,
+  allowArchived = false,
+) {
+  const result = await pool.query<RevisionRow>(
+    `${revisionSelect}
+      JOIN context_notes note
+        ON note.id = revision.note_id
+       AND note.workspace_id = revision.workspace_id
+     WHERE note.id = $1 AND note.workspace_id = $2
+       AND ($3::boolean OR note.archived_at IS NULL)
+     ORDER BY revision.revision DESC, revision.id`,
+    [noteId, workspaceId, allowArchived],
+  );
+  if (result.rows.length === 0) {
+    throw new DomainError("NOTE_NOT_FOUND", "Context note was not found", 404);
+  }
+  return result.rows.map(toRevisionRecord);
+}
+
 export class ContextNoteService {
   constructor(
     readonly pool: Pool,
@@ -220,43 +279,13 @@ export class ContextNoteService {
     readonly allowArchivedContext?: boolean;
   }): Promise<readonly ContextNoteRecord[]> {
     authorize(options.principal, "contexts:read");
-    const archive = parseNoteArchiveFilter(options.archive ?? "active");
-    const result = await this.pool.query<NoteRow>(
-      `${noteSelect}
-        JOIN skill_contexts context
-          ON context.id = note.context_id
-         AND context.workspace_id = note.workspace_id
-       WHERE note.context_id = $1
-         AND note.workspace_id = $2
-         AND ($3::boolean OR context.archived_at IS NULL)
-         AND ($4 = 'all'
-           OR ($4 = 'active' AND note.archived_at IS NULL)
-           OR ($4 = 'archived' AND note.archived_at IS NOT NULL))
-       ORDER BY note.updated_at DESC, note.id`,
-      [
-        options.contextId,
-        options.principal.workspaceId,
-        options.allowArchivedContext ?? false,
-        archive,
-      ],
+    return readContextNotes(
+      this.pool,
+      options.principal.workspaceId,
+      options.contextId,
+      options.archive,
+      options.allowArchivedContext,
     );
-    if (result.rows.length === 0) {
-      const context = await this.pool.query(
-        `SELECT 1
-           FROM skill_contexts
-          WHERE id = $1 AND workspace_id = $2
-            AND ($3::boolean OR archived_at IS NULL)`,
-        [
-          options.contextId,
-          options.principal.workspaceId,
-          options.allowArchivedContext ?? false,
-        ],
-      );
-      if (context.rowCount !== 1) {
-        throw new DomainError("CONTEXT_NOT_FOUND", "Context was not found", 404);
-      }
-    }
-    return result.rows.map(toNoteRecord);
   }
 
   async get(options: {
@@ -283,20 +312,12 @@ export class ContextNoteService {
     readonly allowArchived?: boolean;
   }): Promise<readonly ContextNoteRevisionRecord[]> {
     authorize(options.principal, "contexts:read");
-    const result = await this.pool.query<RevisionRow>(
-      `${revisionSelect}
-        JOIN context_notes note
-          ON note.id = revision.note_id
-         AND note.workspace_id = revision.workspace_id
-       WHERE note.id = $1 AND note.workspace_id = $2
-         AND ($3::boolean OR note.archived_at IS NULL)
-       ORDER BY revision.revision DESC, revision.id`,
-      [options.noteId, options.principal.workspaceId, options.allowArchived ?? false],
+    return readContextNoteHistory(
+      this.pool,
+      options.principal.workspaceId,
+      options.noteId,
+      options.allowArchived,
     );
-    if (result.rows.length === 0) {
-      throw new DomainError("NOTE_NOT_FOUND", "Context note was not found", 404);
-    }
-    return result.rows.map(toRevisionRecord);
   }
 
   async create(options: {

@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
+  existsSync,
   mkdtempSync,
   rmSync,
   realpathSync,
@@ -22,6 +24,148 @@ beforeAll(() => {
   execFileSync(process.execPath, ["build.mjs"], { cwd: packageRoot });
 });
 describe("packaged global CLI", () => {
+  it("prints the package version from a standalone executable", () => {
+    const root = mkdtempSync(join(tmpdir(), "skillplane-cli-version-"));
+    roots.push(root);
+    const standalone = join(root, "skillplane.mjs");
+    copyFileSync(cli, standalone);
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    for (const flag of ["--version", "-v"]) {
+      const text = execFileSync(process.execPath, [standalone, flag], {
+        encoding: "utf8",
+      });
+      expect(text.trim()).toBe(manifest.version);
+    }
+  });
+
+  it("prints the manifest version from source without resolving the working directory", async () => {
+    const { main } = await import("./cli.js");
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+
+    const cwd = vi.spyOn(process, "cwd").mockImplementation(() => {
+      throw new Error("The working directory is unavailable");
+    });
+    try {
+      await main(["--version"]);
+    } finally {
+      cwd.mockRestore();
+    }
+
+    expect(log).toHaveBeenCalledExactlyOnceWith(manifest.version);
+  });
+
+  it("prints scoped help for the root and every command without creating state", async () => {
+    const { main } = await import("./cli.js");
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    const root = mkdtempSync(join(tmpdir(), "skillplane-cli-help-"));
+    roots.push(root);
+    const state = join(root, "unused-state");
+    const commands = [
+      "init",
+      "configure",
+      "profile",
+      "profile add",
+      "profile list",
+      "list",
+      "create",
+      "amend",
+      "candidates",
+      "decide",
+      "retrieve",
+      "export",
+      "import",
+      "sync",
+      "resolve",
+      "approve-trust",
+      "instructions",
+      "instructions adopt",
+      "instructions list",
+      "rollback",
+      "uninstall",
+      "doctor",
+      "usage",
+      "usage-upload",
+      "usage-record",
+      "usage-consent",
+    ];
+    const output = async (args: string[]) => {
+      log.mockClear();
+      await main(args);
+      expect(log).toHaveBeenCalledTimes(1);
+      return String(log.mock.calls[0]?.[0]);
+    };
+    for (const flag of ["--help", "-h"]) {
+      const run = (command: string[]) => output(["--home", state, ...command, flag]);
+      const rootHelp = await run([]);
+      expect(await output(["--project", "--home", state, root, flag])).toBe(rootHelp);
+      expect(rootHelp).toContain("skillplane --version, skillplane -v");
+      for (const command of commands) {
+        const text = await run(command.split(" "));
+        expect(rootHelp, command).toContain(`  ${command} `);
+        expect(text, command).toContain(`  ${command} `);
+        expect(text, command).not.toContain("--version");
+        if (command !== "doctor")
+          expect(text, command).not.toContain("  doctor [--online]");
+      }
+      expect(await run(["profile", "add"])).not.toContain("  profile list ");
+      expect(await run(["help"])).toBe(rootHelp);
+      const retrieveHelp = await run(["retrieve"]);
+      expect(retrieveHelp).toContain("--agent PRODUCT");
+      expect(
+        execFileSync(process.execPath, [cli, "--home", state, "retrieve", flag], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trimEnd(),
+      ).toBe(retrieveHelp);
+      const exportHelp = await run(["export", "--git", "./test-output"]);
+      expect(await run(["--git", "./test-output", "export"])).toBe(exportHelp);
+      expect(exportHelp).toContain("  export --git DIR [--force]");
+      expect(exportHelp).not.toContain("  export SKILL_ID");
+    }
+    expect(existsSync(state)).toBe(false);
+  }, 15_000);
+
+  it("forwards opaque IDs and preserves the provider error when adding ID guidance", async () => {
+    const { main } = await import("./cli.js");
+    const { LocalWorkspaceProvider, RuntimeError } = await import("./index.js");
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-retrieve-")));
+    roots.push(root);
+    const project = join(root, "project");
+    mkdirSync(project);
+    const context = ["--home", join(root, "state"), "--project", project];
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    await main([...context, "init", "Offline"]);
+    await expect(
+      main([...context, "list", "--primary", "extra"]),
+    ).rejects.toMatchObject({
+      code: "ARGUMENT_INVALID",
+    });
+    const error = new RuntimeError("CLOUD_UNAVAILABLE", "Cloud connection failed");
+    const retrieve = vi
+      .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
+      .mockRejectedValue(error);
+    onTestFinished(() => retrieve.mockRestore());
+
+    await expect(
+      main([...context, "retrieve", "--primary", "test-version"]),
+    ).rejects.toMatchObject({
+      code: error.code,
+      message: expect.stringMatching(
+        /^Cloud connection failed\nIf you passed a slug, .*skillplane list --primary/,
+      ),
+    });
+    expect(retrieve).toHaveBeenCalledWith("--primary", "test-version");
+    await expect(main([...context, "retrieve", "skill:test-id"])).rejects.toBe(error);
+  });
+
   it("installs and completes offline initialization, creation, invocation, export and diagnostics", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-")));
     roots.push(root);
@@ -33,16 +177,37 @@ describe("packaged global CLI", () => {
       bin,
     ]);
     const installed = join(bin, "skillplane");
+    const cliArgs = (...args: string[]) => [
+      installed,
+      ...args,
+      "--home",
+      join(root, "state"),
+      "--project",
+      project,
+    ];
     const run = (...args: string[]) =>
       JSON.parse(
-        execFileSync(
-          process.execPath,
-          [installed, ...args, "--home", join(root, "state"), "--project", project],
-          { encoding: "utf8" },
-        ),
+        execFileSync(process.execPath, cliArgs(...args), { encoding: "utf8" }),
       );
     const config = run("init", "Offline", "--target", "codex");
     expect(config.primary.provider).toBe("local");
+    const literalProject = join(root, "literal-project");
+    mkdirSync(literalProject);
+    execFileSync(
+      process.execPath,
+      [
+        installed,
+        "--home",
+        join(root, "state"),
+        "--project",
+        literalProject,
+        "init",
+        "--",
+        "-h",
+      ],
+      { stdio: "pipe" },
+    );
+    expect(existsSync(join(literalProject, "skillplane.json"))).toBe(true);
     const file = join(root, "create.json");
     writeFileSync(
       file,
@@ -55,6 +220,63 @@ describe("packaged global CLI", () => {
     );
     const created = run("create", file);
     expect(created.skillId).toMatch(/^skill:/);
+    const missingMount = join(root, "missing-mount-project");
+    mkdirSync(missingMount);
+    writeFileSync(
+      join(missingMount, "skillplane.json"),
+      JSON.stringify({
+        ...config,
+        aliases: { [`local:${config.primary.id}/${created.skillId}`]: "alias-read" },
+        mounts: [
+          {
+            workspace: {
+              provider: "local",
+              id: "00000000-0000-4000-8000-000000000001",
+            },
+          },
+        ],
+      }),
+    );
+    const listPrimary = spawnSync(
+      process.execPath,
+      [
+        installed,
+        "list",
+        "--primary",
+        "--home",
+        join(root, "state"),
+        "--project",
+        missingMount,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(listPrimary.status).toBe(0);
+    expect(JSON.parse(listPrimary.stdout)).toEqual([
+      { name: "read", workspace: expect.any(String), skillId: created.skillId },
+    ]);
+    const slug = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ...cliArgs("retrieve", "read")],
+      { encoding: "utf8" },
+    );
+    expect(slug.status).toBe(1);
+    expect(JSON.parse(slug.stderr)).toEqual({
+      error: "skill_not_found",
+      message: expect.stringMatching(
+        /skill:.*skillplane list.*skillplane instructions list/,
+      ),
+    });
+    expect(run("retrieve", created.skillId).instructions).toBe(
+      "Read the supplied document.",
+    );
+    expect(run("read", "--help").instructions).toBe("Read the supplied document.");
+    const listWithFlagLikeHome = spawnSync(
+      process.execPath,
+      [installed, "--home", "-h", "--project", project, "list"],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(listWithFlagLikeHome.status).toBe(1);
+    expect(listWithFlagLikeHome.stderr).toContain('"error":"workspace_not_found"');
     const records = run("sync");
     expect(records).toHaveLength(1);
     const record = records[0];
@@ -126,7 +348,10 @@ describe("packaged global CLI", () => {
         idempotencyKey: "create",
       }),
     );
-    run("create", request);
+    const created = run("create", request);
+    expect(run("instructions", "list")).toEqual([
+      { name: "global", workspace: expect.any(String), skillId: created.skillId },
+    ]);
 
     const claude = join(home, ".claude", "CLAUDE.md");
     mkdirSync(join(home, ".claude"));

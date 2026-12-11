@@ -158,6 +158,7 @@ export async function createCloudflareTopologyConfigs(input) {
     throw new Error("A production Turnstile site key is required");
   }
   const sharedVariables = {
+    ...input.buildVariables,
     RUNTIME_ENV: runtimeEnvironment,
     DATABASE_ADAPTER: "postgres",
     OAUTH_ISSUER: manifest.public.appAuthority,
@@ -190,9 +191,12 @@ export async function createCloudflareTopologyConfigs(input) {
     bucketName,
     "public bucket name",
   );
+  const posthogHost = input.mcpVariables?.POSTHOG_HOST;
+  const serverAnalytics = posthogHost ? { POSTHOG_HOST: posthogHost } : {};
   const appGateway = {
     ...workerBase(names.appGateway, "app", {
       ...sharedVariables,
+      ...serverAnalytics,
       ...directDatafnVariables,
       PUBLIC_DATAFN_DIRECT_ENABLED: String(directDatafnEnabled),
       SKILLPLANE_ROLE: "gateway",
@@ -278,6 +282,7 @@ export async function createCloudflareTopologyConfigs(input) {
           app: {
             ...workerBase(names.appCell(cell.regionId), "app", {
               ...variables,
+              ...serverAnalytics,
               ...directDatafnVariables,
               PUBLIC_DATAFN_DIRECT_ENABLED: String(directDatafnEnabled),
             }),
@@ -287,6 +292,7 @@ export async function createCloudflareTopologyConfigs(input) {
             ? {
                 datafn: {
                   ...workerBase(names.datafn(cell.regionId), "datafn", {
+                    ...input.buildVariables,
                     SKILLPLANE_TOPOLOGY: topology,
                     SKILLPLANE_REGION_ID: cell.regionId,
                     SKILLPLANE_ROLE: "cell",

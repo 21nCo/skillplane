@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createApiApp, MIDDLEWARE_ORDER } from "./index.js";
+import { describe, expect, it, vi } from "vitest";
+import { createApiApp, createRoutedApiApplication, MIDDLEWARE_ORDER } from "./index.js";
 
 const fixedNow = () => new Date("2026-07-26T00:00:00.000Z");
 const fixedRequestId = () => "req_phase_01";
@@ -14,6 +14,76 @@ const readyResult = {
 } as const;
 
 describe("createApiApp", () => {
+  it.each([
+    {
+      scenario: "on a gateway with release metadata",
+      path: "/api/v1/version",
+      bindings: {
+        SKILLPLANE_RELEASE_TAG: "skillplane-cloudflare-v0.0.0-test",
+        SKILLPLANE_SOURCE_COMMIT: "a".repeat(40),
+        SKILLPLANE_BUILT_AT: "2026-07-26T00:00:00.000Z",
+        RUNTIME_ENV: "production",
+        SKILLPLANE_ROLE: "gateway",
+      },
+      version: {
+        tag: "skillplane-cloudflare-v0.0.0-test",
+        commit: "a".repeat(40),
+        builtAt: "2026-07-26T00:00:00.000Z",
+      },
+    },
+    {
+      scenario: "at the app alias on a cell without metadata",
+      path: "/version",
+      bindings: { SKILLPLANE_ROLE: "cell", RUNTIME_ENV: "production" },
+      version: { tag: null, commit: null, builtAt: null },
+    },
+    {
+      scenario: "locally without metadata",
+      path: "/api/v1/version",
+      bindings: {},
+      version: { tag: null, commit: null, builtAt: null },
+    },
+  ])(
+    "serves the public version $scenario before runtime and service setup",
+    async ({ path, bindings, version }) => {
+      const services = vi.fn(() => {
+        throw new Error("Version must not initialize services");
+      });
+      const local = createApiApp({ getServices: services });
+      const fetchLocal = vi.fn(local.fetch.bind(local));
+      const app = createRoutedApiApplication({
+        local: { fetch: fetchLocal },
+        services,
+      });
+      const url = `http://localhost${path}`;
+      const routedWorkspace = "x-skillplane-routed-workspace-id";
+      const headers = {
+        [routedWorkspace]: "workspace:untrusted",
+        "x-request-id": "test-version-request",
+      };
+      const response = await app.fetch(new Request(url, { headers }), bindings);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-request-id")).toBe(headers["x-request-id"]);
+      expect(await response.json()).toEqual({
+        ...version,
+        repository: "https://github.com/21nCo/skillplane",
+      });
+      expect(fetchLocal.mock.calls[0]?.[0].headers.get(routedWorkspace)).toBeNull();
+
+      const head = await app.fetch(
+        new Request(url, { method: "HEAD", headers }),
+        bindings,
+      );
+      expect(head.status).toBe(200);
+      expect(head.headers.get("cache-control")).toBe("no-store");
+      expect(head.headers.get("x-request-id")).toBe(headers["x-request-id"]);
+      expect(await head.text()).toBe("");
+      expect(services).not.toHaveBeenCalled();
+    },
+  );
+
   it("serves liveness without calling dependency readiness", async () => {
     let readinessCalled = false;
     const app = createApiApp({

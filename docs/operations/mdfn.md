@@ -23,11 +23,11 @@ directly from each package.json.
 
 Skillplane consumes the reviewed stable npm releases directly:
 
-- `@mdfn/markdown@0.1.0`
-- `@mdfn/render@0.1.0`
-- `@mdfn/extensions@0.1.0`
-- `@mdfn/core@0.1.0`
-- `@mdfn/svelte@0.1.0`
+- `@mdfn/markdown@0.1.1`
+- `@mdfn/render@0.1.1`
+- `@mdfn/extensions@0.1.1`
+- `@mdfn/core@0.1.1`
+- `@mdfn/svelte@0.1.1`
 
 Consumer manifests use exact versions and `pnpm-lock.yaml` records the registry
 artifacts and integrity hashes. Run:

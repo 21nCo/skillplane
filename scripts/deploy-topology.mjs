@@ -9,7 +9,7 @@ import {
   productionSecrets,
   requireCleanSourceRevision,
   requireEnvironment,
-  requirePostHogProjectToken,
+  optionalPostHogProjectToken,
   requireSecretEnvironment,
   root,
   run,
@@ -62,9 +62,11 @@ export function routingKeys(manifest) {
 
 export function secretsFor(output, manifest) {
   if (output.kind === "projection" || output.kind === "datafn") return null;
+  const token = optionalPostHogProjectToken();
   const shared = {
     OAUTH_TOKEN_PEPPER: requireSecretEnvironment("OAUTH_TOKEN_PEPPER"),
     WORKSPACE_ROUTING_KEYS: routingKeys(manifest),
+    ...(token ? { POSTHOG_PROJECT_TOKEN: token } : {}),
   };
   const direct = output.config?.vars?.DATAFN_DIRECT_ENABLED === "true";
   const ticketKeys = direct
@@ -88,9 +90,7 @@ export function secretsFor(output, manifest) {
           }
         : {}),
     };
-  if (output.kind === "mcp") {
-    return { ...shared, POSTHOG_PROJECT_TOKEN: requirePostHogProjectToken() };
-  }
+  if (output.kind === "mcp") return shared;
   return {
     ...shared,
     ...(direct ? { DATAFN_ROUTE_PUBLIC_KEYS: ticketKeys.publicKeysJson } : {}),
@@ -249,6 +249,10 @@ export async function deployTopology(options = {}) {
   const secrets = new Map(
     selected.map((output) => [output.id, secretsFor(output, rendered.manifest)]),
   );
+  // The pinned brand files are git-ignored outputs no cached build restores; Wrangler bundles them from source.
+  run("pnpm", ["brand"], {
+    failureMessage: "Pinned Skillplane brand files could not be written",
+  });
   run("pnpm", ["build"], { failureMessage: "Production monorepo build failed" });
   // Private cells and projectors must exist before the public gateways bind them.
   selected.sort(

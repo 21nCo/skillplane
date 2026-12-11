@@ -2,6 +2,7 @@
   "name": "@skillplane/auth",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -32,6 +33,7 @@
     "@authfn/multi-region": "catalog:",
     "@skillplane/authfn-mcp-oauth": "workspace:*",
     "@skillplane/db": "workspace:*",
+    "@skillplane/domain": "workspace:*",
     "authfn": "catalog:",
     "hono": "catalog:",
     "pg": "catalog:"

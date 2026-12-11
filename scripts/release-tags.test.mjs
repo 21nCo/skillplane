@@ -434,6 +434,24 @@ describe("tagged releases", () => {
     );
     assert.match(
       publishWorkflow,
+      /pnpm cli:release:check --pack-destination release-artifacts/u,
+    );
+    const fallbackGuard =
+      'if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch && ! -f "${archive}" ]]; then';
+    const fallbackPack =
+      'pnpm --filter skillplane pack --pack-destination "${GITHUB_WORKSPACE}/release-artifacts"';
+    const fallbackBlock = publishWorkflow
+      .split(fallbackGuard)[1]
+      ?.split("\n          fi")[0];
+    assert.ok(fallbackBlock?.includes(fallbackPack));
+    assert.equal(publishWorkflow.match(/pnpm --filter skillplane pack\b/gu)?.length, 1);
+    assert.ok(fallbackBlock.includes('npm install --prefix "${consumer}"'));
+    assert.ok(
+      fallbackBlock.includes('"${consumer}/node_modules/.bin/skillplane" --help'),
+    );
+    assert.ok(publishWorkflow.includes('test -f "${archive}"'));
+    assert.match(
+      publishWorkflow,
       /pnpm --dir packages\/local-runtime exec node --input-type=module -e/u,
     );
     assert.match(

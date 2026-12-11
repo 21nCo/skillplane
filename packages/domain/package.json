@@ -2,6 +2,7 @@
   "name": "@skillplane/domain",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -23,6 +24,7 @@
   },
   "dependencies": {
     "@skillplane/observability": "workspace:*",
+    "@skillplane/shared-domain": "workspace:*",
     "@skillplane/storage": "workspace:*",
     "diff": "catalog:",
     "pg": "catalog:",

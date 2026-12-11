@@ -17,8 +17,6 @@ export const productionStateDirectory = resolve(root, ".data", "production");
 export const productionBucket = "skillplane-skill-bundles";
 export const productionIssuer = "https://app.skillplane.dev";
 export const productionResource = "https://mcp.skillplane.dev/mcp";
-export const productionPostHogHost = "https://us.i.posthog.com";
-export const productionPostHogProxyHost = "https://user.skillplane.dev";
 
 export const workers = Object.freeze({
   app: {
@@ -90,6 +88,10 @@ export function requirePostHogProjectToken(value = process.env.POSTHOG_PROJECT_T
     throw new Error("POSTHOG_PROJECT_TOKEN must be a valid PostHog project token");
   }
   return normalized;
+}
+
+export function optionalPostHogProjectToken(value = process.env.POSTHOG_PROJECT_TOKEN) {
+  return value?.trim() ? requirePostHogProjectToken(value) : undefined;
 }
 
 const turnstileTestKeyPattern = /^[123]x0{10,}/iu;
@@ -446,13 +448,26 @@ export function productionReleaseTag() {
   return `phase16-${new Date().toISOString().replaceAll(/[:.]/gu, "-")}`;
 }
 
-export function requireCleanSourceRevision() {
+function readSourceCommit() {
   const commit = capture("git", ["rev-parse", "HEAD"], {
-    failureMessage: "Production deployment requires a Git source revision",
+    failureMessage: "Worker deployment requires a Git source revision",
   }).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/u.test(commit)) {
     throw new Error("The Git source revision is invalid");
   }
+  return commit;
+}
+
+export function buildVersionVariables(tag = "") {
+  return {
+    SKILLPLANE_RELEASE_TAG: tag,
+    SKILLPLANE_SOURCE_COMMIT: readSourceCommit(),
+    SKILLPLANE_BUILT_AT: new Date().toISOString(),
+  };
+}
+
+export function requireCleanSourceRevision() {
+  const commit = readSourceCommit();
   const changes = capture(
     "git",
     ["status", "--porcelain=v1", "--untracked-files=all", "--", "."],

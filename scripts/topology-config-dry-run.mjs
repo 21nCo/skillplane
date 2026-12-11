@@ -12,6 +12,8 @@ export async function dryRunTopologyConfigs(options = {}) {
     publicBucketName: "skillplane-public-bundles",
     publicTurnstileSiteKey: "production-self-test-site-key",
     postHogProjectToken: `phc_${"a".repeat(32)}`,
+    publicPostHogHost: "https://app-analytics.example.test",
+    postHogHost: "https://mcp-analytics.example.test",
     cells: Object.fromEntries(
       manifest.cells.map((cell, index) => [
         cell.regionId,

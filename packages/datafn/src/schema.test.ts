@@ -18,6 +18,11 @@ describe("Skillplane DataFn schema", () => {
       "contextNoteRevisions",
       "amendmentReviews",
       "analyticsDaily",
+      "contextInventories",
+      "contextNoteInventories",
+      "contextKnowledgeHistories",
+      "contextNoteHistories",
+      "analyticsSnapshots",
     ]);
     for (const secret of DATAFN_SECRET_TABLES) {
       expect(DATAFN_RESOURCE_NAMES).not.toContain(secret);

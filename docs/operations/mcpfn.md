@@ -23,9 +23,9 @@ body fields never establish identity or authorization.
 
 Skillplane consumes the reviewed stable npm releases directly:
 
-- `@mcpfn/auth@0.0.5`
-- `@mcpfn/core@0.0.5`
-- `@mcpfn/testing@0.0.5`
+- `@mcpfn/auth@0.1.0`
+- `@mcpfn/core@0.3.0`
+- `@mcpfn/testing@0.1.0`
 
 Consumer manifests use exact versions and `pnpm-lock.yaml` records the registry
 artifacts and integrity hashes. Run:
@@ -41,20 +41,19 @@ Metadata Document hydration. Package upgrades must update the exact manifest
 versions and frozen lockfile together, then pass the same gates below. Do not
 introduce a compatibility shim or dual runtime.
 
-The 0.0.5 release contains the Cloudflare Worker packaging correction from
-MCP-4 and selects a code-generation-free schema validator under workerd.
-Skillplane keeps its direct MCP SDK and Zod pins unchanged and needs no
-consumer-side `zod/v4` alias. Local, development, production, and rendered
-regional MCP configurations retain only `nodejs_compat` with compatibility
-date `2026-05-03`; startup evaluation is already enabled by default for that
-date.
+McpFn selects a code-generation-free schema validator under workerd. The
+direct MCP SDK pin matches the version used by McpFn. Local, development,
+production, and rendered regional MCP configurations use `nodejs_compat`
+with compatibility date `2026-05-03`.
 
-AuthFn is pinned to `0.4.0`, which supports explicitly unowned service API
-keys. Service credentials retain `userId: null`; no user-owner workaround or
-database migration is required.
-The workspace override keeps AuthFn plugins on that same runtime so policy
-errors retain their intended HTTP status instead of crossing duplicate core
-error classes.
+AuthFn 0.11.0 keeps service API keys explicitly unowned with `userId: null`.
+The AuthFn scope registry uses Skillplane's existing service-principal scopes.
+The workspace override keeps the AuthFn plugins on a single runtime and
+preserves their error classes. Schema version 3 adds an OTP lookup index to
+the control and combined databases for recent challenges across OTP purposes.
+The migration allows up to five seconds to acquire the lock and thirty seconds
+to build the index. PostgreSQL rolls back the migration if either timeout is
+reached.
 
 For the SKI-19 rollout, verify real local workerd readiness in addition to
 bundling. Then run the full `pnpm deploy:dev:topology` path, including MCP,
@@ -113,12 +112,16 @@ McpFn validates with Ajv under Node and with `@cfworker/json-schema` on
 Cloudflare Workers. The Workers engine quotes argument values in its messages
 and also reports enclosing subschemas and an `additionalProperties` failure for
 a declared property whose value was invalid. `mcp/src/schema-issues.ts`
-reduces both engines' issues to the same leaf failures, rebuilds each message
+reduces both engines' issues to leaf failures, rebuilds each message
 from structural fields only, and sorts them. It also drops an `anyOf` branch's
-rejection of a property that a sibling branch declares, and restores the empty
-property name `""`, which McpFn 0.0.5 omits. The client result and the
+rejection of a property that a sibling branch declares in the registered
+schema, and restores the empty
+property name `""`, which McpFn omits. Ajv stops at the first failure, so Node
+can report fewer issues for the same invalid call. The client result and the
 evidence event both use this normalized form, so a declared property is never
-reported as unknown.
+reported as unknown. The Streamable HTTP transport rejects browser origins
+that do not match its origin policy. Clients without an Origin header continue
+to use bearer authentication.
 
 In a gateway deployment, a workspace tool call whose arguments name no
 workspace (for example `skills_list` with `workspace_id`, or with no selector)
@@ -210,15 +213,15 @@ material. A locally green conformance run is not a substitute for this proof.
 
 ## Rollback
 
-This migration adds no database migration. App and MCP Worker versions form one
-compatibility set: the app serves the McpFn-backed authorization surface and the
-MCP Worker consumes the corresponding authenticated principal contract. Do not
-roll back only selected source files or add old routes as a fallback.
+App and MCP Worker versions form one compatibility set. The app serves the
+McpFn-backed authorization surface and the MCP Worker consumes the corresponding
+authenticated principal contract. Roll back the recorded Worker pair together.
 
 For a release incident, follow `docs/operations/rollback.md` and use the exact
 recorded Worker versions. Roll back MCP before app, run
 `pnpm smoke:production:release`, and confirm OAuth discovery and an
-authenticated tool call against the restored pair. The content-addressed bundle
-store and PostgreSQL schema remain unchanged. If rollback does not restore the
-flow, roll forward to the recorded release pair and investigate before changing
-token or client records.
+authenticated tool call against the restored pair. Leave the additive OTP
+lookup index from `0057_control_authfn_otp_email_index.sql` and its ledger entry
+in place during a code rollback. If rollback does not restore the flow, roll
+forward to the recorded release pair and investigate before changing token or
+client records.

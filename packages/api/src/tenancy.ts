@@ -37,7 +37,8 @@ export async function ensurePersonalWorkspace(
   pool: Pool,
   session: AuthFnSession,
   homeRegionId: string | (() => string) = "legacy",
-): Promise<string> {
+  signupFrom: string | null = null,
+): Promise<{ readonly workspaceId: string; readonly created: boolean }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -50,7 +51,8 @@ export async function ensurePersonalWorkspace(
         LIMIT 1`,
       [session.actorId],
     );
-    let workspaceId = existing.rows[0]?.id;
+    const existingId = existing.rows[0]?.id;
+    let workspaceId = existingId;
     if (!workspaceId) {
       const resolvedHomeRegionId =
         typeof homeRegionId === "function" ? homeRegionId() : homeRegionId;
@@ -61,13 +63,14 @@ export async function ensurePersonalWorkspace(
       await client.query(
         `INSERT INTO workspaces
            (id, workspace_id, slug, name, kind, created_by_user_id,
-            personal_owner_user_id)
-         VALUES ($1, $1, $2, $3, 'personal', $4, $4)`,
+            personal_owner_user_id, signup_from)
+         VALUES ($1, $1, $2, $3, 'personal', $4, $4, $5)`,
         [
           workspaceId,
           await stablePersonalSlug(session.actorId),
           label ? `${label}'s workspace` : "Personal workspace",
           session.actorId,
+          signupFrom,
         ],
       );
       await client.query(
@@ -95,7 +98,7 @@ export async function ensurePersonalWorkspace(
       [workspaceId],
     );
     await client.query("COMMIT");
-    return workspaceId;
+    return { workspaceId, created: !existingId };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

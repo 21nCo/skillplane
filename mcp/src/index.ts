@@ -15,7 +15,8 @@ import favicon from "./assets/favicon.ico";
 import favicon32 from "./assets/favicon-32x32.png";
 import icon192 from "./assets/icon-192.png";
 import icon512 from "./assets/icon-512.png";
-import gradientLogo from "./assets/skillplane-logo-gradient-transparent.png";
+import { THEME_COLOR } from "./assets/brand.js";
+import brandMark from "./assets/skillplane-mark.png";
 import {
   authenticateMcpBearerCredential,
   authenticateMcpRequest,
@@ -32,6 +33,7 @@ import {
 } from "./audit.js";
 import {
   createPostHogResolver,
+  createRetrievalAnalytics,
   flushPostHog,
   isPostHogSessionId,
 } from "./analytics.js";
@@ -42,7 +44,7 @@ import {
 } from "./client-profiles.js";
 import { verifyDownloadGrant } from "./downloads.js";
 import { McpCursorCodec } from "./pagination.js";
-import { createSkillplaneMcpServer } from "./server.js";
+import { createSkillplaneMcpServer, skillplaneMcpDeclaration } from "./server.js";
 import { resolveSkill, resolveVersion } from "./tools/resolve.js";
 import { loadExactCanonicalBundle } from "./tools/retrieve.js";
 import { createRoutedMcpApplication } from "./workspace-routing.js";
@@ -55,6 +57,8 @@ import {
 
 const MCP_ISSUER = "https://app.skillplane.dev";
 const MCP_RESOURCE = "https://mcp.skillplane.dev/mcp";
+const inputSchemaForTool = (tool: string) =>
+  skillplaneMcpDeclaration.registry.getListedTool(tool)?.inputSchema;
 
 const BRAND_CACHE_CONTROL = "public, max-age=604800, immutable";
 
@@ -63,7 +67,7 @@ const MCP_HOME = `<!doctype html>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b0c0f">
+    <meta name="theme-color" content="${THEME_COLOR}">
     <title>Skillplane MCP</title>
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
@@ -72,7 +76,7 @@ const MCP_HOME = `<!doctype html>
   </head>
   <body>
     <main>
-      <img src="/skillplane-logo-gradient-transparent.png" width="160" height="160" alt="">
+      <img src="/skillplane-mark.png" width="160" height="89" alt="">
       <h1>Skillplane MCP</h1>
       <p>Connect at <code>https://mcp.skillplane.dev/mcp</code>.</p>
       <p><a href="https://skillplane.dev">Open Skillplane</a></p>
@@ -85,8 +89,8 @@ const MCP_MANIFEST = JSON.stringify({
   short_name: "Skillplane",
   start_url: "/",
   display: "standalone",
-  background_color: "#0b0c0f",
-  theme_color: "#0b0c0f",
+  background_color: THEME_COLOR,
+  theme_color: THEME_COLOR,
   icons: [
     { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
     { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -178,6 +182,7 @@ function createRuntime(
   request: Request,
   now: () => Date,
   requestId?: string,
+  stageRetrieval?: McpToolRuntime["stageRetrieval"],
 ): McpToolRuntime {
   const fencingEpoch = Number(request.headers.get("x-skillplane-routing-epoch") ?? "1");
   if (!Number.isSafeInteger(fencingEpoch) || fencingEpoch < 1) {
@@ -196,6 +201,7 @@ function createRuntime(
     fencingEpoch,
     now,
     ...(requestId ? { requestId } : {}),
+    ...(stageRetrieval ? { stageRetrieval } : {}),
   };
 }
 
@@ -455,8 +461,10 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
   );
   app.get("/icon-192.png", () => brandAssetResponse(icon192, "image/png"));
   app.get("/icon-512.png", () => brandAssetResponse(icon512, "image/png"));
+  app.get("/skillplane-mark.png", () => brandAssetResponse(brandMark, "image/png"));
+  // The previous logo's address, kept for links to it.
   app.get("/skillplane-logo-gradient-transparent.png", () =>
-    brandAssetResponse(gradientLogo, "image/png"),
+    brandAssetResponse(brandMark, "image/png"),
   );
   app.get(
     "/site.webmanifest",
@@ -484,6 +492,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
       ) {
         return jsonError(421, "INVALID_HOST", "The MCP Host header is not allowed");
       }
+      const resource = new URL(currentServices.auth.oauth.resource).href;
       const handler = createAuthProviderMcpHandler(
         async (request, handleOptions) => {
           const identity = authenticatedIdentity(handleOptions?.authInfo);
@@ -501,8 +510,13 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             return statelessMethodNotAllowedResponse();
           }
           const requestId = `mcp-request:${crypto.randomUUID()}`;
-          const { request: protocolRequest, calledTools } =
-            await prepareMcpToolCallRequest(request, identity);
+          const {
+            request: protocolRequest,
+            calledTools,
+            toolCallsById,
+          } = await prepareMcpToolCallRequest(request, identity);
+          const posthog = resolvePostHog(context.env);
+          const retrievalAnalytics = posthog ? createRetrievalAnalytics(posthog) : null;
           const runtime = createRuntime(
             currentServices,
             identity,
@@ -510,12 +524,16 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
             protocolRequest,
             now,
             requestId,
+            retrievalAnalytics?.stage,
           );
           const server = createSkillplaneMcpServer(runtime, {
-            evidence: skillplaneDiagnosticEvidence({ requestId, identity }),
+            evidence: skillplaneDiagnosticEvidence({
+              requestId,
+              identity,
+              inputSchemaForTool,
+            }),
             calledTools,
           });
-          const posthog = resolvePostHog(context.env);
           const protocolHandler = await server.createWebStandardHandler({
             enableJsonResponse: true,
             ...(posthog
@@ -533,7 +551,13 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
           });
           const response = await protocolHandler(protocolRequest, handleOptions);
           const protocolResponse = secureProtocolResponse(
-            await finalizeMcpProtocolResponse(response, identity),
+            await finalizeMcpProtocolResponse(
+              response,
+              identity,
+              toolCallsById,
+              inputSchemaForTool,
+              retrievalAnalytics?.hasPending() ? retrievalAnalytics.confirm : undefined,
+            ),
           );
           // Correlates client-visible failures with mcp.tool.rejected_before_handler.
           protocolResponse.headers.set("x-skillplane-request-id", requestId);
@@ -550,7 +574,7 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
           return protocolResponse;
         },
         {
-          resource: currentServices.auth.oauth.resource,
+          resource,
           provider: {
             authenticateBearer: async (token, request) => {
               try {
@@ -576,10 +600,12 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
                 ? session.identity.clientId
                 : session.identity.servicePrincipalId,
             scopes: [...session.identity.scopes],
-            resourceIds: [...session.resourceIds],
+            // OAuth verification checks the resource audience. The MCP endpoint
+            // accepts verified service keys under their workspace permissions.
+            resourceIds: [resource, ...session.resourceIds],
             ...(session.subject.tenantId ? { tenantId: session.subject.tenantId } : {}),
             ...(session.expiresAt
-              ? { expiresAt: Math.floor(session.expiresAt.getTime() / 1_000) }
+              ? { expiresAt: session.expiresAt.getTime() / 1_000 }
               : {}),
             authMethods: [...session.methods],
             extra: { skillplaneIdentity: session.identity },

@@ -56,14 +56,21 @@ Create a request file such as `new-skill.json`:
 }
 ```
 
-Then create, inspect, and project the skill:
+Create the skill, capture its returned `skillId`, and use it to retrieve the
+published version before syncing:
 
 ```bash
-skillplane create new-skill.json
-skillplane list
-skillplane retrieve SKILL_ID
-skillplane sync
+created_skill=$(skillplane create new-skill.json) &&
+  skill_id=$(printf '%s\n' "$created_skill" |
+    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).skillId') &&
+  skillplane retrieve "$skill_id" &&
+  skillplane sync
 ```
+
+For an existing skill, run `skillplane list --primary` and copy its `skillId`.
+The full ID looks like
+`skill:00000000-0000-4000-8000-000000000001`.
+Use `skillplane instructions list` to find IDs for instructions documents.
 
 Every published version is immutable. Amendments are based on an exact version
 and remain reviewable instead of silently replacing existing content.
@@ -103,6 +110,8 @@ trust review, recovery, and observed usage reporting.
 | `profile add ALIAS ENDPOINT ACCOUNT` | Read a hosted credential from standard input        |
 | `profile list`                       | List profiles without revealing credentials         |
 | `list`                               | Show the ordered visible skill catalog              |
+| `list --primary`                     | List skill IDs in the primary workspace             |
+| `instructions list`                  | List instructions IDs in the primary workspace      |
 | `create FILE`                        | Create a skill in the primary workspace             |
 | `retrieve SKILL_ID [VERSION_ID]`     | Read a skill version from the primary workspace     |
 | `amend FILE`                         | Propose an exact-base amendment                     |
@@ -129,7 +138,7 @@ Global options:
 - `--agent PRODUCT` identifies the calling product for retrieval and resolution.
 - `resolve` accepts `--live-only` or `--cache-only`.
 - `export --git` refuses a non-empty directory unless `--force` is passed; see
-  the [workspace repository layout](https://skillplane.dev/docs/reference/workspace-repository).
+  the [workspace repository layout](https://github.com/21nCo/skillplane/blob/HEAD/docs/content/docs/reference/workspace-repository.mdx).
 
 Run `skillplane --help` for the authoritative command summary.
 
@@ -152,4 +161,4 @@ Use `skillplane doctor` to inspect local ownership and pending trust. Use
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](https://github.com/21nCo/skillplane/blob/HEAD/packages/local-runtime/LICENSE)

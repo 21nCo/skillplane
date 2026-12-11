@@ -61,14 +61,14 @@ export function contextNotesList(
         allowPublic: false,
       });
       const context = await resolveContext(runtime, execution, skill, input.context);
-      const filters = {
-        skillId: skill.id,
-        contextId: context.id,
-        state: input.state,
+      const cursorScope = {
+        purpose: "context_notes_list",
+        workspaceId: skill.workspaceId,
+        filters: { skillId: skill.id, contextId: context.id, state: input.state },
       };
       const boundary = input.cursor
         ? parseNoteBoundary(
-            await runtime.cursors.decode(input.cursor, "context_notes_list", filters),
+            await runtime.cursors.decode(input.cursor, cursorScope),
           )
         : undefined;
       const page = await listContextNotes(runtime, context, {
@@ -83,7 +83,7 @@ export function contextNotesList(
         contextId: context.id,
         notes: page.rows.map(serializeNote),
         nextCursor: last
-          ? await runtime.cursors.encode("context_notes_list", filters, {
+          ? await runtime.cursors.encode(cursorScope, {
               updatedAt: last.updated_at.toISOString(),
               id: last.id,
             })

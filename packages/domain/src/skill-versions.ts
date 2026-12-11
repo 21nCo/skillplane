@@ -32,8 +32,9 @@ import { mapSkillInfrastructureError, type SkillVersionRecord } from "./skills.j
 import { withDomainTransaction as withTransaction } from "./transactions.js";
 import { insertPrincipalAudit } from "./mutation-audit.js";
 
-export const SEMANTIC_BUMPS = ["patch", "minor", "major"] as const;
-export type SemanticBump = (typeof SEMANTIC_BUMPS)[number];
+import { SEMANTIC_BUMPS, type SemanticBump } from "@skillplane/shared-domain/version";
+
+export { SEMANTIC_BUMPS, type SemanticBump } from "@skillplane/shared-domain/version";
 
 interface VersionRow {
   readonly id: string;

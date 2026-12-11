@@ -115,6 +115,13 @@ jobs:
       - name: Install dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Fetch the pinned brand files
+        # Release tags cut before the brand files moved to the CDN carry their own icons and have no brand script.
+        run: |
+          if [ -f scripts/brand.mjs ]; then
+            pnpm brand
+          fi
+
       - name: Build reviewed native dependencies
         run: pnpm rebuild esbuild protobufjs sharp workerd
 
@@ -128,6 +135,13 @@ jobs:
 
       - name: Validate Cloudflare release
         run: pnpm deploy:check
+
+      - name: Validate hosted analytics configuration
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+        run: >-
+          node --input-type=module -e
+          'import { requirePostHogProjectToken } from "./scripts/lib/production-deployment.mjs"; requirePostHogProjectToken();'
 
       - name: Record production release high-water mark
         run: node scripts/record-cloudflare-release-order.mjs "${RELEASE_TAG}"
@@ -159,6 +173,8 @@ jobs:
           OAUTH_TOKEN_PEPPER: ${{ secrets.OAUTH_TOKEN_PEPPER }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          PUBLIC_POSTHOG_HOST: https://user.skillplane.dev
+          POSTHOG_HOST: https://us.i.posthog.com
           WORKSPACE_ROUTING_KEYS: ${{ secrets.WORKSPACE_ROUTING_KEYS }}
 
       - name: Verify app and MCP release

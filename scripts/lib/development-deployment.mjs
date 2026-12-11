@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  buildVersionVariables,
   capture,
   captureWrangler,
   parseDirectPostgresUrl,
@@ -27,7 +28,12 @@ export const developmentWorkers = Object.freeze({
     directory: resolve(root, "app"),
     config: resolve(root, "app", "wrangler.development.generated.json"),
     template: resolve(root, "deployment", "wrangler", "app.development.json"),
-    secrets: ["AUTHFN_SECRET", "OAUTH_TOKEN_PEPPER", "TURNSTILE_SECRET_KEY"],
+    secrets: [
+      "AUTHFN_SECRET",
+      "OAUTH_TOKEN_PEPPER",
+      "TURNSTILE_SECRET_KEY",
+      "POSTHOG_PROJECT_TOKEN",
+    ],
   },
   mcp: {
     name: "skillplane-mcp-dev",
@@ -415,6 +421,7 @@ export async function renderDevelopmentConfigs(options = {}) {
   const siteKey = options.siteKey ?? developmentSiteKey();
   const postHogProjectToken =
     options.postHogProjectToken ?? developmentPostHogProjectToken();
+  const buildVariables = buildVersionVariables();
   const rendered = {};
   for (const [kind, worker] of Object.entries(developmentWorkers)) {
     const template = JSON.parse(await readFile(worker.template, "utf8"));
@@ -439,13 +446,15 @@ export async function renderDevelopmentConfigs(options = {}) {
       hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdriveId }],
       vars: {
         ...template.vars,
+        ...buildVariables,
+        POSTHOG_HOST: developmentPostHogHost,
         ...(kind === "app"
           ? {
               PUBLIC_TURNSTILE_SITE_KEY: siteKey,
               PUBLIC_POSTHOG_KEY: postHogProjectToken,
               PUBLIC_POSTHOG_HOST: developmentPostHogProxyHost,
             }
-          : { POSTHOG_HOST: developmentPostHogHost }),
+          : {}),
       },
     };
     assertDevelopmentConfig(kind, config, hyperdriveId, postHogProjectToken);
@@ -497,8 +506,8 @@ export function assertDevelopmentConfig(
   ) {
     throw new Error("The app development PostHog bindings are incomplete");
   }
-  if (kind === "mcp" && config.vars?.POSTHOG_HOST !== developmentPostHogHost) {
-    throw new Error("The MCP development PostHog host is incomplete");
+  if (config.vars?.POSTHOG_HOST !== developmentPostHogHost) {
+    throw new Error("The Worker development PostHog host is incomplete");
   }
   if (kind === "mcp" && config.send_email !== undefined) {
     throw new Error("The MCP development Worker must not receive email bindings");
@@ -610,6 +619,11 @@ export async function deployDevelopment(options = {}) {
   const bucket = ensureDevelopmentBucket({ env: cloudflareEnvironment });
   const buildEnvironment = { ...cloudflareEnvironment };
   delete buildEnvironment.CLOUDFLARE_API_TOKEN;
+  // The pinned brand files are git-ignored outputs no cached build restores; Wrangler bundles them from source.
+  run("pnpm", ["brand"], {
+    env: buildEnvironment,
+    failureMessage: "Pinned Skillplane brand files could not be written",
+  });
   run("pnpm", ["build"], {
     env: buildEnvironment,
     failureMessage: "Development monorepo build failed",

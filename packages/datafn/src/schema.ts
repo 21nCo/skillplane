@@ -18,6 +18,18 @@ function readOnly(fields: readonly string[]) {
   return { read: { fields: [...fields] }, write: { fields: [] } };
 }
 
+const collectionFields = [
+  id,
+  { name: "parentId", type: "string", required: true, readonly: true },
+  { name: "items", type: "array", required: true, readonly: true },
+] as const;
+const inventoryFields = [
+  ...collectionFields,
+  { name: "archive", type: "string", required: true, readonly: true },
+] as const;
+const inventoryPermissions = readOnly(["id", "parentId", "archive", "items"]);
+const collectionPermissions = readOnly(["id", "parentId", "items"]);
+
 export const skillplaneDatafnSchema = defineSchema({
   version: 1,
   namespaced: true,
@@ -561,6 +573,42 @@ export const skillplaneDatafnSchema = defineSchema({
         "updatedAt",
       ]),
     },
+    {
+      name: "contextInventories",
+      version: 1,
+      fields: inventoryFields,
+      permissions: inventoryPermissions,
+    },
+    {
+      name: "contextNoteInventories",
+      version: 1,
+      fields: inventoryFields,
+      permissions: inventoryPermissions,
+    },
+    {
+      name: "contextKnowledgeHistories",
+      version: 1,
+      fields: collectionFields,
+      permissions: collectionPermissions,
+    },
+    {
+      name: "contextNoteHistories",
+      version: 1,
+      fields: collectionFields,
+      permissions: collectionPermissions,
+    },
+    {
+      name: "analyticsSnapshots",
+      version: 1,
+      fields: [
+        id,
+        { name: "skillId", type: "string", required: true, readonly: true },
+        { name: "from", type: "string", required: true, readonly: true },
+        { name: "to", type: "string", required: true, readonly: true },
+        { name: "snapshot", type: "json", required: true, readonly: true },
+      ],
+      permissions: readOnly(["id", "skillId", "from", "to", "snapshot"]),
+    },
   ],
   relations: [
     {
@@ -569,6 +617,13 @@ export const skillplaneDatafnSchema = defineSchema({
       type: "many-one",
       relation: "currentVersion",
       fkField: "currentPublishedVersionId",
+    },
+    {
+      from: "skillContexts",
+      to: "contextKnowledgeRevisions",
+      type: "many-one",
+      relation: "currentKnowledge",
+      fkField: "currentKnowledgeRevisionId",
     },
   ],
 });

@@ -3,7 +3,12 @@ import {
   type AuthFnErrorEnvelope,
   type AuthFnSession,
 } from "@authfn/client";
-import { AUTH_COOKIE_PREFIX } from "@skillplane/auth/session";
+import {
+  AUTH_COOKIE_PREFIX,
+  SIGNUP_FROM_HEADER,
+  parseSignupFrom,
+} from "@skillplane/auth/session";
+import { apiRequest } from "$lib/api/client.js";
 import { resetWorkspaceDatafnClients } from "$lib/datafn/client.js";
 
 type OtpPurpose = "sign-up";
@@ -37,6 +42,7 @@ const client = createAuthFnClient({
 });
 const OTP_CONTEXT_KEY = "skillplane.auth.otp";
 const RETURN_TO_KEY = "skillplane.auth.return-to";
+const SIGNUP_FROM_KEY = "skillplane.auth.signup-from";
 
 async function resetDatafnClientsBestEffort(): Promise<void> {
   try {
@@ -93,7 +99,30 @@ export async function verifyOtp(input: {
       sessionMode: "cookie",
     }),
   );
+  await deliverSignupFrom();
   await resetDatafnClientsBestEffort();
+}
+
+async function deliverSignupFrom(): Promise<void> {
+  try {
+    try {
+      const signupFrom = parseSignupFrom(sessionStorage.getItem(SIGNUP_FROM_KEY));
+      if (signupFrom) {
+        // Deliver before navigation can start another workspace request.
+        await apiRequest("/api/v1/workspaces", {
+          headers: { [SIGNUP_FROM_HEADER]: signupFrom },
+          signal: AbortSignal.timeout(10_000),
+        });
+      }
+    } finally {
+      sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    }
+  } catch {
+    // The app can still load workspaces normally if attribution delivery fails.
+    console.error(
+      JSON.stringify({ component: "app", event: "auth.signup_from.delivery.failed" }),
+    );
+  }
 }
 
 export async function getSession(): Promise<BrowserSession | null> {
@@ -108,8 +137,20 @@ export async function signOut(): Promise<void> {
   }
 }
 
+function saveAuthState(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "QuotaExceededError")
+      throw error;
+    // Give authentication state priority over optional signup attribution.
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    sessionStorage.setItem(key, value);
+  }
+}
+
 export function saveOtpContext(context: OtpContext): void {
-  sessionStorage.setItem(OTP_CONTEXT_KEY, JSON.stringify(context));
+  saveAuthState(OTP_CONTEXT_KEY, JSON.stringify(context));
 }
 export function loadOtpContext(): OtpContext | null {
   const raw = sessionStorage.getItem(OTP_CONTEXT_KEY);
@@ -135,10 +176,20 @@ export function saveReturnTo(value: string | null): void {
     sessionStorage.removeItem(RETURN_TO_KEY);
     return;
   }
-  sessionStorage.setItem(RETURN_TO_KEY, value);
+  saveAuthState(RETURN_TO_KEY, value);
 }
 export function takeReturnTo(): string | null {
   const value = sessionStorage.getItem(RETURN_TO_KEY);
   sessionStorage.removeItem(RETURN_TO_KEY);
   return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
+}
+
+export function saveSignupFrom(values: readonly string[]): void {
+  const signupFrom = values.length === 1 ? parseSignupFrom(values[0]) : null;
+  try {
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    if (signupFrom) sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
+  } catch {
+    // Attribution storage is optional for sign-in.
+  }
 }

@@ -13,13 +13,18 @@ import {
   resolveUserPrincipalByUserId,
   type DatabaseClient,
 } from "@skillplane/db";
-import type { Principal } from "@skillplane/domain";
+import { canPerform, type Principal } from "@skillplane/domain";
 import type {
   Adapter,
   FindManyParams,
   FindOneParams,
   IndexedDirectoryStoreAdapter,
 } from "@superfunctions/db";
+import {
+  isProjectionQuery,
+  projectionActions,
+  readProjection,
+} from "./read-projections.js";
 import { collectDatafnStructuralResources } from "./resource-selectors.js";
 import { DATAFN_RESOURCE_NAMES, skillplaneDatafnSchema } from "./schema.js";
 
@@ -61,15 +66,20 @@ function normalizeRecordDates<T>(value: T): T {
  * Keep database rows and JSON-round-tripped cursors comparable. Only direct
  * Date fields are normalized; nested JSON and relation arrays stay untouched.
  */
-function createCursorStableReadAdapter(adapter: Adapter): Adapter {
+function createReadAdapter(database: DatabaseClient): Adapter {
+  const { adapter, pool } = database;
   return {
     ...adapter,
     findOne: async <T = unknown>(params: FindOneParams) => {
       const record = await adapter.findOne<T>(params);
       return record ? normalizeRecordDates(record) : null;
     },
-    findMany: async <T = unknown>(params: FindManyParams) =>
-      (await adapter.findMany<T>(params)).map(normalizeRecordDates),
+    findMany: async <T = unknown>(params: FindManyParams) => {
+      if (projectionActions.has(params.model)) {
+        return (await readProjection(pool, params)) as T[];
+      }
+      return (await adapter.findMany<T>(params)).map(normalizeRecordDates);
+    },
   };
 }
 
@@ -87,7 +97,7 @@ export async function createSkillplaneDatafnServer(
       : null;
   return createDatafnServer<SkillplaneDatafnContext>({
     schema: skillplaneDatafnSchema,
-    database: createCursorStableReadAdapter(input.database.adapter),
+    database: createReadAdapter(input.database),
     ...(multiRegion ? { plugins: [multiRegion] } : {}),
     allowUnknownResources: false,
     debug: input.debug ?? false,
@@ -132,7 +142,16 @@ export async function createSkillplaneDatafnServer(
       if (!["status", "query", "search"].includes(action)) return false;
       const resources = collectDatafnStructuralResources(payload);
       if (action !== "status" && resources.size === 0) return false;
-      return [...resources].every((resource) => allowedResources.has(resource));
+      return [...resources].every((resource) => {
+        if (!allowedResources.has(resource)) return false;
+        const projectionAction = projectionActions.get(resource);
+        return (
+          !projectionAction ||
+          (action === "query" &&
+            canPerform(context.principal, projectionAction) &&
+            isProjectionQuery(payload))
+        );
+      });
     },
     namespaceProvider: {
       getNamespace: (context) => context.principal.workspaceId,

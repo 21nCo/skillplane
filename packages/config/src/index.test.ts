@@ -231,6 +231,17 @@ describe("parseRuntimeConfig", () => {
     expect(config.environment).toBe("local");
   });
 
+  it.each([
+    "no-reply@auth.skillplane.dev",
+    "Skillplane <no-reply@auth.skillplane.dev>",
+    "Skillplane\r\n <no-reply@auth.skillplane.dev>",
+  ])("accepts the configured production sender %j", (sender) => {
+    const config = parseRuntimeConfig(
+      productionBindings({ SKILLPLANE_OTP_FROM: sender }),
+    );
+    expect(config.email?.from).toBe(sender);
+  });
+
   it("accepts distinct HTTPS OAuth endpoints for preview deployments", () => {
     const config = parseRuntimeConfig(
       productionBindings({

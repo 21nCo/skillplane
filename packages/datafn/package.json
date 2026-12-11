@@ -2,6 +2,7 @@
   "name": "@skillplane/datafn",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -32,6 +33,7 @@
     "@datafn/server": "catalog:",
     "@skillplane/db": "workspace:*",
     "@skillplane/domain": "workspace:*",
+    "@skillplane/observability": "workspace:*",
     "@superfunctions/db": "catalog:",
     "authfn": "catalog:",
     "pg": "catalog:"

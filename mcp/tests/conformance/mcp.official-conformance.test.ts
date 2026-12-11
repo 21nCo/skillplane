@@ -31,6 +31,18 @@ async function webRequest(request: IncomingMessage): Promise<Request> {
     }
   }
   const method = request.method ?? "GET";
+  const origin = headers.get("origin");
+  const target = new URL(endpoint);
+  // The authenticated conformance proxy rewrites Host to the fixture but leaves
+  // its own loopback port in Origin. Keep the two headers aligned for valid
+  // proxy requests so the real transport policy can check them.
+  if (
+    headers.get("host") === target.host &&
+    origin !== null &&
+    /^http:\/\/127\.0\.0\.1:\d+$/u.test(origin)
+  ) {
+    headers.set("origin", target.origin);
+  }
   return new Request(`http://${request.headers.host}${request.url ?? "/"}`, {
     method,
     headers,

@@ -302,3 +302,18 @@ Tool calls require caller-declared agent, model, client, run, session, and
 conversation metadata. Authenticated user or service-principal identity is
 derived and verified by Skillplane rather than accepted from those caller
 fields.
+
+## Licence
+
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n and contributors, except third-party files, which keep their own licences and notices.
+- **The packages listed under [MIT packages](#mit-packages):** MIT, each with its own `LICENSE` file.
+- **Commercial licence:** if the AGPL does not suit how you want to use or host Skillplane, a commercial licence is available on request. See [skillplane.dev/pricing](https://skillplane.dev/pricing) (Enterprise) or write to contact@skillplane.dev.
+
+Source in this repository was MIT-licensed before this change. Every version of the `skillplane` npm package from 0.1.1 that was published before this change stays under MIT (0.1.0 was published without a licence). The application and server are AGPL-3.0 from the commit that adds this section, and the `skillplane` CLI remains MIT.
+
+The CLI build checks that every bundled workspace package declares MIT and includes its own `LICENSE`. The MIT grant covers the code that 21n owns or has the right to license, including contributions made under the CLA. If you rebuild the CLI, follow the licences of the packages it contains. Bundled third-party libraries keep their own licences, which are included in the CLI's `dist/THIRD-PARTY-NOTICES.txt`.
+
+### MIT packages
+
+- `skillplane` (`packages/local-runtime`): the CLI, published to npm.
+- `@skillplane/mcp-schema` (`packages/mcp-schema`), `@skillplane/shared-domain` (`packages/shared-domain`), and `@skillplane/storage` (`packages/storage`): private workspace packages bundled into the CLI.

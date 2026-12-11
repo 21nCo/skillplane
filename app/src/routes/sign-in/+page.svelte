@@ -8,6 +8,7 @@
     AuthClientError,
     saveOtpContext,
     saveReturnTo,
+    saveSignupFrom,
     sendOtp,
   } from "$lib/auth/client.js";
   import { renderTurnstile } from "$lib/auth/turnstile.js";
@@ -89,6 +90,7 @@
 
   onMount(() => {
     saveReturnTo(page.url.searchParams.get("next"));
+    saveSignupFrom(page.url.searchParams.getAll("from"));
     const preferred =
       localStorage.getItem("skillplane.theme") === "light" ? "light" : "dark";
     applyTheme(preferred);

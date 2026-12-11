@@ -1,7 +1,12 @@
 import { AUTH_CSRF_HEADER, AUTH_SESSION_COOKIE, readCsrfToken } from "@skillplane/auth";
+import { SIGNUP_FROM_HEADER, parseSignupFrom } from "@skillplane/auth/session";
 import { DomainError } from "@skillplane/domain";
 import type { MiddlewareHandler } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "../context.js";
+import {
+  recordWorkspaceCreated,
+  type WorkspacePostHogFactory,
+} from "../product-analytics.js";
 import { authenticateServicePrincipalRequest } from "../service-principal-auth.js";
 import { ensurePersonalWorkspace } from "../tenancy.js";
 import { initialWorkspaceRegionForRequest } from "../workspace-placement.js";
@@ -46,6 +51,7 @@ export function enforceCookieCsrf(
 
 export function authenticationMiddleware(
   getServices?: ApiServiceProvider,
+  createPostHog?: WorkspacePostHogFactory,
 ): MiddlewareHandler<ApiEnvironment> {
   return async (context, next) => {
     if (!getServices || context.req.path.startsWith("/api/v1/health/")) {
@@ -80,9 +86,28 @@ export function authenticationMiddleware(
         : await services.auth.provider.authenticate(context.req.raw);
       context.set("session", session);
       if (session && requiresPersonalWorkspace(context.req.path)) {
-        await ensurePersonalWorkspace(services.controlDatabase.pool, session, () =>
-          initialWorkspaceRegionForRequest(context.req.raw, services, session.actorId),
+        const signupFrom = parseSignupFrom(context.req.header(SIGNUP_FROM_HEADER));
+        const { workspaceId, created } = await ensurePersonalWorkspace(
+          services.controlDatabase.pool,
+          session,
+          () =>
+            initialWorkspaceRegionForRequest(
+              context.req.raw,
+              services,
+              session.actorId,
+            ),
+          signupFrom,
         );
+        if (created) {
+          recordWorkspaceCreated(
+            context,
+            session.actorId,
+            workspaceId,
+            "personal",
+            createPostHog,
+            signupFrom,
+          );
+        }
       }
       enforceCookieCsrf(context.req.raw, Boolean(session), Boolean(servicePrincipal));
       await next();

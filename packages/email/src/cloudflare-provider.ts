@@ -72,10 +72,10 @@ function parseSender(value: string): string | CloudflareEmailAddress {
 }
 
 function attachmentContent(
-  content: Buffer | string,
+  content: Uint8Array | string,
   encoding: string | undefined,
 ): string {
-  if (typeof content !== "string") return content.toString("base64");
+  if (typeof content !== "string") return Buffer.from(content).toString("base64");
   if (encoding?.toLowerCase() === "base64") return content;
   return Buffer.from(
     content,
@@ -100,7 +100,7 @@ function requestBytes(
 ): number {
   return (
     Buffer.byteLength(request.subject) +
-    Buffer.byteLength(request.html) +
+    Buffer.byteLength(request.html ?? "") +
     Buffer.byteLength(request.text ?? "") +
     (attachments?.reduce(
       (total, attachment) =>

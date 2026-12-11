@@ -7,6 +7,7 @@ import {
 import { notFound } from "next/navigation";
 
 import { getMDXComponents } from "@/components/mdx";
+import { canonicalDocsUrl } from "@/lib/canonical.mjs";
 import { source } from "@/lib/source";
 
 export default async function Page({
@@ -49,5 +50,6 @@ export async function generateMetadata({
   return {
     title: page.data.title,
     description: page.data.description,
+    alternates: { canonical: canonicalDocsUrl(page.url) },
   };
 }

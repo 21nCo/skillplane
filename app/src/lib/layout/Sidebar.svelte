@@ -48,7 +48,7 @@
 <aside class:open aria-label="Application navigation">
   <div class="brand-row">
     <a class="brand" href={resolve("/workspaces")} aria-label="Skillplane workspaces">
-      <BrandMark size="1.625rem" radius="0.4rem" />
+      <BrandMark size="1.625rem" />
       <strong>Skillplane</strong>
     </a>
     <span class="mobile-close">

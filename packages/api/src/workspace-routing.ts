@@ -1,5 +1,6 @@
 import { DatafnRoutingError } from "@datafn/server";
 import { parseRuntimeConfig, type RuntimeBindings } from "@skillplane/config";
+import { versionPaths } from "./version.js";
 import {
   createPostgresResourceRoutingDirectory,
   createPostgresRoutingReplayStore,
@@ -11,6 +12,7 @@ import {
   type RoutableResourceType,
 } from "@skillplane/control-plane";
 import { InvalidAuthenticationError } from "@skillplane/domain";
+import type { ExecutionContext } from "hono";
 import { collectDatafnStructuralResources } from "@skillplane/datafn";
 import { authenticateServicePrincipalRequest } from "./service-principal-auth.js";
 import {
@@ -24,7 +26,11 @@ import {
 } from "./workspace-placement.js";
 
 interface FetchApplication {
-  fetch(request: Request, bindings: RuntimeBindings): Response | Promise<Response>;
+  fetch(
+    request: Request,
+    bindings: RuntimeBindings,
+    context?: ExecutionContext,
+  ): Response | Promise<Response>;
 }
 
 interface ServiceBinding {
@@ -391,7 +397,7 @@ export function createRoutedApiApplication(input: {
   readonly services: ApiServiceProvider;
 }): FetchApplication {
   const routed: FetchApplication = {
-    async fetch(incoming, bindings) {
+    async fetch(incoming, bindings, context) {
       const runtime = parseRuntimeConfig(
         bindings,
         bindings.SKILLPLANE_ROLE === "cell" ? { authentication: "oauth-only" } : {},
@@ -418,7 +424,7 @@ export function createRoutedApiApplication(input: {
           ? incoming
           : cleanPublicRequest(incoming, recommendedWorkspaceRegion);
       if (runtime.deployment.role === "single") {
-        return await input.local.fetch(request, bindings);
+        return await input.local.fetch(request, bindings, context);
       }
       const datafn = await classifyDatafnAuthority(request);
       if (datafn === "mixed") {
@@ -429,7 +435,7 @@ export function createRoutedApiApplication(input: {
         ).response();
       }
       if (runtime.deployment.role !== "cell" && datafn === "control") {
-        return await input.local.fetch(request, bindings);
+        return await input.local.fetch(request, bindings, context);
       }
       if (runtime.deployment.role === "cell" && datafn === "control") {
         return new ApiRoutingError(
@@ -447,7 +453,7 @@ export function createRoutedApiApplication(input: {
       }
       if (runtime.deployment.role === "control") {
         return scope.kind === "global"
-          ? await input.local.fetch(request, bindings)
+          ? await input.local.fetch(request, bindings, context)
           : new ApiRoutingError(
               404,
               "CONTROL_ROUTE_NOT_FOUND",
@@ -456,7 +462,7 @@ export function createRoutedApiApplication(input: {
       }
       if (runtime.deployment.role === "gateway") {
         if (scope.kind === "global") {
-          return await input.local.fetch(request, bindings);
+          return await input.local.fetch(request, bindings, context);
         }
         const services = await input.services(bindings);
         try {
@@ -464,7 +470,7 @@ export function createRoutedApiApplication(input: {
             // The control-plane projection is authoritative for anonymous reads,
             // including authenticated callers who are not workspace members.
             // Member reads still route to the cell so private access is preserved.
-            return await input.local.fetch(request, bindings);
+            return await input.local.fetch(request, bindings, context);
           }
           const publicSkillVersionRead = isPublicSkillVersionRead(request, scope);
           const resolved = await resolveWorkspace(request, scope, services, {
@@ -527,7 +533,7 @@ export function createRoutedApiApplication(input: {
       }
       // DataFn performs the same framework validation inside its own router.
       if (new URL(request.url).pathname.startsWith("/datafn/")) {
-        return await input.local.fetch(request, bindings);
+        return await input.local.fetch(request, bindings, context);
       }
       const workspaceId = request.headers.get("x-skillplane-routed-workspace-id");
       if (!workspaceId || !runtime.deployment.regionId) {
@@ -554,7 +560,7 @@ export function createRoutedApiApplication(input: {
           onEvent: (event) => logWorkspaceRoutingEvent("app", event),
         });
         const authorized = await guard.authorize(request, workspaceId);
-        return await input.local.fetch(authorized.request, bindings);
+        return await input.local.fetch(authorized.request, bindings, context);
       } catch (error) {
         if (error instanceof DatafnRoutingError) return error.toResponse();
         return new ApiRoutingError(
@@ -568,11 +574,17 @@ export function createRoutedApiApplication(input: {
     },
   };
   return {
-    async fetch(incoming, bindings) {
-      if (!githubSetupCallback(new URL(incoming.url)))
-        return routed.fetch(incoming, bindings);
+    async fetch(incoming, bindings, context) {
+      const url = new URL(incoming.url);
+      if (
+        (incoming.method === "GET" || incoming.method === "HEAD") &&
+        versionPaths.includes(url.pathname)
+      ) {
+        return input.local.fetch(cleanPublicRequest(incoming), bindings, context);
+      }
+      if (!githubSetupCallback(url)) return routed.fetch(incoming, bindings, context);
       try {
-        return await githubSetupResponse(await routed.fetch(incoming, bindings));
+        return await githubSetupResponse(await routed.fetch(incoming, bindings, context));
       } catch {
         return settingsError("SERVICE_UNAVAILABLE");
       }

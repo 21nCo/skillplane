@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { describe, it } from "node:test";
 import { renderDevelopmentTopologyConfigs } from "./render-development-topology-config.mjs";
 import { assertDevelopmentControlDatabaseShape } from "./prepare-development-topology-databases.mjs";
@@ -45,9 +46,21 @@ describe("multi-cell development deployment", () => {
     });
 
     assert.equal(rendered.outputs.length, 14);
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+    const builtAt = rendered.outputs[0].config.vars.SKILLPLANE_BUILT_AT;
+    assert.equal(new Date(builtAt).toISOString(), builtAt);
     for (const output of rendered.outputs) {
       assert.equal(output.config.compatibility_date, "2026-05-03");
       assert.deepEqual(output.config.compatibility_flags, ["nodejs_compat"]);
+      assert.equal(output.config.vars.SKILLPLANE_RELEASE_TAG, "");
+      assert.equal(output.config.vars.SKILLPLANE_SOURCE_COMMIT, commit);
+      assert.equal(output.config.vars.SKILLPLANE_BUILT_AT, builtAt);
+      assert.equal(
+        output.config.vars.POSTHOG_HOST,
+        ["app", "mcp"].includes(output.kind) ? "https://us.i.posthog.com" : undefined,
+      );
     }
     const canary = selectDevelopmentTopologyOutputs(rendered.outputs, [
       "app",

@@ -10,20 +10,20 @@ catalogs:
       specifier: 1.0.1
       version: 1.0.1
     '@authfn/api-keys':
-      specifier: 0.1.2
-      version: 0.1.2
+      specifier: 0.3.3
+      version: 0.3.3
     '@authfn/client':
-      specifier: 0.2.1
-      version: 0.2.1
+      specifier: 0.6.1
+      version: 0.6.1
     '@authfn/core':
       specifier: 0.1.1
       version: 0.1.1
     '@authfn/email-otp':
-      specifier: 0.1.2
-      version: 0.1.2
+      specifier: 0.2.2
+      version: 0.2.2
     '@authfn/multi-region':
-      specifier: 0.1.2
-      version: 0.1.2
+      specifier: 0.3.0
+      version: 0.3.0
     '@axe-core/playwright':
       specifier: 4.12.1
       version: 4.12.1
@@ -31,20 +31,17 @@ catalogs:
       specifier: 5.20260722.1
       version: 5.20260722.1
     '@datafn/client':
-      specifier: 0.1.1
-      version: 0.1.1
+      specifier: 0.1.12
+      version: 0.1.12
     '@datafn/core':
-      specifier: 0.1.1
-      version: 0.1.1
+      specifier: 0.1.5
+      version: 0.1.5
     '@datafn/server':
-      specifier: 0.2.0
-      version: 0.2.0
-    '@fontsource-variable/dm-sans':
-      specifier: 5.3.0
-      version: 5.3.0
+      specifier: 0.5.1
+      version: 0.5.1
     '@modelcontextprotocol/sdk':
-      specifier: 1.29.0
-      version: 1.29.0
+      specifier: 1.32.2
+      version: 1.32.2
     '@opennextjs/cloudflare':
       specifier: 1.20.2
       version: 1.20.2
@@ -55,8 +52,8 @@ catalogs:
       specifier: 1.62.0
       version: 1.62.0
     '@superfunctions/db':
-      specifier: 0.2.1
-      version: 0.2.1
+      specifier: 0.3.4
+      version: 0.3.4
     '@sveltejs/adapter-cloudflare':
       specifier: 7.2.9
       version: 7.2.9
@@ -130,8 +127,8 @@ catalogs:
       specifier: 19.2.8
       version: 19.2.8
     sendfn:
-      specifier: 0.0.2
-      version: 0.0.2
+      specifier: 0.0.5
+      version: 0.0.5
     svelte:
       specifier: 5.56.8
       version: 5.56.8
@@ -158,9 +155,9 @@ catalogs:
       version: 4.4.3
 
 overrides:
-  authfn: 0.4.0
+  authfn: 0.11.0
   fast-jwt: 6.2.4
-  fast-uri: 3.1.5
+  fast-uri: 3.1.9
   nanoid: 3.3.18
 
 importers:
@@ -175,7 +172,7 @@ importers:
         version: 10.0.1(eslint@10.8.0(jiti@2.7.0))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.62.0
@@ -241,22 +238,22 @@ importers:
     dependencies:
       '@authfn/client':
         specifier: 'catalog:'
-        version: 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.6.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@datafn/server':
         specifier: 'catalog:'
-        version: 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@mdfn/core':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@mdfn/extensions':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@mdfn/markdown':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@mdfn/svelte':
-        specifier: 0.1.0
-        version: 0.1.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))
+        specifier: 0.1.1
+        version: 0.1.1(svelte@5.56.8(@typescript-eslint/types@8.65.0))
       '@skillplane/api':
         specifier: workspace:*
         version: link:../packages/api
@@ -377,17 +374,17 @@ importers:
   mcp:
     dependencies:
       '@mcpfn/auth':
-        specifier: 0.0.5
-        version: 0.0.5(@cfworker/json-schema@4.1.1)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
+        specifier: 0.1.0
+        version: 0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
       '@mcpfn/core':
-        specifier: 0.0.5
-        version: 0.0.5(zod@4.4.3)
+        specifier: 0.3.0
+        version: 0.3.0(zod@4.4.3)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@posthog/mcp':
         specifier: 0.10.9
-        version: 0.10.9(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3))(posthog-node@5.48.1)
+        version: 0.10.9(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3))(posthog-node@5.48.1)
       '@skillplane/api':
         specifier: workspace:*
         version: link:../packages/api
@@ -426,8 +423,8 @@ importers:
         version: 4.4.3
     devDependencies:
       '@mcpfn/testing':
-        specifier: 0.0.5
-        version: 0.0.5(@cfworker/json-schema@4.1.1)(@playwright/test@1.62.0)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
+        specifier: 0.1.0
+        version: 0.1.0(@cfworker/json-schema@4.1.7)(@playwright/test@1.62.0)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
       '@skillplane/db':
         specifier: workspace:*
         version: link:../packages/db
@@ -451,7 +448,7 @@ importers:
     dependencies:
       '@datafn/server':
         specifier: 'catalog:'
-        version: 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@skillplane/auth':
         specifier: workspace:*
         version: link:../auth
@@ -483,14 +480,17 @@ importers:
         specifier: workspace:*
         version: link:../storage
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       hono:
         specifier: 'catalog:'
         version: 4.12.32
       pg:
         specifier: 'catalog:'
         version: 8.22.0
+      posthog-node:
+        specifier: 5.21.2
+        version: 5.21.2
     devDependencies:
       '@skillplane/testing':
         specifier: workspace:*
@@ -509,22 +509,25 @@ importers:
     dependencies:
       '@authfn/api-keys':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.3(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@authfn/email-otp':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.2.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@authfn/multi-region':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@skillplane/authfn-mcp-oauth':
         specifier: workspace:*
         version: link:../authfn-mcp-oauth
       '@skillplane/db':
         specifier: workspace:*
         version: link:../db
+      '@skillplane/domain':
+        specifier: workspace:*
+        version: link:../domain
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       hono:
         specifier: 'catalog:'
         version: 4.12.32
@@ -551,8 +554,8 @@ importers:
         specifier: 'catalog:'
         version: 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
       '@mcpfn/auth':
-        specifier: 0.0.5
-        version: 0.0.5(@cfworker/json-schema@4.1.1)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
+        specifier: 0.1.0
+        version: 0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
       '@skillplane/db':
         specifier: workspace:*
         version: link:../db
@@ -561,10 +564,10 @@ importers:
         version: link:../observability
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       pg:
         specifier: 'catalog:'
         version: 8.22.0
@@ -599,10 +602,10 @@ importers:
     dependencies:
       '@datafn/server':
         specifier: 'catalog:'
-        version: 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -618,25 +621,28 @@ importers:
     dependencies:
       '@datafn/client':
         specifier: 'catalog:'
-        version: 0.1.1
+        version: 0.1.12
       '@datafn/core':
         specifier: 'catalog:'
-        version: 0.1.1
+        version: 0.1.5
       '@datafn/server':
         specifier: 'catalog:'
-        version: 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@skillplane/db':
         specifier: workspace:*
         version: link:../db
       '@skillplane/domain':
         specifier: workspace:*
         version: link:../domain
+      '@skillplane/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       pg:
         specifier: 'catalog:'
         version: 8.22.0
@@ -658,13 +664,13 @@ importers:
     dependencies:
       '@authfn/api-keys':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.3(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@authfn/email-otp':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.2.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@authfn/multi-region':
         specifier: 'catalog:'
-        version: 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@skillplane/config':
         specifier: workspace:*
         version: link:../config
@@ -676,10 +682,10 @@ importers:
         version: link:../domain
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)
@@ -705,6 +711,9 @@ importers:
       '@skillplane/observability':
         specifier: workspace:*
         version: link:../observability
+      '@skillplane/shared-domain':
+        specifier: workspace:*
+        version: link:../shared-domain
       '@skillplane/storage':
         specifier: workspace:*
         version: link:../storage
@@ -737,11 +746,11 @@ importers:
   packages/email:
     dependencies:
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       sendfn:
         specifier: 'catalog:'
-        version: 0.0.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        version: 0.0.5(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -754,13 +763,13 @@ importers:
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
-      '@skillplane/domain':
-        specifier: workspace:*
-        version: link:../domain
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@skillplane/mcp-schema':
         specifier: workspace:*
         version: link:../mcp-schema
+      '@skillplane/shared-domain':
+        specifier: workspace:*
+        version: link:../shared-domain
       '@skillplane/storage':
         specifier: workspace:*
         version: link:../storage
@@ -815,6 +824,16 @@ importers:
         specifier: 'catalog:'
         version: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))
 
+  packages/shared-domain:
+    dependencies:
+      '@skillplane/storage':
+        specifier: workspace:*
+        version: link:../storage
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   packages/storage:
     dependencies:
       fflate:
@@ -855,8 +874,8 @@ importers:
         specifier: workspace:*
         version: link:../storage
       authfn:
-        specifier: 0.4.0
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+        specifier: 0.11.0
+        version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -888,18 +907,18 @@ importers:
 
   packages/ui:
     dependencies:
-      '@fontsource-variable/dm-sans':
+      '@21n/fonts':
         specifier: 'catalog:'
-        version: 5.3.0
+        version: 1.0.1
       '@mdfn/extensions':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@mdfn/markdown':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@mdfn/render':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       phosphor-svelte:
         specifier: 'catalog:'
         version: 3.1.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))
@@ -1032,20 +1051,20 @@ packages:
     resolution: {integrity: sha512-hJA62OeBKUQT68DD2gDyhOqJxZxycqg8wLxbqjgqSzYttCMSDL9tiAQ9abgekBYNHudbJosm9sWOEbmCDfpX2A==}
     engines: {node: '>= 10'}
 
-  '@authfn/api-keys@0.1.2':
-    resolution: {integrity: sha512-cULrXUxfAhu2OWN+V1mmyksmWhw+7YMp7FgKIheGXjmCm2O/yZ66wWliqLjoHNKvKiUYxNTyrDzjmT4hMd4jxA==}
+  '@authfn/api-keys@0.3.3':
+    resolution: {integrity: sha512-at+o9LVUVUeFi3HISe1eUe8aoa+yuiTDCT9R40wcRNuGY+s7SpfJ9NAi2QSLKdxyiXpJtivFBRMuU7eaHGytLA==}
 
-  '@authfn/client@0.2.1':
-    resolution: {integrity: sha512-BYETS+06xlscwFwsJx1uMBFdgYudHZxF1qnFYiGJXe55Y2sVJZmH+azXOuF2LaJwocu87X+SKyt5lYKEWd5a+Q==}
+  '@authfn/client@0.6.1':
+    resolution: {integrity: sha512-7wGso/Jcag5sybPbpb6MtZAFMWZgIwVJ6lOC8BKYVfxnpIko3bYFydfOlwba/hTvap+poyzRGTSAVntZOujhxQ==}
 
   '@authfn/core@0.1.1':
     resolution: {integrity: sha512-xWl7a2n9nmIQ6vpXyLqNp2nPVvYr1xza12xz3W/+q3HeLMi4dab5XNuv+ERJpQ0oQO0j8EPy6qbAP5mqgr+Pfw==}
 
-  '@authfn/email-otp@0.1.2':
-    resolution: {integrity: sha512-KfqKBIaYX/VlPqAWHw9MrVzgGTHJzCnggEudcGlKxXVo2yQbG9+ZM5/wLC560FF5Wn18KxpoDgCkbG1bJxlS3w==}
+  '@authfn/email-otp@0.2.2':
+    resolution: {integrity: sha512-ZgHTfnTabdFObEsh+yky28UNUks0Fxrim9uWO28qkfSiYS8ZSUaCnm1gJaKpgPADimB9/PYP9BwRF7B5EHEI5Q==}
 
-  '@authfn/multi-region@0.1.2':
-    resolution: {integrity: sha512-L9RIQffZWjRsGEMp104lPiMY0Hes5CRWljklpXYmNsZG/aHLMQb60qLyaQkUY1HbaKuL7zEdSUBc2tuptxowKw==}
+  '@authfn/multi-region@0.3.0':
+    resolution: {integrity: sha512-8GSzvaRzKA9/34TOcgIjgSfgpu9Ycnh0o7WElkzQ8x64gDOe8JVLiow92n2JN/CqdkdF0hBuGSkwb3aGXBdLTg==}
 
   '@aws-crypto/sha1-browser@5.2.0':
     resolution: {integrity: sha512-OH6lveCFfcDjX4dbAvCFSYUjJZjDr/3XJ3xHtjn3Oj5b9RjojQo8npoLeA/bNwkOkrSQ0wgrHzXk4tDRxGKJeg==}
@@ -1090,13 +1109,6 @@ packages:
   '@aws-sdk/client-sqs@3.984.0':
     resolution: {integrity: sha512-TDvHpOUWlpanc3xQ5Xw0y8L2hoojBFCCSmXQ/6rKqGOf1ScX3dMA+K9aF0Zp0iwjhSh4VvsHD42esl8XwQZDjA==}
     engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/core@3.977.1':
-    resolution: {integrity: sha512-KVtQRtc00ES/y+Sc3vYXeP6pCIcNlBJCZOwvqSy8ZpVGmbM5+IG+AfhuTKQ2oXmIVqZJewaGMMpzPkywC6xg0w==}
-    engines: {node: '>=20.0.0'}
-    deprecated: |-
-      Deprecated due to Document number parsing bug in JSON, see
-        https://github.com/aws/aws-sdk-js-v3/issues/8246. Newer version available.
 
   '@aws-sdk/core@3.977.9':
     resolution: {integrity: sha512-reqPFEQrZxDZpeGj4PFMepBeR5LGYHRqq/L0motTzgFkCRBA4rFdaVXDSLYyGHhxVz7sT2PDnPN9CluGSfgyJA==}
@@ -1216,10 +1228,6 @@ packages:
     resolution: {integrity: sha512-65SudS6y4nzaYHybtqcpm3sHe5jLhdMn68HRKS1nUx690BtQeaAQOoujQ+dpOjBATIVGVgKKjEP8tR+U06QJQA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/types@3.974.2':
-    resolution: {integrity: sha512-3W6IUtSxFbH6X7Wb7DzGCV5QiFQsd0g8bOfntpmDxQlzBoKWUMBu/JPQR0DwkE+Hpnxd6db1tXbOwdeHddG6cA==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/types@3.974.5':
     resolution: {integrity: sha512-LkwLL2BLbC6wNNm4JaH9mbEqBMdOZCct6VAYqhdN4U1xrWM+fUJQEfbHwQgDypapOWTRtlk25akb5afM0P8CIQ==}
     engines: {node: '>=20.0.0'}
@@ -1245,10 +1253,6 @@ packages:
     resolution: {integrity: sha512-K8hE8pENjibXjcv7Hizsc5nnmcVD03Y40Ls/8YcHZBjlxslhBMCKDjotPtrHowabcCIscoNvBE69DuK1Wl0GtA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/xml-builder@3.972.37':
-    resolution: {integrity: sha512-zKq4HQum8JwDyEuyfuI4bbiAcU0KxP6qy+9PR/IsR92IyE/DaBAikzAS50tjxip4bqIIANpCcG+Yyj6CVhXupg==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/xml-builder@3.972.40':
     resolution: {integrity: sha512-wlFmCIGUlwF4zx/kncw+bmxTQh1HeSJq4mYV/V5cZUSJadDP3kXvGW8Rn21cimj/7y9ju+47oYWXi97vF7czaA==}
     engines: {node: '>=20.0.0'}
@@ -1264,6 +1268,9 @@ packages:
 
   '@cfworker/json-schema@4.1.1':
     resolution: {integrity: sha512-gAmrUZSGtKc3AiBL71iNWxDsyUC5uMaKKGdvzYsBoTW/xi42JQHl7eKV2OYzCUqvc+D2RCcf7EXY2iCyFIk6og==}
+
+  '@cfworker/json-schema@4.1.7':
+    resolution: {integrity: sha512-X/SpuO5UlfOsqkKSBKSlBUjp7oO22MspkhhqeaoU8aKOF6m8SR5Lue0kX/jujURN4xEvHa0ntWA2V3/DmXqN6w==}
 
   '@cloudflare/kv-asset-handler@0.5.0':
     resolution: {integrity: sha512-jxQYkj8dSIzc0cD6cMMNdOc1UVjqSqu8BZdor5s8cGjW2I8BjODt/kWPVdY+u9zj3ms75Q5qaZgnxUad83+eAg==}
@@ -1351,15 +1358,15 @@ packages:
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
 
-  '@datafn/client@0.1.1':
-    resolution: {integrity: sha512-mVGIyvGiF/gbnWObFDVtc/3nUYqOp+hyCKrKvGo+yXPmbZNSoAMWsbgmTxFgPNm5CyN152DghUv5dagFYuRBqw==}
+  '@datafn/client@0.1.12':
+    resolution: {integrity: sha512-8C/7pK0CEUw/k3AljVXSo6vI9xu0C04RXNqAZHxuDgIlJWmzXmNYOUJbbVuwr7bYokCmjbUlAgRfuVJszG0BSw==}
 
-  '@datafn/core@0.1.1':
-    resolution: {integrity: sha512-1RjCenK82p6PTbEUTwyjbDJXLtguIZNQVxc7rDonnPkeSjuVSADk7rdr/fcjqTBsJtHJIu/4OklHyDlL6VjxGQ==}
+  '@datafn/core@0.1.5':
+    resolution: {integrity: sha512-6u1CTmnGowjNNNsfvN/fVWZ4PkMQQg83NoUCLwjY5L5RWtLzAGdmo0FECorrat7Fp8Btf1z3fVJv8ytKZQ+67w==}
     engines: {node: '>=18.18.0'}
 
-  '@datafn/server@0.2.0':
-    resolution: {integrity: sha512-KvThxijedpvI+V3CmdqT2r2tVCtTw4iVLvUtaT9ak8rO34LSvR76kHZbgjMyShLaloTOSU/jsGpAttvTD0rmAw==}
+  '@datafn/server@0.5.1':
+    resolution: {integrity: sha512-CLLJBO/ksqjH/odmhjZGSStsLCwDuodlC96ljsdB/OEQaf9I7mQhfM4oTxbdfHPkHVExu7iLN5ANJPt7Iu/UIA==}
     engines: {node: '>=18.18.0'}
 
   '@dotenvx/dotenvx@1.31.0':
@@ -2073,9 +2080,6 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/dm-sans@5.3.0':
-    resolution: {integrity: sha512-BpUG5bqePiDFMBM4ZtLSlPdAIOM990uB1dlXzIf4aw21yQR7BmykedLXXXMqGWsR18aMLOsbWccwJNh3ztTQaA==}
-
   '@fuma-translate/react@1.0.2':
     resolution: {integrity: sha512-uOiOtBx3nRXR8Nu1GzBf1tApgF1FErDBTHxRIAQeyQdyOoZbrNRN6H4kDCWObY4qyGeGbHydG0DHzgeUgFDMIw==}
     peerDependencies:
@@ -2531,8 +2535,8 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@mcpfn/auth@0.0.5':
-    resolution: {integrity: sha512-e1aTpCCR719HHsE5HYj9jrKRd1Rn7VXqf12Q9d9nVdv7jjg7xVSEUoyIJryXgqhTqA9rv7cA6jirmnxWjec4zQ==}
+  '@mcpfn/auth@0.0.9':
+    resolution: {integrity: sha512-NLUWVG9HVbNQjYnjP/V6g2CGV2Bf9cFK6Q7uUvdY2ssMdliYXgVoU5PM8IjXdJEKHFX/fCieQNJsvyaZUBJxJQ==}
     engines: {node: '>=18.18.0'}
     peerDependencies:
       '@superfunctions/auth': '>=0.1.2'
@@ -2540,16 +2544,25 @@ packages:
       '@superfunctions/auth':
         optional: true
 
-  '@mcpfn/client@0.0.4':
-    resolution: {integrity: sha512-g2eWp3ajjuMDx7Y72qXXmylQ6QKkHAx3z8wks8LKJM4tBOrJTbVfftM566ul3obSthIS/EtaBdUMlyROBI+xPA==}
+  '@mcpfn/auth@0.1.0':
+    resolution: {integrity: sha512-xpP3AdXNoHB4PZ8nXFjhjuIdDXpkW6ZYdy4O8tiBCgiObD5EJUc8rwzfOSaKHpuVL0whlw/P5KyOWHczNPaVQQ==}
+    engines: {node: '>=18.18.0'}
+    peerDependencies:
+      '@superfunctions/auth': '>=0.1.2'
+    peerDependenciesMeta:
+      '@superfunctions/auth':
+        optional: true
+
+  '@mcpfn/client@0.1.3':
+    resolution: {integrity: sha512-FCzDdXHVuaQgRMXUiJObjRRdtupSbxi61Ju1S9SdfzWjtdUvcXmKD/9KWPfjyhBIyhu7OB2BYETdDtf5/hgCaQ==}
     engines: {node: '>=18.18.0'}
 
-  '@mcpfn/core@0.0.5':
-    resolution: {integrity: sha512-0gBf+lIv7cL2UKyB/PpWONZT5ch/laCVcgb0+4+S8ZCoExeNhDo4KJsKo5Sb/uL+9ZOxJRuBbgJk9LqDNcnlOw==}
+  '@mcpfn/core@0.3.0':
+    resolution: {integrity: sha512-UEkpsXoapAkCJEtPLFIF2Z57WVDedD8rCszE2C6RofEuHscSxAI+XzGJGTMtgGnKxpx75B4OdnW6U6n7hpkaKA==}
     engines: {node: '>=18.18.0'}
 
-  '@mcpfn/testing@0.0.5':
-    resolution: {integrity: sha512-ewhjIL4FCkAKLPv73YVwV4ayxE8izHezsEfs2GcVKQxgr3BBhwTd+ScF0Dfhh7ujW65kphjyf9Bkc1/zzhaugg==}
+  '@mcpfn/testing@0.1.0':
+    resolution: {integrity: sha512-ZYFjWrpBbTM56VkI4VDtxtEKxnzCtsMmjwMZmBgvoYoOE/N9aBP3tuB3TIor9LayrWjG/ka2xYwhi8lmmlfIfQ==}
     engines: {node: '>=18.18.0'}
     peerDependencies:
       '@playwright/test': '>=1.40.0'
@@ -2557,36 +2570,36 @@ packages:
       '@playwright/test':
         optional: true
 
-  '@mdfn/adapter-kit@0.1.0':
-    resolution: {integrity: sha512-r8E+Y9J2UsaAinRS92owrJxtPnE6bD2QyAa76uZjbbxcPD+7kKXPoUNYH4YfI6nBmNdUjPXRV2X4SbochQBQuQ==}
+  '@mdfn/adapter-kit@0.1.1':
+    resolution: {integrity: sha512-G8TIieNH4gk6UqbV0jrST5THZ/WknPFZSOLw6//cTr6Z512b75qdshLGOjksveb5IGpw8XRD/jx4j8d4w6Xe6w==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/core@0.1.0':
-    resolution: {integrity: sha512-3heNlKqIZ7WZPA96qP9EbGJcdphkbKtqjI+9DJ4yIki/ODs8OQ26y/qIakFz/qFq2hY9MYFvzQ8xPY4mrIHU4Q==}
+  '@mdfn/core@0.1.1':
+    resolution: {integrity: sha512-JW5eksOe23k/mLtM7n/ciDneSSta5qwym5O77QRT7Mjm/2rVzIJ+Inlyupr5/ClLpDyyFV0pgU+WQs8FazgCEw==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/dom@0.1.0':
-    resolution: {integrity: sha512-12UepfbOuXmrs/q/Yb6ze/mzZc6gLRGJcl7Vw3fuukiSVnkdxPQ3j9SIhdW69ZaJ1RDtqbOh9caGXfUomG+PNw==}
+  '@mdfn/dom@0.1.1':
+    resolution: {integrity: sha512-mQvdwqirdPIHHlDWFlJsyXCZ2jC6OJznS1Rmob6noIDTSUuHAyfAvPXCPl6GZv3EDFfxoQnhe8ItafY6y6YVaA==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/extensions@0.1.0':
-    resolution: {integrity: sha512-zlMGYeXUfvBykNA/dhGppEGk9FKx3GlYjueMJ8MCD27S4yRoz6o/EeAXCOLueQv+XvBsQ8QdT9SgW504PjAX3g==}
+  '@mdfn/extensions@0.1.1':
+    resolution: {integrity: sha512-WJiaDqgI5nnVjDQKJhgsH4p+qOU1lkEl9Jlrc6d28DLS4RL5Fn6uFHdQ8YwIkM/rRJy7YoTfoir9t/3qR8/bdQ==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/markdown@0.1.0':
-    resolution: {integrity: sha512-SOVO1Wwjt7YUhcX4ehmTsnUXyDsjqvk5wcAzRespiEVOeXCEj5qSOQm5KFWu/mZWeEdyGoXefkeip3rUIjVYGA==}
+  '@mdfn/markdown@0.1.1':
+    resolution: {integrity: sha512-olyvQSmsuOLn9k4NWrutI6rnHiP2HftgsnI9uGJ0899uI/zmqPCxObssuwP8JNPLAwQUlSTV/GERnQi5QYATow==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/render@0.1.0':
-    resolution: {integrity: sha512-5gtg6ZUv6djiGG1RBFj0ycdDXOfQdyTJokQ629eCWQQg7WKF82EifNSwbyMUR8hveqFyy2CJsl40tdxUq+kIIQ==}
+  '@mdfn/render@0.1.1':
+    resolution: {integrity: sha512-/7Qn9PPd2bbRmruFnqHr+N7ItEJapF2QA+MDoktTO+dUZoiVbE7WuviCK2qeFHlJ/Z2E0P7OM58W/QjA1MvBlg==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/source@0.1.0':
-    resolution: {integrity: sha512-0Jv4pm3QX//DZ0K82bKO0Zuh2MCJf95E76a/veujsfefd0jWEFGTzo3uKZPrcWts7sbXFh1LwAvrO6QwGa3wwQ==}
+  '@mdfn/source@0.1.1':
+    resolution: {integrity: sha512-lRhfcdr6Umj7mHJwZx07n/AERw4GWJK1Mp0iIcJC/tWEBBlqtxSPjs95w/gnEP9fVeu4cwjRRSh/HlgbUhyc8w==}
     engines: {node: '>=20 <25'}
 
-  '@mdfn/svelte@0.1.0':
-    resolution: {integrity: sha512-LiPrePVg+oOBmOynYDnQ7i1180CpU1RZe7Wu+jQEtRi/lsCSrBkHovqcZGVJ4Fuz8dbPwD2gZzcKtBCtjGRSuA==}
+  '@mdfn/svelte@0.1.1':
+    resolution: {integrity: sha512-oBXB5VZGu2B3+e8Vsm/vbxkwq8BcGX827DkTNFjpNdD1Pjlq8UlzCQe7N5ILWBtEQNNZLSpiMmB3sAmlFjwohw==}
     engines: {node: '>=20 <25'}
     peerDependencies:
       svelte: '>=5.0.0 <6'
@@ -2594,8 +2607,8 @@ packages:
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
 
-  '@modelcontextprotocol/sdk@1.29.0':
-    resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
+  '@modelcontextprotocol/sdk@1.32.2':
+    resolution: {integrity: sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==}
     engines: {node: '>=18'}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
@@ -2742,6 +2755,9 @@ packages:
 
   '@posthog/browser-common@0.5.0':
     resolution: {integrity: sha512-8DaxVZS1bQPbA514RePurLNbYjei3P4jhnC206DwVv5XThmZM3QdlsXenI2ujE3pLbgQ79hYn9o1Kda8I3WK/Q==}
+
+  '@posthog/core@1.10.0':
+    resolution: {integrity: sha512-Xk3JQ+cdychsvftrV3G9ZrN9W329lbyFW0pGJXFGKFQf8qr4upw2SgNg9BVorjSrfhoXZRnJGt/uNF4nGFBL5A==}
 
   '@posthog/core@1.46.9':
     resolution: {integrity: sha512-EXO6y5ih+jBkTCpUCuYgQmajuDZuvy6vMvflkub6pLQyi0GPlCPWVSvZZkOeQw9e2MxoD5GteeGCt9R8+UJ/yQ==}
@@ -3279,13 +3295,6 @@ packages:
     resolution: {integrity: sha512-XMDfb7LTrlUeI9PpfMa6xzRv+yMtYFsr1LqTsR3CGpSSaaPIR5ldlAiXyLjFYmbh1/DD5NxHmDybdh6lJjJM+Q==}
     engines: {node: '>=18.0.0'}
 
-  '@smithy/core@3.30.0':
-    resolution: {integrity: sha512-dl2yRglDxfzH9uJ4fSo4zTaAHa0zH7+V7BZMRWy8hEYIKT1BiqMUK/CN6T3ADQ3kbA5N1tmUulroJ2UtONS7Kw==}
-    engines: {node: '>=18.0.0'}
-    deprecated: |-
-      Deprecated due to a bug in custom logger data redaction. Upgrade to the latest version. If you used a custom logger with this
-        version, review your logs and rotate any credentials or other secrets. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
-
   '@smithy/core@3.33.3':
     resolution: {integrity: sha512-CsOeKq/9kA3y6VJHt+/+VTCtBaxJ4OTFpgrjIUhPpDIKxBci1k2bJaQASF2h/ELWrulGp+t97DZ0mevfAD8idg==}
     engines: {node: '>=18.0.0'}
@@ -3381,10 +3390,6 @@ packages:
     resolution: {integrity: sha512-UzWzH88hntrIn1wMPlmt/6vmQL+FS+pYgqvBsp4QQdgt/DUFZZD0S0xRO7kCfAfz9fqn9boVb+buFWU4LD9PJg==}
     engines: {node: '>=18.0.0'}
 
-  '@smithy/types@4.16.1':
-    resolution: {integrity: sha512-0JFs3V2y2M9tKW5na/qxe69Zv+uxLMO7QBbhxF/FHu/Gp2NFZAAL9tWl9PU02xxo07pb3G9FTyjNc6D5uZrJIg==}
-    engines: {node: '>=18.0.0'}
-
   '@smithy/types@4.17.2':
     resolution: {integrity: sha512-FOKpVZob9MPTn2znRzGrnsMHv7BOsKVw3XiP/cOyYLDVZ9qKp4nifIiSCuUU/fIj5Vu0UOAxCFr+qRAtG0NUkA==}
     engines: {node: '>=18.0.0'}
@@ -3454,25 +3459,8 @@ packages:
   '@superfunctions/auth@0.1.2':
     resolution: {integrity: sha512-H4PNnKz9D9+2zwWwZcSOCfdSp5h1vjP/QK5t0w0WEPd/VTdpmZ+VeBd/Sx60HRAuQmfjrYPFLY2t6Z6AEE/ukg==}
 
-  '@superfunctions/auth@0.2.0':
-    resolution: {integrity: sha512-e2Iz3Nf4IyiKr0dU0AgyGARzMchJbWW/sBYsjjdm9TW+EmFKAyYViJP0yXbgrHb9Xa3Ke2wzFMvRpX692u6jHA==}
-
-  '@superfunctions/db@0.1.3':
-    resolution: {integrity: sha512-GfinBRUGY6wwOo5cZ3C5pdndECyDfUb3K3VE6egQeKbcWh7hMZIfyIUoGdvrTb2rqTQixcgr6GO1Hpv9BNfrNw==}
-    peerDependencies:
-      '@prisma/client': '>=6.0.0'
-      drizzle-orm: '>=0.35.0'
-      kysely: '>=0.28.0'
-      mongodb: '>=6.0.0'
-    peerDependenciesMeta:
-      '@prisma/client':
-        optional: true
-      drizzle-orm:
-        optional: true
-      kysely:
-        optional: true
-      mongodb:
-        optional: true
+  '@superfunctions/auth@0.2.1':
+    resolution: {integrity: sha512-sgxdpX5/tmEc4GYa8Bt094GckuazBAnbZrQhmoWS/KB11P95fWFiSnYJ5GiXwZpQRHm1OsFeaMcwc85ycaJ+Ug==}
 
   '@superfunctions/db@0.1.4':
     resolution: {integrity: sha512-b/E1VZd2TMLjzn3yT3RfOnlTyNvi24Y8NYJjIeSqv/PivnTLxqfuXCf/L874Ez9lvSElpZhqabjrWVgJN9JSCg==}
@@ -3504,29 +3492,29 @@ packages:
       mongodb:
         optional: true
 
-  '@superfunctions/db@0.2.1':
-    resolution: {integrity: sha512-1ZOzy437yoX/2mQTjN00B0nolHRDCCvoMFuuEzJXOG6+/ft2vFPk4aQexKcC/f2Cj/lxjp2kBr/wqSQfCwTBRw==}
+  '@superfunctions/db@0.3.4':
+    resolution: {integrity: sha512-ioDnSrmFSgZsJJiiVnk/Ac4xmejqJMGSGFw1zl8zrBqvbqQJ5q4Y5/khpKP6MBY6WA8xEIvcddLhDqEQDfQn5w==}
     peerDependencies:
       '@prisma/client': '>=6.0.0'
       drizzle-orm: '>=0.35.0'
       kysely: '>=0.28.0'
-      mongodb: '>=6.0.0'
+      vitest: ^3.2.4 || ^4.0.0
     peerDependenciesMeta:
       '@prisma/client':
         optional: true
       kysely:
         optional: true
-      mongodb:
+      vitest:
         optional: true
 
-  '@superfunctions/delivery@0.1.0':
-    resolution: {integrity: sha512-ZszY8CArsOgl36eWLHUPMT12o3Q9gaOoFK70vG8cqXqt3GIxPG+YJNRu9hA3Eq8e0hVjbVSqrD0zXGxtTo0wLA==}
+  '@superfunctions/delivery@0.1.1':
+    resolution: {integrity: sha512-zXToYhlETucGEIhhh0YJ61o8lUzgoi6m1o+lGkofK8pzE8KQL/FSZQne4WPZxaMAAjZnEv2j794XqVzqLea+Vg==}
 
   '@superfunctions/http-openapi@0.0.1':
     resolution: {integrity: sha512-Pva4r5vXy1h1a/shdsn9vzU4pfJpPwk9cNNXtM2OEbmDboTsaQ1ZGmrROYn/L6OE7eHidVETcRoWHFAp4TbMDw==}
 
-  '@superfunctions/http-openapi@0.1.0':
-    resolution: {integrity: sha512-eGVHy2f4L6RlBVhW9/zkowdir6OHP6LMNXnVLMt2asg8QWkFOgOmxsNmGnQyLNXRmw3asS/gISIouPjAFExNog==}
+  '@superfunctions/http-openapi@0.1.2':
+    resolution: {integrity: sha512-ji0Oa4M/nm1c/u6frbdxaoPTvkDxkFMCiPdLbAo+jyWTtwlo5TJyQjmVdvqrQvlomicnysiOUG6L7DEJ+GGrag==}
 
   '@superfunctions/http@0.1.2':
     resolution: {integrity: sha512-6Zuw9A/+XqReK7RqI7I5/PKkJgH9a9a2q/PYBxk7/Aj5fPhMOVM/K1ZPOcdXgtsef3ZGJlaMhxdaie2zbH7BcQ==}
@@ -3537,8 +3525,8 @@ packages:
   '@superfunctions/http@0.2.0':
     resolution: {integrity: sha512-t4vDDXGu+h0/Yjn0KiEYuNsNB84JyOAJToZaYodDtAHIT3HVAIT6GbSxMOQJV83gw8XxyuCE8JqhFqKXFGfmog==}
 
-  '@superfunctions/http@0.3.0':
-    resolution: {integrity: sha512-G1JFyzfWGpAgTlnfDVMMJ8tT/g207WN5CyfhQL2kOwaBWlYOkF+qUkQ2zS2mB1N5/IhDpQ8Qdf5e0Ot+ssIJmg==}
+  '@superfunctions/http@0.3.1':
+    resolution: {integrity: sha512-fl1xu3RlbnQ8NAVW/jJURQmrG41vjzzGd2CMqJI+cwNqAlgZn7JhfW2YmdFixmrnWey/B6nfF3HxThwFnraa+Q==}
 
   '@superfunctions/oauth-core@0.0.1':
     resolution: {integrity: sha512-rInZ3CdZ5oGmV5FuZ/lqJm6SPj8nSRW+qqKq1PWgTOtd0mLCQzQBAiDxhRnfofetQjCHA/8KKTCbjYz0B2sPTA==}
@@ -3562,8 +3550,20 @@ packages:
   '@superfunctions/oauth-storage@0.1.0':
     resolution: {integrity: sha512-0x7bMvGspqwD7TsBIQv6A4baxa7VJt5Wehf3Qx6sJ0ZHrWeIDp37Vj/pI7pfuMnXlDAU3/qooengFYWZChtcHA==}
 
+  '@superfunctions/oauth-storage@0.1.1':
+    resolution: {integrity: sha512-ceip53BCNB9uH+y5GnA4y2o6mF4vYPMgV4qAuZ27AeO16o/Lb3YG0hL0ZkR2v/Ai5WpiKMRLlPaz1UeBlfyvIg==}
+
+  '@superfunctions/oauth-storage@0.1.2':
+    resolution: {integrity: sha512-xjapNRoyEPDWfnkoQELFli0JwWW8Ng3CvRYMN5q97b8WvCJ6liq66XrUaLsODbzCDrOqg4AIOvL9Ym1fDIwbnw==}
+
   '@superfunctions/observability@0.0.1':
     resolution: {integrity: sha512-T6yc+Sfo5R9EzeM183I2Dhd/qhh/fHE1OiJFssGdqalvLiOe08c457v1QGrrDKIlxQC4mrm7ZsKiVDRfqtSj5Q==}
+
+  '@superfunctions/observability@0.0.3':
+    resolution: {integrity: sha512-q7e6D0HvGl44GpRnSEsCdoR8WXVhnh+BJDTqiwY+iK3thEdFVDKZOHxoZIAr6ROfVc/hGSLRtAWVgUh8o8+ytA==}
+
+  '@superfunctions/observability@0.0.4':
+    resolution: {integrity: sha512-cGC+3Uil4ckLQljB2MJQ0Bp4PA5fRuZ+LZM1nVw7WX+BXmNqxj4I9e4nFn6cyrUN9pQ7wrktHmBGRDizD3ubqA==}
 
   '@sveltejs/acorn-typescript@1.0.11':
     resolution: {integrity: sha512-LFuZUkjJ9iF7JZye/aG5XM0SFcQ5VyL0oVX4WJ9dc0Va3R3s0OauX1BESVCb+YN/ol8TAfqGDDAQsTG627Y5kw==}
@@ -4104,8 +4104,8 @@ packages:
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
 
-  authfn@0.4.0:
-    resolution: {integrity: sha512-4b8uuvL9kFM/uqb/nD92Tr/VLSDEe8L5wvLLPJ4/SVMV5s2k6EfBwYqY/9nU3AghgV8An7sNuOkzs/vD2jKw1w==}
+  authfn@0.11.0:
+    resolution: {integrity: sha512-2HfX1MEf1mKvz9kqaQKUxmPFDuYEVpvdOwfITIfgY4YZqrt5Yyj6Fw9yGWP2oc9hs3q763VdXuu7k3dP5Ddz3A==}
 
   aws4fetch@1.0.20:
     resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
@@ -4745,8 +4745,8 @@ packages:
   fast-levenshtein@2.0.6:
     resolution: {integrity: sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==}
 
-  fast-uri@3.1.5:
-    resolution: {integrity: sha512-gHwA1O9LDIcKunMKhObS/HimwtehO1nPUECKAu5TpKgaO19fcWEl4bliWe1jWxVFvIXztJjjQ4L8XQ1EU9f7Jw==}
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
   fast-xml-builder@1.3.0:
     resolution: {integrity: sha512-F74cZEdCvuw9P41GAC3rod4X04jjWGM1JPEv/GWSqFTWLsdyMSBMBMlm9Hk3GLBgLBbdBNY8yee0pQh2RBVESQ==}
@@ -6049,6 +6049,10 @@ packages:
   posthog-js@1.415.2:
     resolution: {integrity: sha512-dp/lhPbUYr0KQ6/F7+F47UZ1ohep5hRC5F1IckznOnizn6j31bTlJ8lJYqPF1Rooc7wh97hBz+CnHXvJzCluBA==}
 
+  posthog-node@5.21.2:
+    resolution: {integrity: sha512-Jehlu0KguL1LLyUczCt86OtA5INmeStK3zcgbv1BSyMcNxs0HP3GQogBrYhwhqHsk6JopiFFVpJyZEoXOUMhGw==}
+    engines: {node: '>=20'}
+
   posthog-node@5.48.1:
     resolution: {integrity: sha512-BxLX2SqGEQhPqCPTalpyo0RRv1NMbf7UaN7q9d/ED77ksD6XOmE7ko2vIKO8F0zPL1NtKxIi+DYXap9lvR0RaA==}
     engines: {node: ^20.20.0 || >=22.22.0}
@@ -6323,8 +6327,8 @@ packages:
     resolution: {integrity: sha512-1gnZf7DFcoIcajTjTwjwuDjzuz4PPcY2StKPlsGAQ1+YH20IRVrBaXSWmdjowTJ6u8Rc01PoYOGHXfP1mYcZNQ==}
     engines: {node: '>= 18'}
 
-  sendfn@0.0.2:
-    resolution: {integrity: sha512-n9LI/dRId+6Oj9QRJfo7LSe5tC0nQFGQeOdrMVJ3O3l4cwR4EQ03UKoEyk/5+4vZWx69ZRwRjtLis9P4IelEdg==}
+  sendfn@0.0.5:
+    resolution: {integrity: sha512-CO6gRsOeCSanwLg8nPKBKV+eyYxLme30ci56N3ItKLELl6EgjPHjPsqxOq7Ae+3LOb8RIzbBrkyUivqF4DdD7g==}
 
   serve-static@2.2.1:
     resolution: {integrity: sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==}
@@ -6929,9 +6933,11 @@ packages:
 
   yuku-analyzer@0.8.3:
     resolution: {integrity: sha512-u/kRdlS/Hcqo78pevGoKCcjM4ymcquFlw2qxZgZy6TPkyoExJLww8pnbR8Yck8wO7f9fQ4ymjCdFlhJ1VTzzBw==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-ast@0.8.3:
     resolution: {integrity: sha512-8x34yU5uhHUnJXzy2Qvjvec/vE9BzS0/2khVT1MsLmSLO/P8Q1Wp8IxHv+IhD+HMYETk6kherOSvP4JPWw2joQ==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zbsearch@3.3.4:
     resolution: {integrity: sha512-xGsv9rIwrili/fpLpVwmnCovEcvaAJg1ey+3Ur0+m3x1mnGoVO71iAwn4op420QLGNsQJNmScZjFq5TQ+cRi/g==}
@@ -6999,25 +7005,27 @@ snapshots:
       '@ast-grep/napi-win32-ia32-msvc': 0.40.5
       '@ast-grep/napi-win32-x64-msvc': 0.40.5
 
-  '@authfn/api-keys@0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@authfn/api-keys@0.3.3(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@superfunctions/http': 0.2.0
-      authfn: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      authfn: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
       - mongodb
+      - vitest
 
-  '@authfn/client@0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@authfn/client@0.6.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@superfunctions/http': 0.2.0
-      authfn: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      authfn: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
       - mongodb
+      - vitest
 
   '@authfn/core@0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
     dependencies:
@@ -7036,26 +7044,28 @@ snapshots:
       - kysely
       - mongodb
 
-  '@authfn/email-otp@0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@authfn/email-otp@0.2.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@superfunctions/http': 0.2.0
-      authfn: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      authfn: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
       - mongodb
+      - vitest
 
-  '@authfn/multi-region@0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@authfn/multi-region@0.3.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@superfunctions/http': 0.2.0
-      '@superfunctions/observability': 0.0.1
-      authfn: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/observability': 0.0.4
+      authfn: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
       - mongodb
+      - vitest
 
   '@aws-crypto/sha1-browser@5.2.0':
     dependencies:
@@ -7296,13 +7306,13 @@ snapshots:
 
   '@aws-sdk/client-ses@3.1095.0':
     dependencies:
-      '@aws-sdk/core': 3.977.1
+      '@aws-sdk/core': 3.977.9
       '@aws-sdk/credential-provider-node': 3.972.72
-      '@aws-sdk/types': 3.974.2
-      '@smithy/core': 3.30.0
+      '@aws-sdk/types': 3.974.5
+      '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.11
       '@smithy/node-http-handler': 4.9.11
-      '@smithy/types': 4.16.1
+      '@smithy/types': 4.17.2
       tslib: 2.8.1
 
   '@aws-sdk/client-sqs@3.984.0':
@@ -7347,17 +7357,6 @@ snapshots:
       '@smithy/util-middleware': 4.4.16
       '@smithy/util-retry': 4.5.16
       '@smithy/util-utf8': 4.4.16
-      tslib: 2.8.1
-
-  '@aws-sdk/core@3.977.1':
-    dependencies:
-      '@aws-sdk/types': 3.974.2
-      '@aws-sdk/xml-builder': 3.972.37
-      '@aws/lambda-invoke-store': 0.3.0
-      '@smithy/core': 3.30.0
-      '@smithy/signature-v4': 5.6.10
-      '@smithy/types': 4.16.1
-      bowser: 2.14.1
       tslib: 2.8.1
 
   '@aws-sdk/core@3.977.9':
@@ -7586,11 +7585,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@aws-sdk/types@3.974.2':
-    dependencies:
-      '@smithy/types': 4.16.1
-      tslib: 2.8.1
-
   '@aws-sdk/types@3.974.5':
     dependencies:
       '@smithy/types': 4.17.2
@@ -7623,11 +7617,6 @@ snapshots:
       '@aws-sdk/core': 3.977.9
       tslib: 2.8.1
 
-  '@aws-sdk/xml-builder@3.972.37':
-    dependencies:
-      '@smithy/types': 4.17.2
-      tslib: 2.8.1
-
   '@aws-sdk/xml-builder@3.972.40':
     dependencies:
       '@smithy/types': 4.17.2
@@ -7641,6 +7630,8 @@ snapshots:
       playwright-core: 1.62.0
 
   '@cfworker/json-schema@4.1.1': {}
+
+  '@cfworker/json-schema@4.1.7': {}
 
   '@cloudflare/kv-asset-handler@0.5.0': {}
 
@@ -7759,25 +7750,25 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
-  '@datafn/client@0.1.1':
+  '@datafn/client@0.1.12':
     dependencies:
-      '@datafn/core': 0.1.1
+      '@datafn/core': 0.1.5
       '@superfunctions/http': 0.2.0
       minisearch: 7.2.0
 
-  '@datafn/core@0.1.1': {}
+  '@datafn/core@0.1.5': {}
 
-  '@datafn/server@0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@datafn/server@0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
-      '@datafn/core': 0.1.1
-      '@superfunctions/db': 0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
-      '@superfunctions/http': 0.3.0
-      '@superfunctions/observability': 0.0.1
+      '@datafn/core': 0.1.5
+      '@superfunctions/db': 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+      '@superfunctions/http': 0.3.1
+      '@superfunctions/observability': 0.0.4
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
-      - mongodb
+      - vitest
 
   '@dotenvx/dotenvx@1.31.0':
     dependencies:
@@ -8221,8 +8212,6 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/dm-sans@5.3.0': {}
-
   '@fuma-translate/react@1.0.2(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
       react: 19.2.8
@@ -8602,13 +8591,13 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@mcpfn/auth@0.0.5(@cfworker/json-schema@4.1.1)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
+  '@mcpfn/auth@0.0.9(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@superfunctions/oauth-core': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
-      '@superfunctions/oauth-storage': 0.1.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/oauth-storage': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
     optionalDependencies:
-      '@superfunctions/auth': 0.2.0
+      '@superfunctions/auth': 0.2.1
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - '@prisma/client'
@@ -8618,10 +8607,13 @@ snapshots:
       - supports-color
       - zod
 
-  '@mcpfn/client@0.0.4(@cfworker/json-schema@4.1.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
+  '@mcpfn/auth@0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@superfunctions/oauth-core': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/oauth-storage': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+    optionalDependencies:
+      '@superfunctions/auth': 0.2.1
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - '@prisma/client'
@@ -8631,23 +8623,31 @@ snapshots:
       - supports-color
       - zod
 
-  '@mcpfn/core@0.0.5(zod@4.4.3)':
+  '@mcpfn/client@0.1.3(zod@4.4.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.1
-      '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
-      ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
-      fast-uri: 3.1.5
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.1)(zod@4.4.3)
     transitivePeerDependencies:
       - supports-color
       - zod
 
-  '@mcpfn/testing@0.0.5(@cfworker/json-schema@4.1.1)(@playwright/test@1.62.0)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
+  '@mcpfn/core@0.3.0(zod@4.4.3)':
     dependencies:
-      '@mcpfn/auth': 0.0.5(@cfworker/json-schema@4.1.1)(@superfunctions/auth@0.2.0)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
-      '@mcpfn/client': 0.0.4(@cfworker/json-schema@4.1.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
-      '@mcpfn/core': 0.0.5(zod@4.4.3)
-      '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      '@cfworker/json-schema': 4.1.7
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      fast-uri: 3.1.9
+    transitivePeerDependencies:
+      - supports-color
+      - zod
+
+  '@mcpfn/testing@0.1.0(@cfworker/json-schema@4.1.7)(@playwright/test@1.62.0)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
+    dependencies:
+      '@mcpfn/auth': 0.0.9(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
+      '@mcpfn/client': 0.1.3(zod@4.4.3)
+      '@mcpfn/core': 0.3.0(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@superfunctions/oauth-core': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
       ajv: 8.20.0
     optionalDependencies:
@@ -8662,16 +8662,16 @@ snapshots:
       - supports-color
       - zod
 
-  '@mdfn/adapter-kit@0.1.0':
+  '@mdfn/adapter-kit@0.1.1':
     dependencies:
-      '@mdfn/core': 0.1.0
+      '@mdfn/core': 0.1.1
 
-  '@mdfn/core@0.1.0': {}
+  '@mdfn/core@0.1.1': {}
 
-  '@mdfn/dom@0.1.0':
+  '@mdfn/dom@0.1.1':
     dependencies:
-      '@mdfn/core': 0.1.0
-      '@mdfn/markdown': 0.1.0
+      '@mdfn/core': 0.1.1
+      '@mdfn/markdown': 0.1.1
       prosemirror-commands: 1.7.2
       prosemirror-dropcursor: 1.8.3
       prosemirror-gapcursor: 1.4.1
@@ -8685,13 +8685,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mdfn/extensions@0.1.0':
+  '@mdfn/extensions@0.1.1':
     dependencies:
-      '@mdfn/core': 0.1.0
+      '@mdfn/core': 0.1.1
 
-  '@mdfn/markdown@0.1.0':
+  '@mdfn/markdown@0.1.1':
     dependencies:
-      '@mdfn/core': 0.1.0
+      '@mdfn/core': 0.1.1
       mdast-util-from-markdown: 2.0.3
       mdast-util-gfm: 3.1.0
       mdast-util-to-markdown: 2.1.2
@@ -8699,11 +8699,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mdfn/render@0.1.0':
+  '@mdfn/render@0.1.1':
     dependencies:
-      '@mdfn/core': 0.1.0
+      '@mdfn/core': 0.1.1
 
-  '@mdfn/source@0.1.0':
+  '@mdfn/source@0.1.1':
     dependencies:
       '@codemirror/commands': 6.11.0
       '@codemirror/lang-markdown': 6.5.2
@@ -8712,18 +8712,18 @@ snapshots:
       '@codemirror/search': 6.7.2
       '@codemirror/state': 6.7.2
       '@codemirror/view': 6.43.10
-      '@mdfn/core': 0.1.0
-      '@mdfn/markdown': 0.1.0
-      '@mdfn/render': 0.1.0
+      '@mdfn/core': 0.1.1
+      '@mdfn/markdown': 0.1.1
+      '@mdfn/render': 0.1.1
     transitivePeerDependencies:
       - supports-color
 
-  '@mdfn/svelte@0.1.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))':
+  '@mdfn/svelte@0.1.1(svelte@5.56.8(@typescript-eslint/types@8.65.0))':
     dependencies:
-      '@mdfn/adapter-kit': 0.1.0
-      '@mdfn/core': 0.1.0
-      '@mdfn/dom': 0.1.0
-      '@mdfn/source': 0.1.0
+      '@mdfn/adapter-kit': 0.1.1
+      '@mdfn/core': 0.1.1
+      '@mdfn/dom': 0.1.1
+      '@mdfn/source': 0.1.1
       svelte: 5.56.8(@typescript-eslint/types@8.65.0)
     transitivePeerDependencies:
       - supports-color
@@ -8758,7 +8758,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)':
+  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(zod@4.4.3)':
     dependencies:
       '@hono/node-server': 1.19.15(hono@4.12.32)
       ajv: 8.20.0
@@ -8779,6 +8779,30 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.4.3)
     optionalDependencies:
       '@cfworker/json-schema': 4.1.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)':
+    dependencies:
+      '@hono/node-server': 1.19.15(hono@4.12.32)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.0
+      express: 5.2.1
+      express-rate-limit: 8.6.0(express@5.2.1)
+      hono: 4.12.32
+      jose: 6.2.4
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.4.3
+      zod-to-json-schema: 3.25.2(zod@4.4.3)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.7
     transitivePeerDependencies:
       - supports-color
 
@@ -8915,6 +8939,10 @@ snapshots:
       '@posthog/core': 1.47.0
       '@posthog/types': 1.402.2
 
+  '@posthog/core@1.10.0':
+    dependencies:
+      cross-spawn: 7.0.6
+
   '@posthog/core@1.46.9':
     dependencies:
       '@posthog/types': 1.402.2
@@ -8923,9 +8951,9 @@ snapshots:
     dependencies:
       '@posthog/types': 1.402.2
 
-  '@posthog/mcp@0.10.9(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3))(posthog-node@5.48.1)':
+  '@posthog/mcp@0.10.9(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3))(posthog-node@5.48.1)':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@posthog/core': 1.46.9
       posthog-node: 5.48.1
 
@@ -9409,11 +9437,6 @@ snapshots:
       '@smithy/core': 3.33.3
       tslib: 2.8.1
 
-  '@smithy/core@3.30.0':
-    dependencies:
-      '@smithy/types': 4.16.1
-      tslib: 2.8.1
-
   '@smithy/core@3.33.3':
     dependencies:
       '@smithy/types': 4.17.2
@@ -9534,10 +9557,6 @@ snapshots:
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
-  '@smithy/types@4.16.1':
-    dependencies:
-      tslib: 2.8.1
-
   '@smithy/types@4.17.2':
     dependencies:
       tslib: 2.8.1
@@ -9618,11 +9637,7 @@ snapshots:
 
   '@superfunctions/auth@0.1.2': {}
 
-  '@superfunctions/auth@0.2.0': {}
-
-  '@superfunctions/db@0.1.3(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
-    optionalDependencies:
-      drizzle-orm: 0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)
+  '@superfunctions/auth@0.2.1': {}
 
   '@superfunctions/db@0.1.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
     dependencies:
@@ -9635,22 +9650,24 @@ snapshots:
       '@superfunctions/observability': 0.0.1
       drizzle-orm: 0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)
 
-  '@superfunctions/db@0.2.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+  '@superfunctions/db@0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@aws-sdk/client-dynamodb': 3.984.0
       '@aws-sdk/lib-dynamodb': 3.1120.0(@aws-sdk/client-dynamodb@3.984.0)
-      '@superfunctions/observability': 0.0.1
+      '@superfunctions/observability': 0.0.4
       drizzle-orm: 0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)
+    optionalDependencies:
+      vitest: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))
 
-  '@superfunctions/delivery@0.1.0': {}
+  '@superfunctions/delivery@0.1.1': {}
 
   '@superfunctions/http-openapi@0.0.1':
     dependencies:
       '@superfunctions/http': 0.1.3
 
-  '@superfunctions/http-openapi@0.1.0':
+  '@superfunctions/http-openapi@0.1.2':
     dependencies:
-      '@superfunctions/http': 0.2.0
+      '@superfunctions/http': 0.3.1
 
   '@superfunctions/http@0.1.2': {}
 
@@ -9660,9 +9677,9 @@ snapshots:
     dependencies:
       '@superfunctions/observability': 0.0.1
 
-  '@superfunctions/http@0.3.0':
+  '@superfunctions/http@0.3.1':
     dependencies:
-      '@superfunctions/observability': 0.0.1
+      '@superfunctions/observability': 0.0.3
 
   '@superfunctions/oauth-core@0.0.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
     dependencies:
@@ -9729,7 +9746,29 @@ snapshots:
       - kysely
       - mongodb
 
+  '@superfunctions/oauth-storage@0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+    dependencies:
+      '@superfunctions/db': 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+    transitivePeerDependencies:
+      - '@prisma/client'
+      - drizzle-orm
+      - kysely
+      - mongodb
+
+  '@superfunctions/oauth-storage@0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
+    dependencies:
+      '@superfunctions/db': 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+    transitivePeerDependencies:
+      - '@prisma/client'
+      - drizzle-orm
+      - kysely
+      - mongodb
+
   '@superfunctions/observability@0.0.1': {}
+
+  '@superfunctions/observability@0.0.3': {}
+
+  '@superfunctions/observability@0.0.4': {}
 
   '@sveltejs/acorn-typescript@1.0.11(acorn@8.17.0)':
     dependencies:
@@ -10191,7 +10230,7 @@ snapshots:
   ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
-      fast-uri: 3.1.5
+      fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
@@ -10245,20 +10284,21 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  authfn@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)):
+  authfn@0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))):
     dependencies:
-      '@superfunctions/auth': 0.2.0
-      '@superfunctions/db': 0.2.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
-      '@superfunctions/delivery': 0.1.0
+      '@superfunctions/auth': 0.2.1
+      '@superfunctions/db': 0.3.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+      '@superfunctions/delivery': 0.1.1
       '@superfunctions/http': 0.2.0
-      '@superfunctions/http-openapi': 0.1.0
-      '@superfunctions/oauth-storage': 0.1.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
-      '@superfunctions/observability': 0.0.1
+      '@superfunctions/http-openapi': 0.1.2
+      '@superfunctions/oauth-storage': 0.1.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/observability': 0.0.4
     transitivePeerDependencies:
       - '@prisma/client'
       - drizzle-orm
       - kysely
       - mongodb
+      - vitest
 
   aws4fetch@1.0.20: {}
 
@@ -10933,7 +10973,7 @@ snapshots:
 
   fast-levenshtein@2.0.6: {}
 
-  fast-uri@3.1.5: {}
+  fast-uri@3.1.9: {}
 
   fast-xml-builder@1.3.0:
     dependencies:
@@ -12520,6 +12560,10 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
+  posthog-node@5.21.2:
+    dependencies:
+      '@posthog/core': 1.10.0
+
   posthog-node@5.48.1:
     dependencies:
       '@posthog/core': 1.46.9
@@ -12890,10 +12934,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  sendfn@0.0.2(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)):
+  sendfn@0.0.5(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0)):
     dependencies:
       '@aws-sdk/client-ses': 3.1095.0
-      '@superfunctions/db': 0.1.3(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/db': 0.1.4(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/delivery': 0.1.1
       '@superfunctions/http': 0.1.2
       apns2: 11.8.0
       firebase-admin: 12.7.0

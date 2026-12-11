@@ -79,4 +79,18 @@ describe("audit redaction", () => {
       },
     });
   });
+
+  it("keeps ordinary labels and drops explicitly assigned credentials", () => {
+    const { value } = redactAuditMetadata({
+      clientName: "Basic Assistant",
+      agentName: "laughs_every_day",
+      agentDetail: "authToken=test-auth-token",
+      clientDetail: "assistant_password=test-password",
+    });
+
+    expect(value).toEqual({
+      clientName: "Basic Assistant",
+      agentName: "laughs_every_day",
+    });
+  });
 });

@@ -52,24 +52,41 @@ describe("appearance contract", () => {
   });
 
   test("text roles meet WCAG AA contrast in both themes", async () => {
-    const source = await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8");
-    const lightStart = source.indexOf(':root[data-theme="light"]');
-    const dark = declarations(source.slice(0, lightStart));
-    const light = declarations(source.slice(lightStart));
+    // The colours come from the pinned brand version's tokens.css (scripts/brand.mjs writes src/brand/).
+    const brand = await readFile(join(packageRoot, "src/brand/tokens.css"), "utf8");
+    const dark = declarations(brand.slice(0, brand.indexOf("@media")));
+    const light = declarations(brand.slice(brand.indexOf(':root[data-theme="light"]')));
+    // The light palette under the system preference is the same as the one data-theme="light" picks.
+    const mediaLight = declarations(
+      brand.slice(brand.indexOf("@media"), brand.indexOf(':root[data-theme="light"]')),
+    );
+    expect(Object.fromEntries(mediaLight)).toEqual(Object.fromEntries(light));
     for (const tokens of [dark, light]) {
-      const canvas = tokens.get("sp-color-canvas");
-      const surface = tokens.get("sp-color-surface");
-      const text = tokens.get("sp-color-text");
-      const muted = tokens.get("sp-color-text-muted");
-      const subtle = tokens.get("sp-color-text-subtle");
-      expect(canvas && text ? contrast(canvas, text) : 0).toBeGreaterThanOrEqual(7);
-      expect(surface && muted ? contrast(surface, muted) : 0).toBeGreaterThanOrEqual(
-        4.5,
-      );
-      expect(surface && subtle ? contrast(surface, subtle) : 0).toBeGreaterThanOrEqual(
-        4.5,
-      );
+      const role = (name: string) => tokens.get(`skillplane-ui-${name}`) ?? "";
+      expect(contrast(role("canvas"), role("text"))).toBeGreaterThanOrEqual(7);
+      expect(contrast(role("surface"), role("text-muted"))).toBeGreaterThanOrEqual(4.5);
+      // Captions and key hints sit on the muted and hover surfaces too.
+      for (const surface of ["canvas", "surface", "surface-muted", "surface-hover"]) {
+        expect(
+          contrast(role(surface), role("text-subtle")),
+          surface,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
+    // The app's --sp-* roles are the brand's, not colours of their own.
+    const source = await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8");
+    expect(source).toContain('@import "../brand/tokens.css";');
+    for (const name of [
+      "canvas",
+      "surface",
+      "text",
+      "text-muted",
+      "text-subtle",
+      "accent",
+    ]) {
+      expect(source).toContain(`--sp-color-${name}: var(--skillplane-ui-${name});`);
+    }
+    expect(declarations(source).size).toBe(0);
   });
 
   test("every exported component compiles for the browser", async () => {

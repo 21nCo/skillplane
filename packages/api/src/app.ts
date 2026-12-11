@@ -2,6 +2,7 @@ import { registerSkillGroupRoutes } from "./routes/skill-groups.js";
 import { registerGitSourceRoutes } from "./routes/git-sources.js";
 import { registerGitHubInstallationRoutes } from "./routes/github-installations.js";
 import { registerCompositionRoutes } from "./routes/composition.js";
+import { buildVersionResponse } from "@skillplane/config";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "./context.js";
@@ -14,6 +15,7 @@ import { observabilityMiddleware } from "./middleware/observability.js";
 import { rateLimitMiddleware } from "./middleware/rate-limit.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { securityMiddleware } from "./middleware/security.js";
+import type { WorkspacePostHogFactory } from "./product-analytics.js";
 import { registerInvitationRoutes } from "./routes/invitations.js";
 import { registerAmendmentRoutes } from "./routes/amendments.js";
 import { registerContextNoteRoutes } from "./routes/context-notes.js";
@@ -29,6 +31,7 @@ import { registerOAuthConnectionRoutes } from "./routes/oauth-connections.js";
 import { registerPublicStatsRoutes } from "./routes/public-stats.js";
 import { registerAnalyticsRoutes } from "./routes/analytics.js";
 import { registerAuditRoutes } from "./routes/audit.js";
+import { versionPaths } from "./version.js";
 
 export const MIDDLEWARE_ORDER = [
   "request-id",
@@ -47,6 +50,7 @@ export interface ApiOptions {
   readonly requestId?: () => string;
   readonly now?: () => Date;
   readonly getServices?: ApiServiceProvider;
+  readonly createPostHog?: WorkspacePostHogFactory;
   readonly middlewareObserver?: (name: MiddlewareName) => void;
   readonly oauthMetadata?: {
     readonly issuer: string;
@@ -88,11 +92,18 @@ export function createApiApp(options: ApiOptions = {}) {
     "*",
     observe("observability", observabilityMiddleware(), options.middlewareObserver),
   );
+  // Build metadata is available without initializing authentication or storage.
+  for (const path of versionPaths) {
+    app.get(path, (context) => {
+      const response = buildVersionResponse(context.env);
+      return context.newResponse(response.body, response);
+    });
+  }
   app.use(
     "*",
     observe(
       "authentication",
-      authenticationMiddleware(options.getServices),
+      authenticationMiddleware(options.getServices, options.createPostHog),
       options.middlewareObserver,
     ),
   );
@@ -132,7 +143,7 @@ export function createApiApp(options: ApiOptions = {}) {
   registerPublicStatsRoutes(app);
   registerAnalyticsRoutes(app);
   registerAuditRoutes(app);
-  registerWorkspaceRoutes(app);
+  registerWorkspaceRoutes(app, options.createPostHog);
   registerInvitationRoutes(app);
   registerServicePrincipalRoutes(app);
   registerSkillSearchRoutes(app);

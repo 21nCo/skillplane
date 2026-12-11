@@ -25,7 +25,8 @@
     "skillplane": "dist/skillplane.mjs"
   },
   "files": [
-    "dist/skillplane.mjs"
+    "dist/skillplane.mjs",
+    "dist/THIRD-PARTY-NOTICES.txt"
   ],
   "publishConfig": {
     "access": "public",
@@ -38,12 +39,13 @@
     "build": "tsc --project tsconfig.json && node build.mjs",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "test:unit": "vitest run --exclude 'dist/**' src",
-    "bundle": "node build.mjs"
+    "bundle": "node build.mjs",
+    "prepack": "node build.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
-    "@skillplane/domain": "workspace:*",
     "@skillplane/mcp-schema": "workspace:*",
+    "@skillplane/shared-domain": "workspace:*",
     "@skillplane/storage": "workspace:*",
     "@types/semver": "7.7.1",
     "esbuild": "0.28.1",
