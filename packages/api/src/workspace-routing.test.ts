@@ -601,29 +601,30 @@ describe("API scope classification", () => {
   });
 
   it("returns a cell's redirect to the browser instead of following it", async () => {
-    const query = async (text: string) => {
-      if (text.includes("FROM workspace_memberships"))
-        return { rows: [{ present: 1 }] };
-      if (text.includes("FROM workspace_placements")) {
-        return {
-          rows: [
+    // A placement in the cell's region with no move in progress.
+    const placement = Object.fromEntries(
+      [
+        "cache_expires_at",
+        "destination_ref",
+        "moving_to_region_id",
+        "previous_region_id",
+        "migration",
+      ].map((column) => [column, null]),
+    );
+    const query = async (text: string) => ({
+      rows: text.includes("FROM workspace_memberships")
+        ? [{ present: 1 }]
+        : [
             {
+              ...placement,
               workspace_id: "workspace:one",
               region_id: "in-south",
               epoch: 1,
               state: "active",
               updated_at: new Date("2026-07-26T00:00:00.000Z"),
-              cache_expires_at: null,
-              destination_ref: null,
-              moving_to_region_id: null,
-              previous_region_id: null,
-              migration: null,
             },
           ],
-        };
-      }
-      throw new Error(`Unexpected SQL in routing test: ${text}`);
-    };
+    });
     const routed = createRoutedApiApplication({
       local: { fetch: async () => new Response("unexpected global response") },
       services: async () =>
