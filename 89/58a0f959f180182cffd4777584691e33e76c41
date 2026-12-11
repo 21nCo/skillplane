@@ -1,0 +1,29 @@
+packages/api/tests/integration/github-installations.integration.test.ts
+  s_c35e06ba6bf89c::t_66be2687bb8501 714-751
+packages/domain/src/github-installations.ts
+  s_34812f0406c5d9::t_5b135971728846 431-432,437-438,442-443,446,1077
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8958a0f959f180182cffd4777584691e33e76c41",
+  "prompts": {},
+  "sessions": {
+    "s_34812f0406c5d9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "250e16cc-06cb-4269-963e-c9b177e6b02a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    },
+    "s_c35e06ba6bf89c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "16d6dd61-e120-4d81-92c4-9dec9d4795d6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
