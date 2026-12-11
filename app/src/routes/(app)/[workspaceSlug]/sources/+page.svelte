@@ -158,10 +158,10 @@
     if (pickedUrl !== null && repositoryUrl === pickedUrl) repositoryUrl = "";
     if (pickedRef !== null && ref === pickedRef) ref = "HEAD";
     pickedUrl = pickedRef = null;
+    const p = ++picks;
     if (!workspace || !value) return;
     const id = workspace.id,
-      g = generation,
-      p = ++picks;
+      g = generation;
     try {
       const r = await listAllGitHubRepositories(id, Number(value));
       if (current(id, g) && p === picks) {
