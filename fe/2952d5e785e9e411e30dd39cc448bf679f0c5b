@@ -1,0 +1,19 @@
+app/src/routes/(app)/[workspaceSlug]/sources/+page.svelte
+  s_20ca79cdf64e67::t_3f460afc5c6fa4 430-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe2952d5e785e9e411e30dd39cc448bf679f0c5b",
+  "prompts": {},
+  "sessions": {
+    "s_20ca79cdf64e67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb24dd92-53c8-4ac7-b22e-bef2bf16165c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
