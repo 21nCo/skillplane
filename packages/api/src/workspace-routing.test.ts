@@ -600,6 +600,66 @@ describe("API scope classification", () => {
     });
   });
 
+  it("returns a cell's redirect to the browser instead of following it", async () => {
+    const query = async (text: string) => {
+      if (text.includes("FROM workspace_memberships"))
+        return { rows: [{ present: 1 }] };
+      if (text.includes("FROM workspace_placements")) {
+        return {
+          rows: [
+            {
+              workspace_id: "workspace:one",
+              region_id: "in-south",
+              epoch: 1,
+              state: "active",
+              updated_at: new Date("2026-07-26T00:00:00.000Z"),
+              cache_expires_at: null,
+              destination_ref: null,
+              moving_to_region_id: null,
+              previous_region_id: null,
+              migration: null,
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected SQL in routing test: ${text}`);
+    };
+    const routed = createRoutedApiApplication({
+      local: { fetch: async () => new Response("unexpected global response") },
+      services: async () =>
+        ({
+          auth: { provider: { authenticate: async () => ({ actorId: "user:one" }) } },
+          controlDatabase: { pool: { query } },
+        }) as never,
+    });
+    const redirectModes: string[] = [];
+    const response = await routed.fetch(
+      new Request(
+        "http://localhost:5700/api/v1/workspaces/workspace%3Aone/github/install",
+      ),
+      {
+        ...gatewayBindings,
+        CELL_APP: {
+          fetch: async (request: Request, init?: RequestInit) => {
+            redirectModes.push(init?.redirect ?? request.redirect);
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: "https://github.com/apps/skillplane/installations/new",
+              },
+            });
+          },
+        },
+      },
+    );
+
+    expect(redirectModes).toEqual(["manual"]);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://github.com/apps/skillplane/installations/new",
+    );
+  });
+
   it("refreshes placement and topology between requests even with a stable provider", async () => {
     let placementLookups = 0;
     const query = async (text: string) => {

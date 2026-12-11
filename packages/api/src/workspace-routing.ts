@@ -502,7 +502,10 @@ export function createRoutedApiApplication(input: {
                 if (!cell || !binding) throw new Error("regional app unavailable");
                 return {
                   regionId,
-                  fetch: (forwarded) => Promise.resolve(binding.fetch(forwarded)),
+                  // A cell's redirect (GitHub install, setup callback) goes back to
+                  // the browser; the gateway never follows it.
+                  fetch: (forwarded) =>
+                    Promise.resolve(binding.fetch(forwarded, { redirect: "manual" })),
                 };
               },
             },
@@ -575,14 +578,14 @@ export function createRoutedApiApplication(input: {
   };
   return {
     async fetch(incoming, bindings, context) {
-      const url = new URL(incoming.url);
       if (
         (incoming.method === "GET" || incoming.method === "HEAD") &&
-        versionPaths.includes(url.pathname)
+        versionPaths.includes(new URL(incoming.url).pathname)
       ) {
         return input.local.fetch(cleanPublicRequest(incoming), bindings, context);
       }
-      if (!githubSetupCallback(url)) return routed.fetch(incoming, bindings, context);
+      if (!githubSetupCallback(new URL(incoming.url)))
+        return routed.fetch(incoming, bindings, context);
       try {
         return await githubSetupResponse(
           await routed.fetch(incoming, bindings, context),
