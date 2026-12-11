@@ -1,0 +1,19 @@
+packages/api/src/workspace-routing.test.ts
+  s_c35e06ba6bf89c::t_d2e352e65d91a8 604-617,619,627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cab609608284f1343888c2fb29b97a30250eaf2",
+  "prompts": {},
+  "sessions": {
+    "s_c35e06ba6bf89c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "16d6dd61-e120-4d81-92c4-9dec9d4795d6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
