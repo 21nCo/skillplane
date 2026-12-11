@@ -1,0 +1,21 @@
+app/tests/unit/hooks-github-setup.test.ts
+  s_20ca79cdf64e67::t_6c45e7ef41dafa 44-47
+packages/testing/e2e/support/workspace-browser-harness.ts
+  s_20ca79cdf64e67::t_c81aa7e8a508d0 206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf28e18b4a9b4a502937196ab3f6cae1f0e54f5f",
+  "prompts": {},
+  "sessions": {
+    "s_20ca79cdf64e67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb24dd92-53c8-4ac7-b22e-bef2bf16165c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
