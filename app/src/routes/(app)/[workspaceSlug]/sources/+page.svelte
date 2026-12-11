@@ -46,8 +46,8 @@
     repositoryChoice = $state(""),
     repositoryError = $state(""),
     repositoriesTruncated = $state(false);
+  // The URL the repository picker filled in, cleared with the pick unless edited.
   let pickedUrl: string | null = null,
-    pickedRef: string | null = null,
     picks = 0;
   let available = $state<{ id: string; name: string; slug: string }[]>([]),
     bindQuery = $state("");
@@ -155,8 +155,7 @@
     repositoryError = "";
     repositoriesTruncated = false;
     if (pickedUrl !== null && repositoryUrl === pickedUrl) repositoryUrl = "";
-    if (pickedRef !== null && ref === pickedRef) ref = "HEAD";
-    pickedUrl = pickedRef = null;
+    pickedUrl = null;
     const p = ++picks;
     if (!workspace || !value) return;
     const id = workspace.id,
@@ -175,15 +174,11 @@
   }
   function chooseRepository(fullName: string) {
     repositoryChoice = fullName;
-    if (pickedRef !== null && ref === pickedRef) ref = "HEAD";
-    pickedUrl = pickedRef = null;
+    pickedUrl = null;
     const repository = repositories.find((r) => r.fullName === fullName);
     if (!repository) return;
+    // The branch stays as entered; HEAD follows the repository's default branch.
     repositoryUrl = pickedUrl = repository.url;
-    if (ref === "HEAD") {
-      ref = repository.defaultBranch ?? "HEAD";
-      pickedRef = ref;
-    }
   }
   async function save(
     archived = Boolean(selected?.source.archivedAt),
@@ -322,7 +317,7 @@
       repositoryChoice = "";
       repositoryError = "";
       repositoriesTruncated = false;
-      pickedUrl = pickedRef = null;
+      pickedUrl = null;
       const id = workspace.id,
         g = generation;
       if (canManage) void loadInstallations(id, g);
@@ -427,12 +422,7 @@
           { value: "pin", label: "Pin an immutable commit" },
         ]}
       />
-      <Input
-        label="Branch, tag, or commit"
-        bind:value={ref}
-        oninput={() => (pickedRef = null)}
-        required
-      />
+      <Input label="Branch, tag, or commit" bind:value={ref} required />
       <label
         ><input
           type="checkbox"
