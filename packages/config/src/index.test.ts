@@ -759,6 +759,9 @@ describe("emailSenderAddress", () => {
     expect(emailSenderAddress("Skillplane <no-reply@auth.skillplane.dev>")).toBe(
       "no-reply@auth.skillplane.dev",
     );
+    expect(emailSenderAddress("Skillplane\r\n <no-reply@auth.skillplane.dev>")).toBe(
+      "no-reply@auth.skillplane.dev",
+    );
     expect(emailSenderAddress("Skillplane<no-reply@auth.skillplane.dev>")).toBe(
       "no-reply@auth.skillplane.dev",
     );
@@ -769,7 +772,8 @@ describe("emailSenderAddress", () => {
       "Skillplane <no reply@auth.skillplane.dev>",
       "Skillplane <no-reply@auth.skillplane.dev",
       "no-reply@@auth.skillplane.dev",
-      "Skillplane\n <no-reply@auth.skillplane.dev>",
+      "Skill\nplane <no-reply@auth.skillplane.dev>",
+      "Skill\r\nplane <no-reply@auth.skillplane.dev>",
     ])
       expect(emailSenderAddress(refused)).toBeUndefined();
   });

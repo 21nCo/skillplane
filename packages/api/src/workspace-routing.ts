@@ -584,7 +584,9 @@ export function createRoutedApiApplication(input: {
       }
       if (!githubSetupCallback(url)) return routed.fetch(incoming, bindings, context);
       try {
-        return await githubSetupResponse(await routed.fetch(incoming, bindings, context));
+        return await githubSetupResponse(
+          await routed.fetch(incoming, bindings, context),
+        );
       } catch {
         return settingsError("SERVICE_UNAVAILABLE");
       }

@@ -270,12 +270,9 @@ export function emailSenderAddress(value: string): string | undefined {
   if (value.length > MAX_EMAIL_SENDER_LENGTH) return undefined;
   if (!value.endsWith(">")) return EMAIL_ADDRESS.test(value) ? value : undefined;
   const open = value.indexOf("<");
-  const name = value.slice(0, open);
+  const name = value.slice(0, open).trimEnd();
   const address = value.slice(open + 1, -1);
-  return open > 0 &&
-    name.trim() &&
-    !/[<>\r\n]/u.test(name) &&
-    EMAIL_ADDRESS.test(address)
+  return open > 0 && name && !/[<>\r\n]/u.test(name) && EMAIL_ADDRESS.test(address)
     ? address
     : undefined;
 }
