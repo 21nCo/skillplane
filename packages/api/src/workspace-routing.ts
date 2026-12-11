@@ -146,11 +146,9 @@ function settingsRedirect(search: string, headers = new Headers()): Response {
 const settingsError = (code: string) =>
   settingsRedirect(`?${new URLSearchParams({ github_error: code }).toString()}`);
 
-// The install callback is a browser navigation carrying GitHub's code and the
-// signed state. Whatever answers it (the setup route, a routing or membership
-// refusal, rate limiting or a failure) returns the browser to GitHub settings
-// with an error code, never as a JSON body, and is never cached or passed on
-// as a referrer.
+// Whatever answers the install callback (GitHub's code and the signed state) returns
+// the browser to GitHub settings, with an error code for any refusal or failure:
+// never a JSON body, never cached and never passed on as a referrer.
 async function githubSetupResponse(response: Response): Promise<Response> {
   const location = response.headers.get("location") ?? "";
   if (
@@ -502,10 +500,9 @@ export function createRoutedApiApplication(input: {
                 if (!cell || !binding) throw new Error("regional app unavailable");
                 return {
                   regionId,
-                  // A cell's redirect (GitHub install, setup callback) goes back to
-                  // the browser; the gateway never follows it.
-                  fetch: (forwarded) =>
-                    Promise.resolve(binding.fetch(forwarded, { redirect: "manual" })),
+                  // A cell's redirect goes back to the browser, never followed here.
+                  fetch: async (forwarded) =>
+                    binding.fetch(new Request(forwarded, { redirect: "manual" })),
                 };
               },
             },
@@ -584,12 +581,10 @@ export function createRoutedApiApplication(input: {
       ) {
         return input.local.fetch(cleanPublicRequest(incoming), bindings, context);
       }
-      if (!githubSetupCallback(new URL(incoming.url)))
-        return routed.fetch(incoming, bindings, context);
+      const response = routed.fetch(incoming, bindings, context);
+      if (!githubSetupCallback(new URL(incoming.url))) return response;
       try {
-        return await githubSetupResponse(
-          await routed.fetch(incoming, bindings, context),
-        );
+        return await githubSetupResponse(await response);
       } catch {
         return settingsError("SERVICE_UNAVAILABLE");
       }

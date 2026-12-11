@@ -640,8 +640,8 @@ describe("API scope classification", () => {
       {
         ...gatewayBindings,
         CELL_APP: {
-          fetch: async (request: Request, init?: RequestInit) => {
-            redirectModes.push(init?.redirect ?? request.redirect);
+          fetch: async (request: Request) => {
+            redirectModes.push(request.redirect);
             return new Response(null, {
               status: 302,
               headers: {
