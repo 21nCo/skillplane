@@ -1,5 +1,6 @@
 import { registerSkillGroupRoutes } from "./routes/skill-groups.js";
 import { registerGitSourceRoutes } from "./routes/git-sources.js";
+import { registerGitHubInstallationRoutes } from "./routes/github-installations.js";
 import { registerCompositionRoutes } from "./routes/composition.js";
 import { buildVersionResponse } from "@skillplane/config";
 import type { MiddlewareHandler } from "hono";
@@ -149,6 +150,7 @@ export function createApiApp(options: ApiOptions = {}) {
   registerSkillRoutes(app);
   registerSkillGroupRoutes(app);
   registerGitSourceRoutes(app);
+  registerGitHubInstallationRoutes(app);
   registerSkillVersionRoutes(app);
   registerCompositionRoutes(app);
   registerAmendmentRoutes(app);
