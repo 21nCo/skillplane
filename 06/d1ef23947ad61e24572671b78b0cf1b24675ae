@@ -1,0 +1,20 @@
+app/src/routes/(app)/settings/github/+page.svelte
+  s_20ca79cdf64e67::t_5feaddf9c9c305 35,91,150,178,289-292
+  s_20ca79cdf64e67::t_e73b1561271432 293-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06d1ef23947ad61e24572671b78b0cf1b24675ae",
+  "prompts": {},
+  "sessions": {
+    "s_20ca79cdf64e67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb24dd92-53c8-4ac7-b22e-bef2bf16165c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
