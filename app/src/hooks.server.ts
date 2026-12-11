@@ -11,7 +11,8 @@ export const handle: Handle = async ({ event, resolve }) => {
     (pathname === appVersionPath && (method === "GET" || method === "HEAD")) ||
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/datafn/") ||
-    pathname.startsWith("/.well-known/")
+    pathname.startsWith("/.well-known/") ||
+    pathname === "/github/setup"
   ) {
     return api.fetch(
       event.request,
