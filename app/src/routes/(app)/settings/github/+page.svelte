@@ -39,6 +39,8 @@
     store.active?.role === "owner" || store.active?.role === "admin",
   );
 
+  // Each workspace visit and each load gets a number, so a response from an
+  // earlier visit or load never updates the current view.
   let visit = 0;
   let generation = 0;
   let shownFor: string | null = null;
@@ -86,6 +88,7 @@
       installable = data.installable;
       repositories = {};
       truncated = {};
+      // The callback binds the workspace the install started from, not the active one.
       if (
         connectedId &&
         !data.installations.some((i) => String(i.installationId) === connectedId)
@@ -413,6 +416,12 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 40rem) {
+    .installation-row {
+      flex-wrap: wrap;
+    }
   }
 
   .empty-wrap {
