@@ -403,6 +403,7 @@
   }
 
   .installation-row {
+    flex-wrap: wrap;
     padding: 0.9rem 1rem;
     border-bottom: 1px solid var(--border);
   }
@@ -419,8 +420,8 @@
   }
 
   @media (max-width: 40rem) {
-    .installation-row {
-      flex-wrap: wrap;
+    .identity {
+      flex-basis: 100%;
     }
   }
 
