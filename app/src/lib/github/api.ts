@@ -65,7 +65,9 @@ export async function listAllGitHubRepositories(
   let cursor: string | null = null;
   for (let page = 0; page < 10; page += 1) {
     const r = await listGitHubRepositories(workspaceId, installationId, cursor);
-    repositories.push(...r.repositories);
+    // A repository added between requests can repeat across a page boundary.
+    for (const x of r.repositories)
+      if (!repositories.some((y) => y.fullName === x.fullName)) repositories.push(x);
     cursor = r.nextCursor;
     if (!cursor) break;
   }

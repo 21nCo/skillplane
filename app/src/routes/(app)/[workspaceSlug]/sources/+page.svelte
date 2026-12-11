@@ -49,7 +49,8 @@
   // The URL and branch the repository picker filled in, cleared with the pick
   // while the user has not edited them.
   let pickedUrl: string | null = null,
-    pickedRef: string | null = null;
+    pickedRef: string | null = null,
+    picks = 0;
   let available = $state<{ id: string; name: string; slug: string }[]>([]),
     bindQuery = $state("");
   // Each workspace keeps one creation key until the page has selected the source
@@ -160,15 +161,16 @@
     pickedUrl = pickedRef = null;
     if (!workspace || !value) return;
     const id = workspace.id,
-      g = generation;
+      g = generation,
+      p = ++picks;
     try {
       const r = await listAllGitHubRepositories(id, Number(value));
-      if (current(id, g) && installationId === value) {
+      if (current(id, g) && p === picks) {
         repositories = r.repositories;
         repositoriesTruncated = r.truncated;
       }
     } catch (e) {
-      if (current(id, g) && installationId === value)
+      if (current(id, g) && p === picks)
         repositoryError =
           e instanceof Error ? e.message : "Repositories could not be loaded";
     }
