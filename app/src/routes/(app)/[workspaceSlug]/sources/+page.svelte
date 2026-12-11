@@ -427,7 +427,12 @@
           { value: "pin", label: "Pin an immutable commit" },
         ]}
       />
-      <Input label="Branch, tag, or commit" bind:value={ref} required />
+      <Input
+        label="Branch, tag, or commit"
+        bind:value={ref}
+        oninput={() => (pickedRef = null)}
+        required
+      />
       <label
         ><input
           type="checkbox"

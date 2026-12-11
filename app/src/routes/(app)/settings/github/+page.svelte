@@ -415,12 +415,6 @@
     overflow-wrap: anywhere;
   }
 
-  @media (max-width: 40rem) {
-    .installation-row {
-      flex-wrap: wrap;
-    }
-  }
-
   .empty-wrap {
     padding: 1rem;
   }
