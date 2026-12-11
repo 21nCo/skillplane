@@ -41,6 +41,10 @@ describe("GitHub App setup callback forwarding", () => {
 
     expect(resolve).not.toHaveBeenCalled();
     expect(apiFetch).toHaveBeenCalledTimes(1);
+    const forwarded = new URL((apiFetch.mock.calls[0]?.[0] as Request).url);
+    expect(forwarded.pathname).toBe("/github/setup");
+    expect(forwarded.searchParams.get("state")).toBe("test-state");
+    expect(forwarded.searchParams.get("code")).toBe("test-code");
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
       "/settings/github?github_connected=1",
