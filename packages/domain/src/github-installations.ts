@@ -428,24 +428,22 @@ function boundElsewhere(): never {
   );
 }
 
-/**
- * Fences sources reading through an installation that stops being usable: a
- * new revision voids previews, a cleared lease voids applies (locked by id).
- */
+// Fences sources reading through an installation that stops being usable (a new revision
+// voids previews, a cleared lease voids applies), each with when it was fenced.
 async function fenceInstallationSources(
   client: PoolClient,
   workspaceId: string,
   installationId: number,
-): Promise<{ id: string }[]> {
-  const sources = await client.query<{ id: string }>(
+): Promise<{ id: string; observedFrom: string }[]> {
+  await client.query(
     "SELECT id FROM skill_sources WHERE workspace_id=$1 AND github_installation_id=$2 ORDER BY id FOR UPDATE",
     [workspaceId, installationId],
   );
-  await client.query(
-    "UPDATE skill_sources SET revision=revision+1,sync_token=NULL,sync_expires_at=NULL,updated_at=now() WHERE workspace_id=$1 AND github_installation_id=$2",
+  const fenced = await client.query<{ id: string; observedFrom: string }>(
+    `UPDATE skill_sources SET revision=revision+1,sync_token=NULL,sync_expires_at=NULL,updated_at=now() WHERE workspace_id=$1 AND github_installation_id=$2 RETURNING id,clock_timestamp()::text AS "observedFrom"`,
     [workspaceId, installationId],
   );
-  return sources.rows;
+  return fenced.rows.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 /**
@@ -1076,7 +1074,7 @@ export class GitHubInstallationService {
             requestId: m.requestId,
             resourceType: "skill_source",
             resourceId: source.id,
-            metadata: { reason: "auth_failed" },
+            metadata: { reason: "auth_failed", observedFrom: source.observedFrom },
           });
         await this.audit(client, m, installationId, "unbound", {
           sourcesMarked: sources.length,

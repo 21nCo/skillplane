@@ -711,6 +711,44 @@ it("unbinding fences a private source's in-flight preview and apply", async () =
   });
 });
 
+it("a preview that lands while an unbind waits does not outrank its auth_failed mark", async () => {
+  const id = base + 130;
+  installation(id, "acme-unbind-wait", ["octo-owner"]);
+  await bind(id);
+  const { sources } = heldSources();
+  const source = await sources.create({
+    ...m(),
+    idempotencyKey: crypto.randomUUID(),
+    config: {
+      repositoryUrl: "https://github.com/acme-unbind-wait/private-skills",
+      ref: "main",
+      installationId: id,
+    },
+  });
+  // The unbind starts its transaction, then waits on the installation row
+  // while a preview asks GitHub and records its result.
+  const holder = await pool().connect();
+  let settled = false;
+  try {
+    await holder.query("BEGIN");
+    await holder.query(
+      "SELECT 1 FROM github_installations WHERE installation_id=$1 FOR UPDATE",
+      [id],
+    );
+    const unbinding = unbind(id).finally(() => (settled = true));
+    await blockedBy(holder, () => settled);
+    await sources.preview({ ...m(), sourceId: source.id });
+    await holder.query("ROLLBACK");
+    expect((await unbinding).status).toBe(200);
+  } finally {
+    holder.release();
+  }
+  await bind(id);
+  expect((await sources.get(ownerPrincipal(), source.id)).source.authStatus).toBe(
+    "auth_failed",
+  );
+});
+
 it("suspension or removal seen when listing fences in-flight preview and apply", async () => {
   const id = base + 9;
   const fake = installation(id, "acme-list-fence", ["octo-owner"]);
