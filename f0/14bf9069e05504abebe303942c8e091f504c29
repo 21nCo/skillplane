@@ -1,0 +1,35 @@
+app/src/routes/(app)/[workspaceSlug]/sources/+page.svelte
+  s_20ca79cdf64e67::t_a13444a7b1eb09 14-19,41-47,128-169,286-290,293,308-310,324,351-374,420,422-425
+app/src/routes/(app)/settings/github/+page.svelte
+  s_20ca79cdf64e67::t_d8abd90ad2c6ba 29,47-51,70,87,89-90,228-230
+  s_20ca79cdf64e67::t_a13444a7b1eb09 1-28,30-46,52-69,71-86,88,91-227,231-388
+packages/testing/e2e/support/workspace-browser-harness.ts
+  s_20ca79cdf64e67::t_a13444a7b1eb09 107-108,205-206,251
+app/src/hooks.server.ts
+  s_20ca79cdf64e67::t_a13444a7b1eb09 14-15
+packages/testing/e2e/github-installations.spec.ts
+  s_20ca79cdf64e67::t_a13444a7b1eb09 1-107
+app/src/lib/layout/Sidebar.svelte
+  s_20ca79cdf64e67::t_a13444a7b1eb09 5,40
+app/src/lib/sources/api.ts
+  s_20ca79cdf64e67::t_a13444a7b1eb09 12-13
+app/src/lib/github/api.ts
+  s_20ca79cdf64e67::t_d8abd90ad2c6ba 48-52,69-70,77-88
+  s_20ca79cdf64e67::t_a13444a7b1eb09 1-47,53-68,71-76,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f014bf9069e05504abebe303942c8e091f504c29",
+  "prompts": {},
+  "sessions": {
+    "s_20ca79cdf64e67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb24dd92-53c8-4ac7-b22e-bef2bf16165c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
