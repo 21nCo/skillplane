@@ -1,0 +1,35 @@
+docs/app/(docs)/[[...slug]]/page.tsx
+  s_142b225af613bd::t_7b91184858c919 10,53
+docs/lib/canonical.d.mts
+  s_a4103191777a55::t_d473e3fa445fc2 1-3
+docs/lib/canonical.mjs
+  s_142b225af613bd::t_e87fcd127e4a18 1-18
+docs/tests/canonical.test.mjs
+  s_142b225af613bd::t_85303153be9201 1-34
+scripts/run-unit-tests.mjs
+  s_142b225af613bd::t_5c1fb5beea4adf 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89ad0b6bb434e4d902c5a792b6ad31d70bc157e1",
+  "prompts": {},
+  "sessions": {
+    "s_142b225af613bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2408d-a601-7a01-994b-5223c8089586",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_a4103191777a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09fde677-20b3-4a72-8783-49eb1b98dbc1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
