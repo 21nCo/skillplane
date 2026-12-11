@@ -1,0 +1,19 @@
+app/src/lib/github/api.ts
+  s_20ca79cdf64e67::t_10b629ce15d836 52-55,59,66,70,72,97-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3cb9340ba7939aef6b8bafa899137d8ce74ccce1",
+  "prompts": {},
+  "sessions": {
+    "s_20ca79cdf64e67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb24dd92-53c8-4ac7-b22e-bef2bf16165c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
