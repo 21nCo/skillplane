@@ -5,3 +5,61 @@ CREATE TABLE IF NOT EXISTS sf_kv (
   expires_at BIGINT,
   cas_applied INTEGER NOT NULL DEFAULT 1
 );
+
+-- Keep pre-deploy OTP and API windows, including requests from older Workers,
+-- on the same counter. The legacy OAuth caller still uses api_rate_limits.
+-- This lock makes the backfill and compatibility trigger one atomic change.
+LOCK TABLE api_rate_limits IN SHARE ROW EXCLUSIVE MODE;
+
+INSERT INTO sf_kv (key, value, expires_at)
+SELECT 'ratelimit-epoch:' || bucket_hash || ':epoch:' ||
+         (EXTRACT(EPOCH FROM (expires_at - window_started_at)) * 500)::bigint || ':' ||
+         FLOOR(EXTRACT(EPOCH FROM window_started_at) /
+           (EXTRACT(EPOCH FROM (expires_at - window_started_at)) / 2))::bigint,
+       request_count::text,
+       (EXTRACT(EPOCH FROM expires_at) * 1000)::bigint + 1000
+  FROM api_rate_limits
+ WHERE expires_at > statement_timestamp()
+   AND expires_at > window_started_at;
+
+CREATE FUNCTION skillplane_bridge_legacy_rate_limit() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  duration_ms bigint := (EXTRACT(EPOCH FROM (NEW.expires_at - NEW.window_started_at)) * 500)::bigint;
+  counter_key text;
+  increment_by integer;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    -- INSERT ... ON CONFLICT invokes both INSERT and UPDATE triggers. Serialize
+    -- legacy inserts so only the path that actually writes charges the counter.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'skillplane-rate-limit:' || NEW.bucket_hash || ':' ||
+      EXTRACT(EPOCH FROM NEW.window_started_at)::text, 0));
+    IF EXISTS (SELECT 1 FROM api_rate_limits
+                WHERE bucket_hash = NEW.bucket_hash
+                  AND window_started_at = NEW.window_started_at) THEN
+      RETURN NEW;
+    END IF;
+    increment_by := NEW.request_count;
+  ELSE
+    increment_by := NEW.request_count - OLD.request_count;
+  END IF;
+
+  counter_key := 'ratelimit-epoch:' || NEW.bucket_hash || ':epoch:' || duration_ms || ':' ||
+    FLOOR(EXTRACT(EPOCH FROM NEW.window_started_at) * 1000 / duration_ms)::bigint;
+  INSERT INTO sf_kv (key, value, expires_at)
+  VALUES (counter_key, NEW.request_count::text,
+          (EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint + duration_ms * 2 + 1000)
+  ON CONFLICT (key) DO UPDATE SET
+    value = (CASE WHEN sf_kv.expires_at > EXTRACT(EPOCH FROM statement_timestamp()) * 1000
+                  THEN sf_kv.value::bigint + increment_by
+                  ELSE NEW.request_count END)::text,
+    expires_at = GREATEST(sf_kv.expires_at, excluded.expires_at)
+  RETURNING value::integer INTO NEW.request_count;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER api_rate_limits_atomic_bridge
+BEFORE INSERT OR UPDATE ON api_rate_limits
+FOR EACH ROW EXECUTE FUNCTION skillplane_bridge_legacy_rate_limit();

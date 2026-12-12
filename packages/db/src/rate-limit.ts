@@ -27,29 +27,26 @@ export function createAtomicPostgresRateLimiter(
   if (!Number.isInteger(limit) || limit < 1 || windowSeconds < 1) {
     throw new Error("Rate-limit configuration must use positive integers");
   }
-  const limiter = createRateLimiter({
-    algorithm: "fixed-window",
-    maxRequests: limit,
-    windowMs: windowSeconds * 1000,
-    atomicStore: createSqlAtomicKVStore({
-      dialect: "postgres",
-      query: async (sql, params) =>
-        (await pool.query<{ value?: string | null; updated?: "0" | "1" }>(sql, params))
-          .rows,
-    }),
+  const atomicStore = createSqlAtomicKVStore({
+    dialect: "postgres",
+    query: async (sql, params) =>
+      (await pool.query<{ value?: string | null; updated?: "0" | "1" }>(sql, params))
+        .rows,
   });
 
   return async (key: string, now = new Date()): Promise<RateLimitDecision> => {
-    const { bucketHash, startedSeconds, retryAfterSeconds } = fixedWindow(
-      key,
-      windowSeconds,
-      now,
-    );
-    // The epoch-aligned key preserves the existing window boundary, even when
-    // a request from the prior window is still waiting on the database.
-    const { allowed, remaining } = await limiter.check({
-      key: `${bucketHash}:${startedSeconds}`,
+    const { bucketHash, retryAfterSeconds } = fixedWindow(key, windowSeconds, now);
+    // A request owns its clock: concurrent OTP calls may supply different times.
+    // Epoch mode uses one atomic increment, including across Worker isolates.
+    const limiter = createRateLimiter({
+      algorithm: "fixed-window",
+      fixedWindowAlignment: "epoch",
+      maxRequests: limit,
+      windowMs: windowSeconds * 1000,
+      now: () => now.getTime(),
+      atomicStore,
     });
+    const { allowed, remaining } = await limiter.check({ key: bucketHash });
     return { allowed, remaining, retryAfterSeconds };
   };
 }

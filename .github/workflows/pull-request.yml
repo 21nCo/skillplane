@@ -134,6 +134,7 @@ jobs:
           pnpm exec vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000
           packages/api/tests/integration/rate-limit.integration.test.ts
           packages/auth/tests/integration/auth-otp.integration.test.ts
+          packages/db/tests/integration/rate-limit-migration.integration.test.ts
 
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium

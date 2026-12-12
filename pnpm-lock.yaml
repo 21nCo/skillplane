@@ -55,8 +55,8 @@ catalogs:
       specifier: 0.4.0
       version: 0.4.0
     '@superfunctions/middleware':
-      specifier: 0.3.2
-      version: 0.3.2
+      specifier: 0.4.0
+      version: 0.4.0
     '@sveltejs/adapter-cloudflare':
       specifier: 7.2.9
       version: 7.2.9
@@ -688,7 +688,7 @@ importers:
         version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@superfunctions/middleware':
         specifier: 'catalog:'
-        version: 0.3.2(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))
+        version: 0.4.0(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))
       authfn:
         specifier: 0.11.0
         version: 0.11.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
@@ -3549,8 +3549,8 @@ packages:
   '@superfunctions/http@0.3.1':
     resolution: {integrity: sha512-fl1xu3RlbnQ8NAVW/jJURQmrG41vjzzGd2CMqJI+cwNqAlgZn7JhfW2YmdFixmrnWey/B6nfF3HxThwFnraa+Q==}
 
-  '@superfunctions/middleware@0.3.2':
-    resolution: {integrity: sha512-o+d8N0b9TDhnBWscJWyJ+Otpn3IKPzKQBq+N0let8meDZKPBacbeDo6tvi3NaPP0SpS3JfjkwX/RVvS9sD0CSA==}
+  '@superfunctions/middleware@0.4.0':
+    resolution: {integrity: sha512-Ro/ZR/eOF7VK9BagwzJUz044jZCK23FBweTFVRhhYgKVqGOqNjKu3JASUAI/94jxDFp26sHSdBSwl9dejSj3iw==}
     peerDependencies:
       '@superfunctions/db': ^0.2.0 || ^0.3.0 || ^0.4.0
     peerDependenciesMeta:
@@ -5051,6 +5051,7 @@ packages:
   glob@12.0.0:
     resolution: {integrity: sha512-5Qcll1z7IKgHr5g485ePDdHcNQY0k2dtv/bjYy0iuyGxQw2qSOiiXUXJ+AYQpg3HNoUMHqAruX478Jeev7UULw==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
     hasBin: true
 
   glob@9.3.5:
@@ -9719,7 +9720,7 @@ snapshots:
     dependencies:
       '@superfunctions/observability': 0.0.3
 
-  '@superfunctions/middleware@0.3.2(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))':
+  '@superfunctions/middleware@0.4.0(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))':
     dependencies:
       '@superfunctions/observability': 0.0.4
     optionalDependencies:

@@ -145,6 +145,8 @@ async function rewind() {
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
       DROP INDEX idx_authfn_otp_challenges_email_created_at;
+      DROP TRIGGER api_rate_limits_atomic_bridge ON api_rate_limits;
+      DROP FUNCTION skillplane_bridge_legacy_rate_limit();
       DROP TABLE sf_kv;
       DELETE FROM skillplane_schema_migrations
        WHERE id IN ('0051_control_composition_visibility.sql',
