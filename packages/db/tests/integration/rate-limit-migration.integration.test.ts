@@ -10,7 +10,14 @@ import {
 
 it.each(
   [60, 900].flatMap((windowSeconds) =>
-    ["table", "columns", "public-columns"].map((grants) => ({ windowSeconds, grants })),
+    [
+      "table",
+      "columns",
+      "public-columns",
+      "group-table",
+      "group-columns",
+      "split-columns",
+    ].map((grants) => ({ windowSeconds, grants })),
   ),
 )(
   "preserves active $windowSeconds-second quotas with $grants grants and mixed Worker versions",
@@ -20,6 +27,7 @@ it.each(
     const schema = `rate_limit_test_${randomUUID().replaceAll("-", "")}`;
     const role = `${schema}_runtime`;
     const readerRole = `${schema}_reader`;
+    const writerRole = `${schema}_writer`;
     const migrationPool = new Pool({
       connectionString,
       options: `-c search_path=${schema}`,
@@ -34,6 +42,7 @@ it.each(
       await admin.query(`CREATE SCHEMA "${schema}"`);
       await admin.query(`CREATE ROLE "${role}" NOLOGIN`);
       await admin.query(`CREATE ROLE "${readerRole}" NOLOGIN`);
+      await admin.query(`CREATE ROLE "${writerRole}" NOLOGIN`);
       await admin.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
       const migrations = await loadMigrations();
       const legacyTable = migrations
@@ -41,11 +50,18 @@ it.each(
         ?.sql.match(/CREATE TABLE api_rate_limits \([\s\S]*?;/u)?.[0];
       if (!legacyTable) throw new Error("Legacy rate-limit schema is missing");
       await migrationPool.query(legacyTable);
-      const grantee = grants === "public-columns" ? "PUBLIC" : `"${role}"`;
+      const grouped = grants.startsWith("group-") || grants === "split-columns";
+      if (grouped) await admin.query(`GRANT "${writerRole}" TO "${role}"`);
+      const grantee =
+        grants === "public-columns" ? "PUBLIC" : `"${grouped ? writerRole : role}"`;
       await migrationPool.query(
-        grants === "table"
+        grants.endsWith("table")
           ? `GRANT SELECT, INSERT, UPDATE, DELETE ON api_rate_limits TO ${grantee}`
-          : `GRANT SELECT(bucket_hash, window_started_at, request_count),
+          : grants === "split-columns"
+            ? `GRANT SELECT(bucket_hash, window_started_at, request_count) ON api_rate_limits TO ${grantee};
+             GRANT INSERT(bucket_hash, window_started_at, request_count, expires_at),
+                   UPDATE(request_count) ON api_rate_limits TO "${role}"`
+            : `GRANT SELECT(bucket_hash, window_started_at, request_count),
                  INSERT(bucket_hash, window_started_at, request_count, expires_at),
                  UPDATE(request_count) ON api_rate_limits TO ${grantee}`,
       );
@@ -64,6 +80,18 @@ it.each(
         (entry) => entry.id === "0059_control_atomic_kv.sql",
       );
       if (!migration) throw new Error("Atomic rate-limit migration is missing");
+      if (grants === "split-columns") {
+        await expect(
+          migrationPool.query(`BEGIN; ${migration.sql} COMMIT;`),
+        ).rejects.toThrow("ATOMIC_RATE_LIMIT_ROLE_GRANTS_REQUIRED");
+        await migrationPool.query("ROLLBACK");
+        expect(
+          (await migrationPool.query("SELECT to_regclass('sf_kv') AS relation")).rows[0]
+            ?.relation,
+        ).toBeNull();
+        expect((await old("test-existing-window")).allowed).toBe(true);
+        return;
+      }
       await migrationPool.query(`BEGIN; ${migration.sql} COMMIT;`);
       if (grants !== "public-columns") {
         expect(
@@ -113,12 +141,20 @@ it.each(
           )(key, nextWindow),
         ).toEqual({ allowed: true, remaining: 4, retryAfterSeconds: windowSeconds });
       }
+      if (grouped) {
+        await admin.query(`REVOKE "${writerRole}" FROM "${role}"`);
+        await expect(old("test-after-revoke")).rejects.toThrow(/permission denied/u);
+        await expect(current("test-after-revoke")).rejects.toThrow(
+          /permission denied/u,
+        );
+      }
     } finally {
       await pool.end();
       await migrationPool.end();
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await admin.query(`DROP ROLE IF EXISTS "${role}"`);
       await admin.query(`DROP ROLE IF EXISTS "${readerRole}"`);
+      await admin.query(`DROP ROLE IF EXISTS "${writerRole}"`);
       await admin.end();
     }
   },

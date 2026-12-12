@@ -86,18 +86,18 @@ jobs:
       postgres:
         image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
         env:
-          POSTGRES_USER: skillplane
+          POSTGRES_USER: test
           POSTGRES_PASSWORD: test-password
           POSTGRES_DB: skillplane_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U skillplane -d skillplane_test"
+          --health-cmd "pg_isready -U test -d skillplane_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      TEST_DATABASE_URL: postgres://skillplane:test-password@127.0.0.1:5432/skillplane_test
+      TEST_DATABASE_URL: postgres://test:test-password@127.0.0.1:5432/skillplane_test
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
