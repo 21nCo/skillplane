@@ -1,0 +1,27 @@
+packages/ui/src/styles/tokens.css
+  s_183a04fd09d9b7::t_049c3624b56e04 1-3,5,12-31,33-37,41-43,45-48,53-55,57,73-76
+scripts/brand.test.mjs
+  s_183a04fd09d9b7::t_049c3624b56e04 38
+packages/ui/tests/unit/theme.test.ts
+  s_183a04fd09d9b7::t_b1fd13569634fd 133
+  s_183a04fd09d9b7::t_ca5f85cc896849 36,38,43-65,78-79,81,83-84,86-87,89,91-94,96,103-111,114-122,124-132,134-144,146
+  s_183a04fd09d9b7::t_f742b9bb1fd35e 85,88,95,123
+scripts/brand.mjs
+  s_183a04fd09d9b7::t_049c3624b56e04 31,33,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6b1857322a4c03347568ae7fb149eaf5b80593d",
+  "prompts": {},
+  "sessions": {
+    "s_183a04fd09d9b7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269ed-8bcc-7450-8102-7594fa6c2d83",
+        "model": "gpt-6-astra"
+      },
+      "human_author": null
+    }
+  }
+}
