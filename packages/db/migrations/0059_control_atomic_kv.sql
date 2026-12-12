@@ -11,6 +11,29 @@ CREATE TABLE IF NOT EXISTS sf_kv (
 -- This lock makes the backfill and compatibility trigger one atomic change.
 LOCK TABLE api_rate_limits IN SHARE ROW EXCLUSIVE MODE;
 
+-- The migration owner and Hyperdrive runtime role may differ. Preserve the
+-- existing rate-limit table's data privileges before enabling the bridge.
+DO $$
+DECLARE
+  permission record;
+BEGIN
+  FOR permission IN
+    SELECT grant_entry.grantee,
+           string_agg(grant_entry.privilege_type, ', ') AS privileges
+      FROM pg_class AS relation,
+           LATERAL aclexplode(COALESCE(relation.relacl,
+             acldefault('r', relation.relowner))) AS grant_entry
+     WHERE relation.oid = 'api_rate_limits'::regclass
+       AND grant_entry.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+     GROUP BY grant_entry.grantee
+  LOOP
+    EXECUTE format('GRANT %s ON TABLE sf_kv TO %s', permission.privileges,
+      CASE WHEN permission.grantee = 0 THEN 'PUBLIC'
+           ELSE quote_ident(pg_get_userbyid(permission.grantee)) END);
+  END LOOP;
+END;
+$$;
+
 INSERT INTO sf_kv (key, value, expires_at)
 SELECT 'ratelimit-epoch:' || bucket_hash || ':epoch:' ||
          (EXTRACT(EPOCH FROM (expires_at - window_started_at)) * 500)::bigint || ':' ||
