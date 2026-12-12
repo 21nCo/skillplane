@@ -31,6 +31,42 @@ BEGIN
       CASE WHEN permission.grantee = 0 THEN 'PUBLIC'
            ELSE quote_ident(pg_get_userbyid(permission.grantee)) END);
   END LOOP;
+
+  -- Column grants and inherited roles can also authorize the legacy upsert.
+  -- Only principals already able to perform that whole operation receive the
+  -- atomic upsert's privileges; a read-only grant never becomes write access.
+  FOR permission IN
+    WITH required(column_name, privilege) AS (VALUES
+      ('bucket_hash', 'INSERT'), ('window_started_at', 'INSERT'),
+      ('request_count', 'INSERT'), ('expires_at', 'INSERT'),
+      ('bucket_hash', 'SELECT'), ('window_started_at', 'SELECT'),
+      ('request_count', 'SELECT'), ('request_count', 'UPDATE')
+    )
+    SELECT role.oid AS grantee FROM pg_roles AS role
+     WHERE NOT EXISTS (
+       SELECT 1 FROM required
+        WHERE NOT has_column_privilege(role.oid, 'api_rate_limits'::regclass,
+                                       column_name, privilege)
+     )
+    UNION ALL
+    SELECT 0::oid WHERE NOT EXISTS (
+      SELECT 1 FROM required
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_class AS relation
+         JOIN pg_attribute AS attribute ON attribute.attrelid = relation.oid
+           AND attribute.attname = required.column_name,
+         LATERAL aclexplode(COALESCE(relation.relacl, acldefault('r', relation.relowner)) ||
+                            COALESCE(attribute.attacl, '{}'::aclitem[])) AS grant_entry
+          WHERE relation.oid = 'api_rate_limits'::regclass
+            AND grant_entry.grantee = 0
+            AND grant_entry.privilege_type = required.privilege
+       )
+    )
+  LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE sf_kv TO %s',
+      CASE WHEN permission.grantee = 0 THEN 'PUBLIC'
+           ELSE quote_ident(pg_get_userbyid(permission.grantee)) END);
+  END LOOP;
 END;
 $$;
 
