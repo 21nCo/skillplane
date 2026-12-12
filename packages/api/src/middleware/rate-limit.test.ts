@@ -4,7 +4,7 @@ import type { ApiEnvironment, ApiServices } from "../context.js";
 import { rateLimitMiddleware } from "./rate-limit.js";
 
 vi.mock("@skillplane/db", () => ({
-  consumeRateLimit: vi.fn(async () => ({
+  createAtomicPostgresRateLimiter: vi.fn(() => async () => ({
     allowed: false,
     remaining: 0,
     retryAfterSeconds: 60,
@@ -48,6 +48,16 @@ describe("regional DataFn rate limiting", () => {
 
     const response = await app.request("/datafn/query", { method: "POST" });
 
-    expect(response.status).toBe(429);
+    expect({
+      status: response.status,
+      remaining: response.headers.get("x-ratelimit-remaining"),
+      retryAfter: response.headers.get("retry-after"),
+    }).toMatchInlineSnapshot(`
+      {
+        "remaining": "0",
+        "retryAfter": "60",
+        "status": 429,
+      }
+    `);
   });
 });

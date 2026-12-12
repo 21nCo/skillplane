@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { consumeRateLimit } from "@skillplane/db";
+import { createAtomicPostgresRateLimiter } from "@skillplane/db";
 import type { Pool } from "pg";
 
 export interface OtpRateLimitInput {
@@ -37,25 +37,22 @@ export function createPostgresOtpRateLimiter(
     throw new Error("OTP rate-limit pepper must contain at least 32 characters");
   }
   const windowSeconds = options.windowSeconds ?? 15 * 60;
-  const recipientLimit = options.recipientLimit ?? 5;
-  const networkLimit = options.networkLimit ?? 20;
+  const limitRecipient = createAtomicPostgresRateLimiter(
+    options.pool,
+    options.recipientLimit ?? 5,
+    windowSeconds,
+  );
+  const limitNetwork = createAtomicPostgresRateLimiter(
+    options.pool,
+    options.networkLimit ?? 20,
+    windowSeconds,
+  );
   return {
     async consume(input) {
+      const now = input.now ?? new Date();
       const [recipient, network] = await Promise.all([
-        consumeRateLimit(
-          options.pool,
-          privateKey(options.pepper, "otp-recipient", input.email),
-          recipientLimit,
-          windowSeconds,
-          input.now,
-        ),
-        consumeRateLimit(
-          options.pool,
-          privateKey(options.pepper, "otp-network", input.network),
-          networkLimit,
-          windowSeconds,
-          input.now,
-        ),
+        limitRecipient(privateKey(options.pepper, "otp-recipient", input.email), now),
+        limitNetwork(privateKey(options.pepper, "otp-network", input.network), now),
       ]);
       return {
         allowed: recipient.allowed && network.allowed,
