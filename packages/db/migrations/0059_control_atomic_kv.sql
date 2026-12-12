@@ -1,5 +1,9 @@
 -- skillplane:roles=combined,control
 -- Fail and roll back rather than hold up live quota writes indefinitely.
+SELECT set_config('skillplane.migration_0059_lock_timeout',
+                  current_setting('lock_timeout'), true);
+SELECT set_config('skillplane.migration_0059_statement_timeout',
+                  current_setting('statement_timeout'), true);
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
@@ -148,3 +152,10 @@ $$;
 CREATE TRIGGER api_rate_limits_atomic_bridge
 BEFORE INSERT OR UPDATE ON api_rate_limits
 FOR EACH ROW EXECUTE FUNCTION skillplane_bridge_legacy_rate_limit();
+
+-- The migrator applies multiple files and follow-up steps in one transaction.
+-- Preserve even transaction-local overrides, which RESET TO DEFAULT would lose.
+SELECT set_config('lock_timeout',
+                  current_setting('skillplane.migration_0059_lock_timeout'), true);
+SELECT set_config('statement_timeout',
+                  current_setting('skillplane.migration_0059_statement_timeout'), true);

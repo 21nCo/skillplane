@@ -169,7 +169,18 @@ it.each(
         expect((await old("test-existing-window")).allowed).toBe(true);
         return;
       }
-      await migrationPool.query(`BEGIN; ${migration.sql} COMMIT;`);
+      await migrationPool.query(
+        "BEGIN; SET LOCAL lock_timeout = '2s'; SET LOCAL statement_timeout = '11s';",
+      );
+      await migrationPool.query(migration.sql);
+      expect(
+        (
+          await migrationPool.query(
+            "SELECT current_setting('lock_timeout') AS lock_timeout, current_setting('statement_timeout') AS statement_timeout",
+          )
+        ).rows[0],
+      ).toEqual({ lock_timeout: "2s", statement_timeout: "11s" });
+      await migrationPool.query("COMMIT");
       if (grants !== "public-columns") {
         expect(
           (
