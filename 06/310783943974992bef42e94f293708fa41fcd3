@@ -1,0 +1,21 @@
+packages/api/tests/integration/rate-limit.integration.test.ts
+  s_b96382e60ed2f1::t_7fbf15bef56bd7 30-32,38,72
+packages/db/tests/integration/rate-limit-migration.integration.test.ts
+  s_b96382e60ed2f1::t_7fbf15bef56bd7 26-28,37-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06310783943974992bef42e94f293708fa41fcd3",
+  "prompts": {},
+  "sessions": {
+    "s_b96382e60ed2f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269eb-d4de-7aa3-9200-479b0e0de28d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
