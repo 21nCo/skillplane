@@ -1,0 +1,30 @@
+packages/ui/tests/unit/theme.test.ts
+  s_8a4346a13e5f32::t_56f83acf7528d8 34-37,40,48,71-85,131-132
+  s_f17c7c59a3d51b::t_ddbd8393a584d3 133
+packages/ui/tests/visual/workbench.visual.spec.ts
+  s_8a4346a13e5f32::t_23d435aadf83f4 25-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "82ad9119c37dda608bfbca4d0a0d13aafb32aeea",
+  "prompts": {},
+  "sessions": {
+    "s_8a4346a13e5f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269fa-28af-7b63-a93d-de779e80ce35",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    },
+    "s_f17c7c59a3d51b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269e6-2630-7cf1-b2b7-c128761e6b70",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
