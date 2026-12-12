@@ -33,11 +33,34 @@ function contrast(left: string, right: string): number {
 
 function declarations(source: string): Map<string, string> {
   const tokens = new Map<string, string>();
-  for (const match of source.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/giu)) {
+  for (const match of source.matchAll(/--([\w-]+):\s*([^;]+);/gu)) {
     const [, name, value] = match;
-    if (name && value) tokens.set(name, value);
+    if (name && value) tokens.set(name, value.trim());
   }
   return tokens;
+}
+
+function themeDeclarations(source: string): Map<string, string>[] {
+  const css = source.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const media = css.indexOf("@media");
+  const explicitLight = css.lastIndexOf(':root[data-theme="light"]');
+  const dark = declarations(css.slice(0, media));
+  return [
+    dark,
+    new Map([...dark, ...declarations(css.slice(media, explicitLight))]),
+    new Map([...dark, ...declarations(css.slice(explicitLight))]),
+  ];
+}
+
+function normalizeColor(value: string | undefined): string | undefined {
+  // The UIfn scrim is rgb() with fractional alpha; the legacy token is #rrggbbaa.
+  return value?.replace(
+    /rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/gu,
+    (_, r: string, g: string, b: string, alpha: string) =>
+      `#${[Number(r), Number(g), Number(b), Math.round(Number(alpha) * 255)]
+        .map((channel) => channel.toString(16).padStart(2, "0"))
+        .join("")}`,
+  );
 }
 
 describe("appearance contract", () => {
@@ -52,41 +75,75 @@ describe("appearance contract", () => {
   });
 
   test("text roles meet WCAG AA contrast in both themes", async () => {
-    // The colours come from the pinned brand version's tokens.css (scripts/brand.mjs writes src/brand/).
-    const brand = await readFile(join(packageRoot, "src/brand/tokens.css"), "utf8");
-    const dark = declarations(brand.slice(0, brand.indexOf("@media")));
-    const light = declarations(brand.slice(brand.indexOf(':root[data-theme="light"]')));
+    const brand = await readFile(join(packageRoot, "src/brand/uifn.css"), "utf8");
+    const [dark, mediaLight, light] = themeDeclarations(brand);
     // The light palette under the system preference is the same as the one data-theme="light" picks.
-    const mediaLight = declarations(
-      brand.slice(brand.indexOf("@media"), brand.indexOf(':root[data-theme="light"]')),
-    );
-    expect(Object.fromEntries(mediaLight)).toEqual(Object.fromEntries(light));
+    expect(mediaLight).toEqual(light);
     for (const tokens of [dark, light]) {
-      const role = (name: string) => tokens.get(`skillplane-ui-${name}`) ?? "";
-      expect(contrast(role("canvas"), role("text"))).toBeGreaterThanOrEqual(7);
-      expect(contrast(role("surface"), role("text-muted"))).toBeGreaterThanOrEqual(4.5);
+      const role = (name: string) => tokens?.get(`uifn-color-${name}`) ?? "";
+      expect(
+        contrast(role("surface-canvas"), role("text-primary")),
+      ).toBeGreaterThanOrEqual(7);
+      expect(
+        contrast(role("surface-depth-1"), role("text-muted")),
+      ).toBeGreaterThanOrEqual(4.5);
       // Captions and key hints sit on the muted and hover surfaces too.
-      for (const surface of ["canvas", "surface", "surface-muted", "surface-hover"]) {
+      for (const surface of [
+        "surface-canvas",
+        "surface-depth-1",
+        "surface-sunken",
+        "surface-depth-4",
+      ]) {
         expect(
           contrast(role(surface), role("text-subtle")),
           surface,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // The app's --sp-* roles are the brand's, not colours of their own.
+  });
+
+  test("UIfn aliases and six legacy exceptions preserve both brand palettes and typography", async () => {
+    const legacy = themeDeclarations(
+      await readFile(join(packageRoot, "src/brand/tokens.css"), "utf8"),
+    );
+    const uifn = themeDeclarations(
+      await readFile(join(packageRoot, "src/brand/uifn.css"), "utf8"),
+    );
     const source = await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8");
     expect(source).toContain('@import "../brand/tokens.css";');
-    for (const name of [
-      "canvas",
-      "surface",
-      "text",
-      "text-muted",
-      "text-subtle",
-      "accent",
-    ]) {
-      expect(source).toContain(`--sp-color-${name}: var(--skillplane-ui-${name});`);
+    expect(source).toContain('@import "../brand/uifn.css";');
+    const aliases = [...declarations(source)].filter(([, value]) =>
+      /^var\(--(?:uifn|skillplane)-/u.test(value),
+    );
+    expect(aliases).toHaveLength(43);
+    expect(
+      aliases
+        .filter(([, value]) => value.includes("--skillplane-"))
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual([
+      "sp-color-danger-hover",
+      "sp-color-skeleton",
+      "sp-font-size-1",
+      "sp-font-size-6",
+      "sp-font-size-7",
+      "sp-weight-semibold",
+    ]);
+    for (const [index, palette] of legacy.entries()) {
+      const allTokens = new Map([...palette, ...(uifn[index] ?? [])]);
+      for (const [alias, value] of aliases) {
+        const target = value.slice(6, -1);
+        const previous = alias
+          .replace(/^sp-color-/u, "skillplane-ui-")
+          .replace(/^sp-weight-/u, "skillplane-font-weight-")
+          .replace(/^sp-/u, "skillplane-");
+        expect(palette.get(previous), previous).toBeDefined();
+        expect(normalizeColor(allTokens.get(target)), `${index}: ${alias}`).toBe(
+          normalizeColor(palette.get(previous)),
+        );
+      }
     }
-    expect(declarations(source).size).toBe(0);
+    expect(source).not.toMatch(/#[\da-f]{3,8}\b/iu);
   });
 
   test("every exported component compiles for the browser", async () => {
