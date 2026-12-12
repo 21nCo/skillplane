@@ -27,12 +27,15 @@ it("shares a fixed-window quota between middleware instances backed by separate 
   const pools = [new Pool({ connectionString }), new Pool({ connectionString })];
   try {
     const apps = pools.map((pool) => createTestApp(pool));
+    const first = apps[0];
+    const second = apps[1];
+    if (!first || !second) throw new Error("Two middleware instances are required");
     const options = { headers: { "cf-connecting-ip": `test-network-${randomUUID()}` } };
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-26T00:00:45.300Z"));
     const responses = await Promise.all(
       Array.from({ length: 20 }, (_, index) =>
-        apps[index % apps.length]!.request("/test-rate-limit", options),
+        (index % 2 === 0 ? first : second).request("/test-rate-limit", options),
       ),
     );
     const allowed = responses.filter((response) => response.status === 200);
@@ -66,7 +69,7 @@ it("shares a fixed-window quota between middleware instances backed by separate 
     }
 
     vi.setSystemTime(new Date("2026-07-26T00:01:00Z"));
-    const reset = await apps[0]!.request("/test-rate-limit", options);
+    const reset = await first.request("/test-rate-limit", options);
     expect(reset.status).toBe(200);
     expect(reset.headers.get("x-ratelimit-remaining")).toBe("4");
   } finally {

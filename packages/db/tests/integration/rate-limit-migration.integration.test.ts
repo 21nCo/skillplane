@@ -23,8 +23,9 @@ it.each([60, 900])(
       await admin.query(`CREATE SCHEMA "${schema}"`);
       const migrations = await loadMigrations();
       const legacyTable = migrations
-        .find((entry) => entry.id === "0002_skillplane_domain.sql")!
-        .sql.match(/CREATE TABLE api_rate_limits \([\s\S]*?;/u)![0];
+        .find((entry) => entry.id === "0002_skillplane_domain.sql")
+        ?.sql.match(/CREATE TABLE api_rate_limits \([\s\S]*?;/u)?.[0];
+      if (!legacyTable) throw new Error("Legacy rate-limit schema is missing");
       await pool.query(legacyTable);
       const now = new Date();
       const old = (key: string) => consumeRateLimit(pool, key, 5, windowSeconds, now);
@@ -33,7 +34,8 @@ it.each([60, 900])(
       }
       const migration = migrations.find(
         (entry) => entry.id === "0059_control_atomic_kv.sql",
-      )!;
+      );
+      if (!migration) throw new Error("Atomic rate-limit migration is missing");
       await pool.query(`BEGIN; ${migration.sql} COMMIT;`);
       const current = (key: string) =>
         createAtomicPostgresRateLimiter(pool, 5, windowSeconds)(key, now);
