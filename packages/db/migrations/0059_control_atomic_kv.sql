@@ -1,4 +1,8 @@
 -- skillplane:roles=combined,control
+-- Fail and roll back rather than hold up live quota writes indefinitely.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+
 CREATE TABLE IF NOT EXISTS sf_kv (
   key TEXT COLLATE "C" PRIMARY KEY,
   value TEXT COLLATE "C" NOT NULL,

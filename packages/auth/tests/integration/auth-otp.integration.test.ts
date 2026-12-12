@@ -224,7 +224,7 @@ describe("Skillplane email OTP integration", () => {
     active = await createAuthTestEnvironment();
     const limiter = createPostgresOtpRateLimiter({
       pool: active.pool,
-      pepper: "auth-test-network-pepper-32-characters",
+      pepper: `auth-test-network-pepper-${randomUUID()}`,
       networkLimit: 1,
     });
     const network = `test-network-${randomUUID()}`;

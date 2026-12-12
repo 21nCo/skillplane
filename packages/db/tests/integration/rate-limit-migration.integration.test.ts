@@ -9,6 +9,82 @@ import {
   createAtomicPostgresRateLimiter,
 } from "../../src/rate-limit.js";
 
+it.each(["lock", "backfill"])(
+  "rolls back a stalled %s before it can block quota writes indefinitely",
+  async (stall) => {
+    const connectionString = await resolveTestDatabaseUrl();
+    const schema = `rate_limit_timeout_${randomUUID().replaceAll("-", "")}`;
+    const admin = new Pool({ connectionString, max: 1 });
+    const pool = new Pool({
+      connectionString,
+      options: `-c search_path=${schema}`,
+      max: 2,
+    });
+    let blocker: PoolClient | undefined;
+    try {
+      await admin.query(`CREATE SCHEMA "${schema}"`);
+      const migrations = await loadMigrations();
+      const legacyTable = migrations
+        .find((entry) => entry.id === "0002_skillplane_domain.sql")
+        ?.sql.match(/CREATE TABLE api_rate_limits \([\s\S]*?;/u)?.[0];
+      const migration = migrations.find(
+        (entry) => entry.id === "0059_control_atomic_kv.sql",
+      );
+      if (!legacyTable || !migration) throw new Error("Rate-limit schema is missing");
+      await pool.query(legacyTable);
+      const now = new Date();
+      await consumeRateLimit(pool, "test-stalled-migration", 5, 900, now);
+      blocker = await pool.connect();
+      if (stall === "lock") {
+        await blocker.query("BEGIN; LOCK TABLE api_rate_limits IN ROW EXCLUSIVE MODE");
+      } else {
+        // A view delays the backfill SELECT without relying on a large fixture.
+        await pool.query(`
+          ALTER TABLE api_rate_limits RENAME TO legacy_counters;
+          CREATE VIEW api_rate_limits AS
+            SELECT counters.* FROM legacy_counters AS counters,
+              LATERAL (SELECT pg_sleep(60)) AS slow_backfill;
+        `);
+      }
+      const migrator = await pool.connect();
+      try {
+        await migrator.query("BEGIN");
+        await expect(migrator.query(migration.sql)).rejects.toMatchObject({
+          code: stall === "lock" ? "55P03" : "57014",
+        });
+        await migrator.query("ROLLBACK");
+        expect(
+          (await migrator.query("SELECT to_regclass('sf_kv') AS relation")).rows[0]
+            ?.relation,
+        ).toBeNull();
+      } finally {
+        await migrator.query("ROLLBACK");
+        migrator.release();
+      }
+      await blocker.query("ROLLBACK");
+      blocker.release();
+      blocker = undefined;
+      if (stall === "backfill") {
+        await pool.query(
+          "DROP VIEW api_rate_limits; ALTER TABLE legacy_counters RENAME TO api_rate_limits",
+        );
+      }
+      expect(
+        (await consumeRateLimit(pool, "test-stalled-migration", 5, 900, now)).remaining,
+      ).toBe(3);
+    } finally {
+      if (blocker) {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+      await pool.end();
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await admin.end();
+    }
+  },
+  45_000,
+);
+
 it.each(
   [60, 900].flatMap((windowSeconds) =>
     [
