@@ -31,9 +31,13 @@ function contrast(left: string, right: string): number {
   return (bright + 0.05) / (dark + 0.05);
 }
 
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//gu, "");
+}
+
 function declarations(source: string): Map<string, string> {
   const tokens = new Map<string, string>();
-  for (const match of source.matchAll(/--([\w-]+):\s*([^;]+);/gu)) {
+  for (const match of withoutComments(source).matchAll(/--([\w-]+):\s*([^;]+);/gu)) {
     const [, name, value] = match;
     if (name && value) tokens.set(name, value.trim());
   }
@@ -41,7 +45,7 @@ function declarations(source: string): Map<string, string> {
 }
 
 function themeDeclarations(source: string): Map<string, string>[] {
-  const css = source.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const css = withoutComments(source);
   const media = css.indexOf("@media");
   const explicitLight = css.lastIndexOf(':root[data-theme="light"]');
   const dark = declarations(css.slice(0, media));
@@ -64,6 +68,21 @@ function normalizeColor(value: string | undefined): string | undefined {
 }
 
 describe("appearance contract", () => {
+  test("ignores commented declarations and imports when checking token parity", () => {
+    const source = `
+      /* @import "../brand/uifn.css"; */
+      :root {
+        --sp-color-canvas: var(--uifn-color-surface-canvas);
+        /* --sp-color-canvas: var(--skillplane-ui-canvas);
+           --sp-color-text: var(--skillplane-ui-text); */
+      }
+    `;
+    expect([...declarations(source)]).toEqual([
+      ["sp-color-canvas", "var(--uifn-color-surface-canvas)"],
+    ]);
+    expect(withoutComments(source)).not.toContain('@import "../brand/uifn.css";');
+  });
+
   test("publishes closed theme, density, and icon scales", () => {
     expect(THEMES).toEqual(["dark", "light"]);
     expect(DENSITIES).toEqual(["compact", "comfortable"]);
@@ -109,7 +128,9 @@ describe("appearance contract", () => {
     const uifn = themeDeclarations(
       await readFile(join(packageRoot, "src/brand/uifn.css"), "utf8"),
     );
-    const source = await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8");
+    const source = withoutComments(
+      await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8"),
+    );
     expect(source).toContain('@import "../brand/tokens.css";');
     expect(source).toContain('@import "../brand/uifn.css";');
     const aliases = [...declarations(source)].filter(([, value]) =>

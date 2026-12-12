@@ -22,6 +22,20 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
+test("system light matches the explicit light palette without a theme attribute", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/?theme=light&density=compact");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+  await expect(page).toHaveScreenshot("workbench-light-1440.png", {
+    fullPage: true,
+  });
+});
+
 test("comfortable density and destructive confirmation", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/?theme=light&density=comfortable");
