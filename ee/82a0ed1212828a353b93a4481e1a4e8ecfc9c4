@@ -1,0 +1,25 @@
+packages/db/migrations/0059_control_atomic_kv.sql
+  s_b96382e60ed2f1::t_4da0a280fbe7d7 2-5
+packages/db/tests/integration/rate-limit-migration.integration.test.ts
+  s_b96382e60ed2f1::t_1e181fe7a8d35d 68-70
+  s_b96382e60ed2f1::t_bd34adc86385d5 35-36,73
+  s_b96382e60ed2f1::t_4da0a280fbe7d7 12-34,37-67,71-72,74-87
+packages/auth/tests/integration/auth-otp.integration.test.ts
+  s_b96382e60ed2f1::t_f4efda180acf5d 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee82a0ed1212828a353b93a4481e1a4e8ecfc9c4",
+  "prompts": {},
+  "sessions": {
+    "s_b96382e60ed2f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269eb-d4de-7aa3-9200-479b0e0de28d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
