@@ -1,0 +1,25 @@
+packages/db/tests/integration/rate-limit-migration.integration.test.ts
+  s_b96382e60ed2f1::t_ff6dfc5c2d4ba5 195-198,203-205,213-215,223-225
+  s_b96382e60ed2f1::t_dc666f07bc2ad8 1-3,6,164-194,199-202,206-212,216-222,226-236
+packages/db/src/migrate.ts
+  s_b96382e60ed2f1::t_dc666f07bc2ad8 255-257
+packages/db/src/migrate.test.ts
+  s_b96382e60ed2f1::t_ff6dfc5c2d4ba5 110-112
+  s_b96382e60ed2f1::t_dc666f07bc2ad8 101,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "046978915fbf804f51bca5c907fdae0ab5492222",
+  "prompts": {},
+  "sessions": {
+    "s_b96382e60ed2f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269eb-d4de-7aa3-9200-479b0e0de28d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
