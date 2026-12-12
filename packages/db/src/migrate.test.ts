@@ -98,16 +98,18 @@ describe("migration chain", () => {
   it("guards destructive test reset targets", () => {
     expect(() =>
       assertDisposableDatabaseUrl(
-        "postgresql://user:pass@127.0.0.1:5432/skillplane_test",
+        "postgresql://test:test-password@127.0.0.1:5432/skillplane_test",
       ),
     ).not.toThrow();
     expect(() =>
       assertDisposableDatabaseUrl(
-        "postgresql://user:pass@railway.example/skillplane_test",
+        "postgresql://test:test-password@railway.example/skillplane_test",
       ),
     ).toThrow(/Refusing destructive reset/);
     expect(() =>
-      assertDisposableDatabaseUrl("postgresql://user:pass@127.0.0.1:5432/skillplane"),
+      assertDisposableDatabaseUrl(
+        "postgresql://test:test-password@127.0.0.1:5432/skillplane",
+      ),
     ).toThrow(/Refusing destructive reset/);
   });
 
