@@ -1,0 +1,21 @@
+packages/db/migrations/0059_control_atomic_kv.sql
+  s_b96382e60ed2f1::t_c3de7b6c00f3fd 3-6,155-161
+packages/db/tests/integration/rate-limit-migration.integration.test.ts
+  s_b96382e60ed2f1::t_c3de7b6c00f3fd 172-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79d2aaf78fd696eb5f1404d177d89dd0b07fd236",
+  "prompts": {},
+  "sessions": {
+    "s_b96382e60ed2f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269eb-d4de-7aa3-9200-479b0e0de28d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Sadhana <thysadhana@gmail.com>"
+    }
+  }
+}
