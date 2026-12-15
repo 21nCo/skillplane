@@ -102,7 +102,21 @@ jobs:
             fs.writeFileSync(require("node:path").join(process.env.RUNNER_TEMP, "agent-check-command.json"), payload, { flag: "wx" });
             out("digest=" + require("node:crypto").createHash("sha256").update(payload).digest("hex"));
             out("present=true");
+            const path = require("node:path");
+            out("docs-browser=" + argv.some((arg) => path.normalize(arg) === "docs/tests/security-docs.test.mjs"));
           '
+
+      - name: Install Chromium system libraries for the security docs
+        if: steps.exact.outputs.docs-browser == 'true'
+        run: |
+          # Chromium dependencies for the pinned Playwright 1.62.0 on Ubuntu 24.04.
+          privileged=(env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin sudo -n)
+          "${privileged[@]}" apt-get update
+          "${privileged[@]}" apt-get install -y --no-install-recommends \
+            fonts-liberation libfontconfig1 libfreetype6 libasound2t64 libatk-bridge2.0-0t64 \
+            libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 \
+            libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
+            libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
 
       - name: Run the exact command as an isolated user
         if: steps.exact.outputs.present == 'true'
@@ -300,11 +314,13 @@ jobs:
             const postgresPort = Number(process.env.AGENT_CHECK_PG_PORT);
             const postgresFixture = process.env.AGENT_CHECK_PG_FIXTURE ?? "";
             if (!Number.isInteger(postgresPort) || postgresPort < 1 || postgresPort > 65535 ||
-                !/^test-db-\d+-\d+$/.test(postgresFixture)) fail("the disposable Postgres service is unavailable");
+                !postgresFixture.startsWith("test-db-") || postgresFixture.length <= "test-db--".length) {
+              fail("the disposable Postgres service is unavailable");
+            }
             // Use an explicit environment for isolated subprocesses.
             const postgres = new URL("postgres://127.0.0.1/skillplane_test");
             postgres.username = "skillplane";
-            postgres.password = postgresFixture;
+            postgres.password = encodeURIComponent(postgresFixture);
             postgres.port = String(postgresPort);
             const env = {
               TEST_DATABASE_URL: postgres.href,
