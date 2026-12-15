@@ -78,3 +78,5 @@ blob-report/
 /docs/public/icon.png
 /docs/public/skillplane-mark-dark.svg
 /docs/public/skillplane-mark-light.svg
+
+/.depot/agent-check.command
