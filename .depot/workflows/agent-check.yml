@@ -23,7 +23,13 @@ jobs:
         run: |
           # The isolated user mounts Node's directory read-only, so pnpm has to be in it before the run.
           version='11.9.0'
-          test "$(node -p 'require("./package.json").packageManager')" = "pnpm@$version"
+          # Read as plain JSON from a regular file: never load the manifest as code.
+          declared=$(node -e '
+            const fs = require("node:fs");
+            if (!fs.lstatSync("package.json").isFile()) throw new Error("package.json must be a regular file");
+            process.stdout.write(String(JSON.parse(fs.readFileSync("package.json", "utf8")).packageManager));
+          ')
+          test "$declared" = "pnpm@$version"
           cd "$RUNNER_TEMP"
           npm install --global --no-audit --no-fund "pnpm@$version"
           test "$(pnpm --version)" = "$version"
@@ -48,9 +54,12 @@ jobs:
           node -e '
             const path = require("node:path");
             const { argv } = JSON.parse(require("node:fs").readFileSync(path.join(process.env.RUNNER_TEMP, "agent-check-command.json"), "utf8"));
-            const scripts = ["test:e2e", "test:a11y", "test:visual", "test:integration", "test:worker", "test:mcp:e2e"];
+            const scripts = ["test:e2e", "test:a11y", "test:visual", "test:integration", "test:security", "test:recovery",
+              "test:performance", "test:worker", "test:mcp:contract", "test:mcp:conformance", "test:mcp:e2e",
+              "db:reset:test", "db:verify", "db:backup:verify"];
+            const databaseTests = /(^|\/)tests?\/(?:[^/]+\/)*(?:integration|security|conformance|recovery|performance)(?:\/|$)|\.(?:integration|security)\./;
             const needs = argv.includes("playwright") || argv.some((arg) =>
-              scripts.includes(arg) || /\.integration\./.test(arg) || path.normalize(arg) === "docs/tests/security-docs.test.mjs");
+              scripts.includes(arg) || databaseTests.test(path.normalize(arg)) || path.basename(arg) === "security-docs.test.mjs");
             if (needs) {
               console.error("::error::this workflow does not provide Postgres or a browser, so it cannot run the selected check");
               process.exit(1);
