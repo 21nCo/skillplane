@@ -124,10 +124,10 @@ run_command() {
   const base = `/var/lib/${user}`, home = `${base}/home`, src = `${base}/src`, tools = `${base}/tools`;
   const workspace = process.env.GITHUB_WORKSPACE;
   const lastLine = (text) => String(text ?? "").trim().split("\n").pop();
-  const system = (command, args, what) => {
-    const result = spawnSync(command, args, { cwd: "/", env: SYSTEM, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  const system = (command, args, what, output = "pipe") => {
+    const result = spawnSync(command, args, { cwd: "/", env: SYSTEM, stdio: ["ignore", output, "pipe"], maxBuffer: 64 * 1024 * 1024 });
     if (result.status !== 0) fail(`${what} failed: ${lastLine(result.stderr) || result.error?.code || `exit ${result.status ?? result.signal}`}`);
-    return result.stdout.toString();
+    return result.stdout?.toString();
   };
   const sudo = (args, what) => system("sudo", ["-n", ...args], what);
 
@@ -192,6 +192,7 @@ run_command() {
   const gid = Number(system("id", ["-g", user], "reading the isolated user").trim());
   sudo(["install", "-d", "-m", "0755", "-o", "root", "-g", "root", base, tools], "creating the tool directory");
   sudo(["install", "-d", "-m", "0700", "-o", user, "-g", user, home, `${home}/tmp`, `${home}/.npm`, `${home}/.cargo`, src], "creating the isolated directories");
+  sudo(["install", "-m", "0444", "-o", "root", "-g", "root", "/dev/null", `${tools}/npmrc`], "creating the empty global npm configuration");
 
   // Toolchains are mounted read-only, so the user can run them but not change them for later steps or runs.
   const readOnly = (from, to) => {
@@ -213,7 +214,7 @@ run_command() {
   const env = {
     HOME: home, USER: user, LOGNAME: user, SHELL: "/bin/sh", LANG: "C.UTF-8", CI: "true", TMPDIR: `${home}/tmp`,
     PATH: [`${tools}/node/bin`, ...(rust ? [`${tools}/cargo-bin`] : []), SYSTEM.PATH].join(":"),
-    npm_config_cache: `${home}/.npm`,
+    npm_config_cache: `${home}/.npm`, npm_config_userconfig: "/dev/null", npm_config_globalconfig: `${tools}/npmrc`,
     ...(rust ? { RUSTUP_HOME: `${tools}/rustup`, CARGO_HOME: `${home}/.cargo` } : {}),
     ...Object.fromEntries(["TURBO_CACHE", "RUSTUP_TOOLCHAIN"].filter((name) => process.env[name]).map((name) => [name, process.env[name]])),
   };
@@ -221,9 +222,9 @@ run_command() {
   // to the user directory, when the step ends: once it is there, nothing new can start as that user.
   const asUser = (args) => ["sudo", "-n", "-u", user, "--", "env", "-i", `--chdir=${src}`, ...Object.entries(env).map(([name, value]) => `${name}=${value}`),
     "/bin/sh", "-c", "test ! -e \"$0\" || exit 125; exec \"$@\"", stop, ...args];
-  const runAsUser = (args, what) => {
+  const runAsUser = (args, what, output) => {
     const [command, ...rest] = asUser(args);
-    return system(command, rest, what);
+    return system(command, rest, what, output);
   };
 
   // Turbo tasks drop RUSTUP_HOME and CARGO_HOME, so the default homes must lead to the same toolchain.
@@ -296,20 +297,25 @@ run_command() {
   // The copy must be exactly the screened commit: a skipped patch, a partial one or another checkout gives another tree.
   // The tree is hashed from the bytes, modes and link targets as they are on disk, without git, so no attribute, filter
   // or setting in the copy can change what is hashed or run anything.
-  function hashTree(root, algorithm) {
+  function hashTree(root, algorithm, manifestFile) {
     const fs = require("node:fs");
     const crypto = require("node:crypto");
     const object = (type, body) => crypto.createHash(algorithm).update(`${type} ${body.length}\0`).update(body).digest();
     const slash = Buffer.from("/");
-    const walk = (dir, top) => {
+    // Latin-1 maps path bytes one-to-one, including names that are not valid UTF-8.
+    const recorded = manifestFile ? new Set(fs.readFileSync(manifestFile, "latin1").split("\0")) : null;
+    const walk = (dir, parent) => {
       const entries = [];
       for (const name of fs.readdirSync(dir, { encoding: "buffer" })) {
-        if (top && name.equals(Buffer.from(".git"))) continue;
+        if (!parent.length && name.equals(Buffer.from(".git"))) continue;
+        const relative = Buffer.concat([parent, name]);
+        if (recorded && !recorded.has(relative.toString("latin1"))) continue;
         const file = Buffer.concat([dir, slash, name]);
         const info = fs.lstatSync(file);
         if (info.isDirectory()) {
-          const id = walk(file, false);
-          if (id) entries.push({ name, mode: "40000", key: Buffer.concat([name, slash]), id });
+          const id = walk(file, Buffer.concat([relative, slash]));
+          if (!id) continue;
+          entries.push({ name, mode: "40000", key: Buffer.concat([name, slash]), id });
         } else if (info.isSymbolicLink()) {
           entries.push({ name, mode: "120000", key: name, id: object("blob", fs.readlinkSync(file, { encoding: "buffer" })) });
         } else if (info.isFile()) {
@@ -324,14 +330,16 @@ run_command() {
       return object("tree", Buffer.concat(entries.flatMap((entry) => [Buffer.from(`${entry.mode} `), entry.name, Buffer.from("\0"), entry.id])));
     };
     try {
-      process.stdout.write((walk(Buffer.from(root), true) ?? object("tree", Buffer.alloc(0))).toString("hex"));
+      process.stdout.write((walk(Buffer.from(root), Buffer.alloc(0)) ?? object("tree", Buffer.alloc(0))).toString("hex"));
     } catch (error) {
       // One line that names the cause, which is the line the step reports.
       process.stderr.write(`${String(error.message).replace(/\s+/g, " ")}\n`);
       process.exit(1);
     }
   }
-  const actual = runAsUser(["node", "-e", `(${hashTree})(...JSON.parse(process.argv[1]))`, JSON.stringify([src, format])], "hashing the source").trim();
+  const hashSource = (manifestFile) => runAsUser(["node", "-e", `(${hashTree})(...process.argv.slice(1))`, src, format,
+    ...(manifestFile ? [manifestFile] : [])], "hashing the source");
+  const actual = hashSource().trim();
   if (actual !== tree) fail(`the source the check would run on (tree ${actual}) is not the screened commit (tree ${tree}): the upload was not applied as sent, or another checkout replaced it`);
   console.log(`agent-check source: tree ${actual}, as screened`);
   // The index of the copy is the screened tree (every file of the copy, which is exactly that tree), so git ls-files
@@ -611,24 +619,27 @@ run_command() {
       setup = JSON.parse(process.env.AGENT_CHECK_SETUP);
     } catch {}
     if (!Array.isArray(setup) || !setup.every((step) => Array.isArray(step) && step.length && step.every((arg) => typeof arg === "string"))) fail("AGENT_CHECK_SETUP must be a JSON array of argv arrays");
-    // The setup and the argv reach the user in a file it can read but not change (an argv can be longer than one
-    // argument may be), and the launcher reads it before the setup runs any code from the checkout.
+    // Keep the launcher inputs and the original tree paths outside the writable source directory.
     const draft = path.join(process.env.RUNNER_TEMP, "agent-check-launch.json");
+    const launchFile = `${base}/launch.json`;
     fs.writeFileSync(draft, JSON.stringify({ setup, argv }), { flag: "wx" });
-    sudo(["install", "-m", "0444", "-o", "root", "-g", "root", draft, `${base}/launch.json`], "writing the launch file");
-    function launch(file) {
+    sudo(["install", "-m", "0444", "-o", "root", "-g", "root", draft, launchFile], "writing the launch file");
+    function launch(file, phase) {
       const path = require("node:path");
       const { spawnSync } = require("node:child_process");
       const { setup, argv } = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
       // A command killed by a signal reports 128 + the signal number, as a shell would.
       const status = (result) => result.status ?? (result.signal ? 128 + (require("node:os").constants.signals[result.signal] ?? 0) : 1);
-      for (const step of setup) {
-        console.log(`agent-check setup: ${step.join(" ")}`);
-        const result = spawnSync(step[0], step.slice(1), { stdio: "inherit" });
-        if (result.error || result.status !== 0) {
-          console.error(`agent-check setup failed: ${step.join(" ")}`);
-          process.exit(result.error ? 127 : status(result) || 1);
+      if (phase === "setup") {
+        for (const step of setup) {
+          console.log(`agent-check setup: ${step.join(" ")}`);
+          const result = spawnSync(step[0], step.slice(1), { stdio: "inherit" });
+          if (result.error || result.status !== 0) {
+            console.error(`agent-check setup failed: ${step.join(" ")}`);
+            process.exit(result.error ? 127 : status(result) || 1);
+          }
         }
+        return;
       }
       // Bare commands such as vitest come from the installed packages, as under npm exec.
       const env = { ...process.env, PATH: [path.resolve("node_modules/.bin"), process.env.PATH].join(path.delimiter) };
@@ -639,8 +650,31 @@ run_command() {
       }
       process.exit(status(result));
     }
-    const [command, ...args] = asUser(["node", "-e", `(${launch})(process.argv[1])`, `${base}/launch.json`]);
-    // The whole confirmation line is written before anything from the checkout runs, however long the argv.
+    const launcher = (phase) => asUser(["node", "-e", `(${launch})(...process.argv.slice(1))`, launchFile, phase]);
+    if (setup.length) {
+      // The index was built from the screened bytes and yielded this tree. Save its names outside the writable
+      // source before running setup. Stream the listing so it is not limited by the subprocess output buffer.
+      const listing = path.join(process.env.RUNNER_TEMP, "agent-check-paths");
+      const manifest = `${base}/paths`;
+      const listingFd = fs.openSync(listing, "wx", 0o600);
+      try {
+        runAsUser(["env", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "git", "ls-tree", "-rzt", "--name-only", tree],
+          "listing the screened paths", listingFd);
+      } finally {
+        fs.closeSync(listingFd);
+      }
+      sudo(["install", "-m", "0444", "-o", "root", "-g", "root", listing, manifest], "writing the screened path list");
+      const [command, ...args] = launcher("setup");
+      const result = spawnSync(command, args, { cwd: "/", env: SYSTEM, stdio: "inherit" });
+      if (!stopUser()) fail("a process of the isolated user is still running after dependency setup");
+      if (result.status !== 0) {
+        process.exitCode = result.error ? 127 : result.status ?? 1;
+        return;
+      }
+      if (hashSource(manifest) !== tree) fail("dependency setup changed a screened path");
+    }
+    const [command, ...args] = launcher("check");
+    // Print the confirmation after the isolated setup and source recheck, before launching the check.
     process.stdout.write(`REMOTE_CHECK_COMMAND nonce=${nonce} tree=${actual} isolation=checked argv=${JSON.stringify(argv)}\n`, () => {
       const result = spawnSync(command, args, { cwd: "/", env: SYSTEM, stdio: "inherit" });
       // Nothing the check started outlives it.

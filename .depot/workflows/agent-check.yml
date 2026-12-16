@@ -1,6 +1,13 @@
 name: Depot agent check
 # remote-check: command-file job=check isolation=user
 # remote-check: node-test-files=required
+# remote-check: exclude-arg=playwright
+# remote-check: exclude-arg=test:{e2e,a11y,visual,integration,security,recovery,performance,worker,mcp:contract,mcp:conformance,mcp:e2e}
+# remote-check: exclude-arg=db:{reset:test,verify,backup:verify}
+# remote-check: exclude-arg=**/{test,tests}/**/{integration,security,conformance,recovery,performance}{,/**}
+# remote-check: exclude-arg=**/*.{integration,security}.*{,/**}
+# remote-check: exclude-arg=**/run-{e2e,a11y,visual,integration,security,mcp-e2e,mcp-conformance,mcp-contract}{,-test,-tests}.mjs
+# remote-check: exclude-arg=**/{worker-runtime-smoke,recovery-test,performance-gate,security-docs.test}.mjs
 on:
   workflow_dispatch:
 permissions:
@@ -38,8 +45,8 @@ jobs:
         id: exact
         shell: bash
         run: |
-          script_commit='85e8a598b24b654639dd668c705f028aff648b59'
-          script_sha256='fcaff1eb2ed06af30b60e63c2ef48c7ef7fe8f5b27fade26c49ea7bc7b0301b6'
+          script_commit='80457b085a43b66933a0e2be21e6a34993925f6a'
+          script_sha256='d1f708a5e8b21ffe0f8d89e833c517e97e696171e398353043f37fb9ae7abaaf'
           script=$(mktemp "$RUNNER_TEMP/depot-agent-check.XXXXXXXX")
           git cat-file blob "HEAD:.depot/shared/$script_commit/depot-agent-check.sh" > "$script"
           actual=$(sha256sum < "$script")
@@ -56,7 +63,8 @@ jobs:
         if: steps.exact.outputs.present == 'true'
         shell: bash
         run: |
-          # This runner has no Postgres service and no browser. A command that needs either fails here, before setup.
+          # Keep this guard for direct Depot submissions and older remote-check clients.
+          # Keep its command matches in sync with the exclude-arg declarations above.
           node -e '
             const path = require("node:path");
             const { argv } = JSON.parse(require("node:fs").readFileSync(path.join(process.env.RUNNER_TEMP, "agent-check-command.json"), "utf8"));
