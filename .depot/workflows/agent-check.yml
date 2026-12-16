@@ -58,8 +58,9 @@ jobs:
               "test:performance", "test:worker", "test:mcp:contract", "test:mcp:conformance", "test:mcp:e2e",
               "db:reset:test", "db:verify", "db:backup:verify"];
             const databaseTests = /(^|\/)tests?\/(?:[^/]+\/)*(?:integration|security|conformance|recovery|performance)(?:\/|$)|\.(?:integration|security)\./;
+            const directRunners = /^(?:run-(?:e2e|a11y|visual|integration|security|mcp-e2e|mcp-conformance|mcp-contract)-tests?|worker-runtime-smoke|recovery-test|performance-gate)\.mjs$/;
             const needs = argv.includes("playwright") || argv.some((arg) =>
-              scripts.includes(arg) || databaseTests.test(path.normalize(arg)) || path.basename(arg) === "security-docs.test.mjs");
+              scripts.includes(arg) || databaseTests.test(path.normalize(arg)) || directRunners.test(path.basename(arg)) || path.basename(arg) === "security-docs.test.mjs");
             if (needs) {
               console.error("::error::this workflow does not provide Postgres or a browser, so it cannot run the selected check");
               process.exit(1);
