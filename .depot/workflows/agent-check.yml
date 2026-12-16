@@ -46,6 +46,12 @@ jobs:
           test "${actual%% *}" = "$script_sha256"
           printf 'script=%s\n' "$script" >> "$GITHUB_OUTPUT"
           exec bash "$script" read
+      - name: Require an automatic command
+        if: steps.exact.outputs.present != 'true'
+        run: |
+          echo "::error::this workflow runs only the exact command that remote-check submits, and none arrived"
+          exit 1
+
       - name: Refuse commands this workflow cannot run
         if: steps.exact.outputs.present == 'true'
         shell: bash
