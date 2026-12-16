@@ -45,6 +45,8 @@ jobs:
         id: exact
         shell: bash
         run: |
+          # The validated command copy stays private even outside the runner home.
+          umask 077
           script_commit='80457b085a43b66933a0e2be21e6a34993925f6a'
           script_sha256='d1f708a5e8b21ffe0f8d89e833c517e97e696171e398353043f37fb9ae7abaaf'
           script=$(mktemp "$RUNNER_TEMP/depot-agent-check.XXXXXXXX")
