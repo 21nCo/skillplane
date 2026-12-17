@@ -32,6 +32,7 @@ export const GLOBAL_CONTROL_TABLES = [
   "public_stats_projection_events",
   "public_stats_projection_checkpoints",
   "api_rate_limits",
+  "sf_kv",
 ] as const;
 
 export const REGIONAL_WORKSPACE_TABLES = [

@@ -39,6 +39,7 @@
     "@skillplane/control-plane": "workspace:*",
     "@skillplane/domain": "workspace:*",
     "@superfunctions/db": "catalog:",
+    "@superfunctions/middleware": "catalog:",
     "authfn": "catalog:",
     "drizzle-orm": "catalog:",
     "pg": "catalog:"

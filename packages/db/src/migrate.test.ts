@@ -70,6 +70,7 @@ describe("migration chain", () => {
       "0056_regional_github_installations.sql",
       "0057_control_authfn_otp_email_index.sql",
       "0058_control_signup_from.sql",
+      "0059_control_atomic_kv.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -88,21 +89,27 @@ describe("migration chain", () => {
       migrations.find((migration) => migration.id === "0058_control_signup_from.sql")
         ?.roles,
     ).toEqual(["combined", "control"]);
+    expect(
+      migrations.find((migration) => migration.id === "0059_control_atomic_kv.sql")
+        ?.roles,
+    ).toEqual(["combined", "control"]);
   });
 
   it("guards destructive test reset targets", () => {
     expect(() =>
       assertDisposableDatabaseUrl(
-        "postgresql://user:pass@127.0.0.1:5432/skillplane_test",
+        "postgresql://test:test-password@127.0.0.1:5432/skillplane_test",
       ),
     ).not.toThrow();
     expect(() =>
       assertDisposableDatabaseUrl(
-        "postgresql://user:pass@railway.example/skillplane_test",
+        "postgresql://test:test-password@railway.example/skillplane_test",
       ),
     ).toThrow(/Refusing destructive reset/);
     expect(() =>
-      assertDisposableDatabaseUrl("postgresql://user:pass@127.0.0.1:5432/skillplane"),
+      assertDisposableDatabaseUrl(
+        "postgresql://test:test-password@127.0.0.1:5432/skillplane",
+      ),
     ).toThrow(/Refusing destructive reset/);
   });
 

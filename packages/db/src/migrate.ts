@@ -252,7 +252,9 @@ export async function migrateDatabase(
     );
     const known = new Map(ledger.rows.map((row) => [row.id, row.sha256]));
 
-    await client.query("BEGIN");
+    // Backfills must observe writers that commit while a migration waits for a
+    // table lock, even when the connection's default isolation is stricter.
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     try {
       // Historical projection backfills must not race a live projector. Take
       // the same parent-before-projection lock order used by publication.

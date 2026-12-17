@@ -24,7 +24,7 @@ import { productionReleaseSmoke } from "./production-smoke.mjs";
 
 const releasePath = resolve(productionStateDirectory, "release.json");
 const lockPath = resolve(productionStateDirectory, "rollback.lock");
-const operationalTables = new Set(["api_rate_limits"]);
+const operationalTables = new Set(["api_rate_limits", "sf_kv"]);
 
 function workerRelease(release, kind) {
   const record = release.workers?.[kind];

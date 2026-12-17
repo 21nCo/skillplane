@@ -220,6 +220,23 @@ describe("Skillplane email OTP integration", () => {
     expect(decisions.filter((decision) => !decision.allowed)).toHaveLength(7);
   });
 
+  it("shares the network quota across different recipients", async () => {
+    active = await createAuthTestEnvironment();
+    const limiter = createPostgresOtpRateLimiter({
+      pool: active.pool,
+      pepper: `auth-test-network-pepper-${randomUUID()}`,
+      networkLimit: 1,
+    });
+    const network = `test-network-${randomUUID()}`;
+    const now = new Date("2026-07-26T00:00:45Z");
+    await expect(
+      limiter.consume({ email: "test-first@example.test", network, now }),
+    ).resolves.toEqual({ allowed: true, remaining: 0, retryAfterSeconds: 855 });
+    await expect(
+      limiter.consume({ email: "test-next@example.test", network, now }),
+    ).resolves.toEqual({ allowed: false, remaining: 0, retryAfterSeconds: 855 });
+  });
+
   it("emits only the allowlisted event projection", async () => {
     active = await createAuthTestEnvironment();
     await sendOtp(active);

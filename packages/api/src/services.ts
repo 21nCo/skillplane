@@ -27,7 +27,7 @@ import {
   type DatafnRegionalTicketRuntime,
 } from "@datafn/server";
 import {
-  consumeRateLimit,
+  createAtomicPostgresRateLimiter,
   createDatabaseClient,
   resolveUserPrincipal,
 } from "@skillplane/db";
@@ -173,6 +173,11 @@ export async function buildApiServices(
     const regionalEndpoint = runtime.deployment.topology.cells.find(
       (cell) => cell.regionId === runtime.deployment.regionId,
     )?.datafnEndpoint;
+    const limitDirectDatafn = createAtomicPostgresRateLimiter(
+      controlDatabase.pool,
+      120,
+      60,
+    );
     const routeTickets: DatafnRegionalTicketRuntime | undefined =
       runtime.deployment.role === "cell" && cellTicketKeys && regionalEndpoint
         ? {
@@ -183,14 +188,9 @@ export async function buildApiServices(
             audience: regionalEndpoint.audience,
             allowedOrigins: [runtime.oauth.issuer],
             allowRequest: async (claims) =>
-              (
-                await consumeRateLimit(
-                  controlDatabase.pool,
-                  `datafn-direct:${claims.namespace}:${claims.subject}`,
-                  120,
-                  60,
-                )
-              ).allowed,
+              (await limitDirectDatafn(
+                `datafn-direct:${claims.namespace}:${claims.subject}`,
+              )).allowed,
             onEvent: (event) =>
               console.info(
                 JSON.stringify({
