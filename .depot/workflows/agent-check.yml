@@ -1,0 +1,94 @@
+name: Depot agent check
+# remote-check: command-file job=check isolation=user
+# remote-check: node-test-files=required
+# remote-check: exclude-arg=playwright
+# remote-check: exclude-arg=test:{e2e,a11y,visual,integration,security,recovery,performance,worker,mcp:contract,mcp:conformance,mcp:e2e}
+# remote-check: exclude-arg=db:{reset:test,verify,backup:verify}
+# remote-check: exclude-arg=**/{test,tests}/**/{integration,security,conformance,recovery,performance}{,/**}
+# remote-check: exclude-arg=**/*.{integration,security}.*{,/**}
+# remote-check: exclude-arg=**/run-{e2e,a11y,visual,integration,security,mcp-e2e,mcp-conformance,mcp-contract}{,-test,-tests}.mjs
+# remote-check: exclude-arg=**/{worker-runtime-smoke,recovery-test,performance-gate,security-docs.test}.mjs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == '21nCo/skillplane' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.24.0"
+      - name: Install the pinned pnpm outside the workspace
+        shell: bash
+        run: |
+          # The isolated user mounts Node's directory read-only, so pnpm has to be in it before the run.
+          version='11.9.0'
+          # Read as plain JSON from a regular file: never load the manifest as code.
+          declared=$(node -e '
+            const fs = require("node:fs");
+            if (!fs.lstatSync("package.json").isFile()) throw new Error("package.json must be a regular file");
+            process.stdout.write(String(JSON.parse(fs.readFileSync("package.json", "utf8")).packageManager));
+          ')
+          test "$declared" = "pnpm@$version"
+          cd "$RUNNER_TEMP"
+          npm install --global --no-audit --no-fund "pnpm@$version"
+          test "$(pnpm --version)" = "$version"
+
+      - name: Verify the shared script and read the command
+        id: exact
+        shell: bash
+        run: |
+          # The validated command copy stays private even outside the runner home.
+          umask 077
+          script_commit='80457b085a43b66933a0e2be21e6a34993925f6a'
+          script_sha256='d1f708a5e8b21ffe0f8d89e833c517e97e696171e398353043f37fb9ae7abaaf'
+          script=$(mktemp "$RUNNER_TEMP/depot-agent-check.XXXXXXXX")
+          git cat-file blob "HEAD:.depot/shared/$script_commit/depot-agent-check.sh" > "$script"
+          actual=$(sha256sum < "$script")
+          test "${actual%% *}" = "$script_sha256"
+          printf 'script=%s\n' "$script" >> "$GITHUB_OUTPUT"
+          exec bash "$script" read
+      - name: Require an automatic command
+        if: steps.exact.outputs.present != 'true'
+        run: |
+          echo "::error::this workflow runs only the exact command that remote-check submits, and none arrived"
+          exit 1
+
+      - name: Refuse commands this workflow cannot run
+        if: steps.exact.outputs.present == 'true'
+        shell: bash
+        run: |
+          # Keep this guard for direct Depot submissions and older remote-check clients.
+          # Keep its command matches in sync with the exclude-arg declarations above.
+          node -e '
+            const path = require("node:path");
+            const { argv } = JSON.parse(require("node:fs").readFileSync(path.join(process.env.RUNNER_TEMP, "agent-check-command.json"), "utf8"));
+            const scripts = ["test:e2e", "test:a11y", "test:visual", "test:integration", "test:security", "test:recovery",
+              "test:performance", "test:worker", "test:mcp:contract", "test:mcp:conformance", "test:mcp:e2e",
+              "db:reset:test", "db:verify", "db:backup:verify"];
+            const databaseTests = /(^|\/)tests?\/(?:[^/]+\/)*(?:integration|security|conformance|recovery|performance)(?:\/|$)|\.(?:integration|security)\./;
+            const directRunners = /^(?:run-(?:e2e|a11y|visual|integration|security|mcp-e2e|mcp-conformance|mcp-contract)(?:-tests?)?|worker-runtime-smoke|recovery-test|performance-gate)\.mjs$/;
+            const needs = argv.includes("playwright") || argv.some((arg) =>
+              scripts.includes(arg) || databaseTests.test(path.normalize(arg)) || directRunners.test(path.basename(arg)) || path.basename(arg) === "security-docs.test.mjs");
+            if (needs) {
+              console.error("::error::this workflow does not provide Postgres or a browser, so it cannot run the selected check");
+              process.exit(1);
+            }
+          '
+
+      - name: Run the exact command as an isolated user
+        if: steps.exact.outputs.present == 'true'
+        env:
+          SHARED_SCRIPT: ${{ steps.exact.outputs.script }}
+          DIGEST: ${{ steps.exact.outputs.digest }}
+          AGENT_CHECK_USER: agent-check
+          AGENT_CHECK_SETUP: '[["pnpm","install","--frozen-lockfile"],["pnpm","brand"],["pnpm","--filter","@skillplane/app","sync"],["pnpm","--filter","@skillplane/docs","exec","fumadocs-mdx"]]'
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: exec bash "$SHARED_SCRIPT" run
