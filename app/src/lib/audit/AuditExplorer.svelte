@@ -7,6 +7,7 @@
     Input,
     Select,
     Skeleton,
+    Tooltip,
   } from "@skillplane/ui";
   import {
     ArrowClockwiseIcon,
@@ -165,14 +166,12 @@
     <div class="filter-title">
       <FunnelIcon weight="duotone" aria-hidden="true" /><strong>Filters</strong>
     </div>
-    <label>
-      <span>From</span>
-      <input type="date" required bind:value={from} max={to} />
-    </label>
-    <label>
-      <span>To</span>
-      <input type="date" required bind:value={to} min={from} />
-    </label>
+    <div>
+      <Input label="From" type="date" required bind:value={from} max={to} />
+    </div>
+    <div>
+      <Input label="To" type="date" required bind:value={to} min={from} />
+    </div>
     <Select
       label="Outcome"
       options={[
@@ -340,7 +339,9 @@
                       ? "—"
                       : `${event.latencyMs.toFixed(1)} ms`}</strong
                   >
-                  <code title={event.requestId}>{event.requestId}</code>
+                  <Tooltip class="request-id-trigger" text={event.requestId}>
+                    <code class="request-id">{event.requestId}</code>
+                  </Tooltip>
                 </td>
               </tr>
             {/each}
@@ -433,28 +434,6 @@
   .filter-title :global(svg) {
     color: var(--sp-color-accent-text);
   }
-  .filters label > span {
-    display: block;
-    margin-bottom: var(--sp-space-2);
-    font-size: var(--sp-font-size-3);
-    font-weight: var(--sp-weight-medium);
-  }
-  input[type="date"] {
-    width: 100%;
-    height: var(--sp-control-height);
-    border: 1px solid var(--sp-color-border);
-    border-radius: var(--sp-radius-md);
-    padding: 0 var(--sp-control-padding-x);
-    background: var(--sp-color-surface);
-    color: var(--sp-color-text);
-    color-scheme: dark light;
-    font: inherit;
-  }
-  input[type="date"]:focus {
-    border-color: var(--sp-color-focus);
-    outline: 2px solid transparent;
-    box-shadow: 0 0 0 1px var(--sp-color-focus);
-  }
   .filter-actions {
     display: flex;
     gap: var(--sp-space-2);
@@ -496,7 +475,8 @@
   td {
     max-width: 22rem;
   }
-  td > * {
+  td > *,
+  td > :global(.request-id-trigger) {
     display: block;
     margin-top: var(--sp-space-1);
   }
@@ -515,6 +495,9 @@
     font-size: var(--sp-font-size-1);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .request-id {
+    display: block;
   }
   small,
   time,
