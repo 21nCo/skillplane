@@ -64,7 +64,7 @@ jobs:
       SKILLPLANE_RELEASE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       # Non-secret production database identities (host[:port]/database). The
       # database scripts refuse a development URL that names one of them, and
-      # the topology migration step refuses to run when this is empty.
+      # the topology migration and deploy steps refuse to run when this is empty.
       SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES: ${{ vars.SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES }}
       CLOUDFLARE_DEV_CONTROL_HYPERDRIVE_ID: ${{ vars.CLOUDFLARE_DEV_CONTROL_HYPERDRIVE_ID }}
       CLOUDFLARE_DEV_CELL_IN_SOUTH_HYPERDRIVE_ID: ${{ vars.CLOUDFLARE_DEV_CELL_IN_SOUTH_HYPERDRIVE_ID }}

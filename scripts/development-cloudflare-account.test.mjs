@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { verifiedDevelopmentCloudflareEnvironment } from "./lib/development-deployment.mjs";
+import {
+  developmentBucket,
+  verifiedDevelopmentCloudflareEnvironment,
+} from "./lib/development-deployment.mjs";
 import {
   accountListing,
   developmentAccountId,
@@ -462,5 +465,139 @@ describe("development entrypoints verify the Cloudflare token first", () => {
       ),
     );
     assert.deepEqual(requested, ["accounts", "skillplane-app.21n.dev"]);
+  });
+});
+
+// `.invalid` hosts never resolve: a refusal message, rather than ENOTFOUND,
+// proves the command stopped before opening a connection.
+const developmentDatabaseUrls = {
+  SKILLPLANE_DEV_CONTROL_DATABASE_URL:
+    "postgresql://dev:test-password@control.dev.invalid:5432/skillplane_control",
+  SKILLPLANE_DEV_DATABASE_URL:
+    "postgresql://dev:test-password@insouth.dev.invalid:5432/skillplane",
+  SKILLPLANE_DEV_USEAST_DATABASE_URL:
+    "postgresql://dev:test-password@useast.dev.invalid:5432/skillplane",
+  SKILLPLANE_DEV_EUWEST_DATABASE_URL:
+    "postgresql://dev:test-password@euwest.dev.invalid:5432/skillplane",
+};
+
+describe("development topology commands require the production identities", () => {
+  const isolationUnconfigured =
+    /^Error: PRODUCTION_ISOLATION_UNCONFIGURED: SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES /u;
+
+  for (const [name, invoke] of [
+    ["deploy:dev:topology", () => deployDevelopmentTopology({ onlyKinds: ["app"] })],
+    [
+      "db:prepare:dev:topology",
+      () =>
+        prepareDevelopmentTopologyDatabases({
+          confirmControlDatabase: "skillplane_control",
+          confirmRegionalizeDatabase: "skillplane",
+        }),
+    ],
+    ["test:dev:oauth", (step) => testDevelopmentOAuth({ verify: step })],
+  ]) {
+    for (const identities of [undefined, "", " , "]) {
+      it(`${name} refuses before reading a database URL when the identities are ${JSON.stringify(identities)}`, async () => {
+        let verified = 0;
+        await withDevelopmentCloudflare(
+          {
+            fetch: accountListing([developmentAccountId]),
+            environment: {
+              ...developmentDatabaseUrls,
+              // An unparseable URL proves the refusal comes before parsing.
+              SKILLPLANE_DEV_CONTROL_DATABASE_URL: "not a url",
+              SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES: identities,
+              PGHOST: undefined,
+              PGPORT: undefined,
+            },
+          },
+          () =>
+            assert.rejects(
+              invoke(async () => {
+                verified += 1;
+              }),
+              isolationUnconfigured,
+            ),
+        );
+        assert.equal(verified, 0);
+      });
+    }
+  }
+
+  it("test:dev:oauth reads the databases once the identities are configured", async () => {
+    let received;
+    await withDevelopmentCloudflare(
+      {
+        fetch: accountListing([developmentAccountId]),
+        environment: {
+          ...developmentDatabaseUrls,
+          SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES:
+            "control.prod.invalid/skillplane_control insouth.prod.invalid/skillplane",
+          PGHOST: undefined,
+          PGPORT: undefined,
+        },
+      },
+      () =>
+        testDevelopmentOAuth({
+          verify: async (options) => {
+            received = options;
+            return { ok: true };
+          },
+        }),
+    );
+    assert.equal(
+      new URL(received.databaseUrl).host,
+      new URL(developmentDatabaseUrls.SKILLPLANE_DEV_CONTROL_DATABASE_URL).host,
+    );
+  });
+});
+
+describe("r2:sync:dev writes only through the verified development environment", () => {
+  it("ignores a caller-supplied target environment and account", async () => {
+    const otherToken = "other-cloudflare-api-token-material-1234567890";
+    const listing = accountListing([developmentAccountId]);
+    const inventoryRequests = [];
+    const ensured = [];
+    const result = await withDevelopmentCloudflare(
+      {
+        fetch: async (url, init = {}) => {
+          const target = new URL(String(url));
+          if (target.pathname.endsWith("/accounts")) return listing(url, init);
+          inventoryRequests.push({
+            path: target.pathname,
+            authorization: init.headers?.Authorization,
+          });
+          return Response.json({ success: true, result: [], result_info: {} });
+        },
+      },
+      () =>
+        reconcileDevelopmentBundles({
+          targetEnvironment: {
+            CLOUDFLARE_API_TOKEN: otherToken,
+            CLOUDFLARE_ACCOUNT_ID: otherAccountId,
+          },
+          targetAccountId: otherAccountId,
+          references: [],
+          inventory: new Map(),
+          sourceEnvironment: {},
+          ensureTargetBucket: async ({ env }) => {
+            ensured.push({
+              token: env.CLOUDFLARE_API_TOKEN,
+              accountId: env.CLOUDFLARE_ACCOUNT_ID,
+            });
+          },
+        }),
+    );
+    assert.equal(result.ok, true);
+    assert.deepEqual(ensured, [
+      { token: developmentToken, accountId: developmentAccountId },
+    ]);
+    assert.deepEqual(inventoryRequests, [
+      {
+        path: `/client/v4/accounts/${developmentAccountId}/r2/buckets/${developmentBucket}/objects`,
+        authorization: `Bearer ${developmentToken}`,
+      },
+    ]);
   });
 });
