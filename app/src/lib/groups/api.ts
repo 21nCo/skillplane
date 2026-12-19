@@ -32,3 +32,21 @@ export function groupRequest<T>(
     },
   );
 }
+// Group lists page by name, so a group renamed between two page requests can come
+// back on both pages. Merge pages by id, keeping the first position and the
+// newest data, so keyed lists never see a duplicate.
+export function mergeGroupPages<T extends { id: string }>(
+  existing: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const merged = [...existing];
+  const index = new Map(merged.map((group, i) => [group.id, i]));
+  for (const group of incoming) {
+    const at = index.get(group.id);
+    if (at === undefined) {
+      index.set(group.id, merged.length);
+      merged.push(group);
+    } else merged[at] = group;
+  }
+  return merged;
+}

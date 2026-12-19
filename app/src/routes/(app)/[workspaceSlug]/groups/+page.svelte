@@ -5,7 +5,12 @@
   import { page } from "$app/state";
   import { Button, Input, Select, EmptyState } from "@skillplane/ui";
   import { apiRequest } from "$lib/api/client.js";
-  import { groupRequest, type Group, type Member } from "$lib/groups/api.js";
+  import {
+    groupRequest,
+    mergeGroupPages,
+    type Group,
+    type Member,
+  } from "$lib/groups/api.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import KindBadge from "$lib/skills/KindBadge.svelte";
   import type { Skill } from "$lib/skills/types.js";
@@ -16,6 +21,10 @@
   const canManage = $derived(
     workspace?.role === "admin" || workspace?.role === "owner",
   );
+  // A member link (settings › members › View groups) scopes the list to one member.
+  const memberFilter = $derived(page.url.searchParams.get("memberId") ?? "");
+  // The filtered member's name for the filter indicator, or null while unknown.
+  let memberFilterLabel = $state<string | null>(null);
   let groups = $state<Group[]>([]),
     selected = $state<Group | null>(null),
     name = $state(""),
@@ -93,7 +102,7 @@
         `?${memberId ? `userId=${encodeURIComponent(memberId)}&` : ""}state=${archived ? "all" : "active"}${more && groupCursor ? `&cursor=${encodeURIComponent(groupCursor)}` : ""}`,
       );
       if (!current()) return;
-      groups = more ? [...groups, ...result.groups] : result.groups;
+      groups = more ? mergeGroupPages(groups, result.groups) : result.groups;
       groupCursor = result.nextCursor;
       listLoaded = true;
     } catch (e) {
@@ -262,6 +271,23 @@
       ...(kind === "members" && page.url.searchParams.get("memberId") ? [load()] : []),
     ]);
   }
+  // Name the filtered member from the workspace roster. The lookup is best-effort:
+  // without it (or for a user no longer in the workspace) the indicator uses a
+  // generic label, and the filtered list itself is unaffected.
+  async function labelMemberFilter(t: Token) {
+    const memberId = page.url.searchParams.get("memberId") ?? "";
+    if (!memberId) return;
+    try {
+      const r = await apiRequest<{ members: Member[] }>(
+        `/api/v1/workspaces/${encodeURIComponent(t.workspaceId)}/members`,
+      );
+      const member = r.members.find((m) => m.userId === memberId);
+      if (inNavigation(t) && member)
+        memberFilterLabel = member.displayName ?? member.email ?? null;
+    } catch {
+      // Keep the generic label.
+    }
+  }
   $effect(() => {
     const key = workspace
       ? `${workspace.id}:${page.url.searchParams.get("memberId") ?? ""}`
@@ -279,7 +305,9 @@
       busy = false;
       error = "";
       creationKey = crypto.randomUUID();
+      memberFilterLabel = null;
       const t = token(workspaceId);
+      void labelMemberFilter(t);
       void tracked(async () => {
         try {
           await load();
@@ -318,6 +346,16 @@
         creationKey = crypto.randomUUID();
       }}>New group</Button
     >{/if}
+  {#if memberFilter}<div class="member-filter">
+      <p role="status">
+        Showing only groups that include {memberFilterLabel ?? "the selected member"}.
+      </p>
+      <a
+        href={resolve("/(app)/[workspaceSlug]/groups", {
+          workspaceSlug: page.params.workspaceSlug ?? "",
+        })}>Clear member filter</a
+      >
+    </div>{/if}
   <nav aria-label="Skill groups">
     {#each groups as g (g.id)}<Button
         variant="secondary"
@@ -329,10 +367,13 @@
   {#if groupCursor}<Button disabled={busy} onclick={() => void run(() => load(true))}
       >Load more groups</Button
     >{/if}
-  {#if listLoaded && !listLoading && !error && !groups.length}<EmptyState
-      title="No skill groups"
-      description="Create a group such as Design, Marketing, Development, or Sales."
-    />{/if}
+  {#if listLoaded && !listLoading && !error && !groups.length}{#if memberFilter}<EmptyState
+        title="No groups for this member"
+        description={`${memberFilterLabel ?? "This member"} is not in any ${includeArchived ? "" : "active "}skill group.`}
+      />{:else}<EmptyState
+        title="No skill groups"
+        description="Create a group such as Design, Marketing, Development, or Sales."
+      />{/if}{/if}
   {#if canManage}<form
       onsubmit={(e) => {
         e.preventDefault();
@@ -452,6 +493,15 @@
   .groups-page :global(button .label) {
     white-space: normal;
     line-height: 1.25;
+  }
+  .member-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: baseline;
+  }
+  .member-filter p {
+    margin: 0;
   }
   nav,
   form,
