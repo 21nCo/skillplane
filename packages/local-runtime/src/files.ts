@@ -62,6 +62,43 @@ export function safeDirectory(path: string, create = true): string {
   }
   return path;
 }
+/** The device and inode of a directory, compared to detect a swapped one. */
+export interface DirectoryIdentity {
+  dev: string;
+  ino: string;
+}
+/**
+ * Returns the identity of the real directory at path. With expected, refuses
+ * with SYMLINK_FORBIDDEN unless path still names that same directory: one
+ * moved away, replaced by a symlink or by another directory is refused.
+ * Without expected, a missing directory throws ENOENT and a symlink or any
+ * other non-directory is refused.
+ */
+export function directoryIdentity(
+  path: string,
+  expected?: DirectoryIdentity,
+): DirectoryIdentity {
+  let stat;
+  try {
+    stat = lstatSync(path, { bigint: true });
+  } catch (error) {
+    if (!expected) throw error;
+    stat = null;
+  }
+  const found =
+    stat?.isDirectory() && !stat.isSymbolicLink()
+      ? { dev: String(stat.dev), ino: String(stat.ino) }
+      : null;
+  if (
+    !found ||
+    (expected && (found.dev !== expected.dev || found.ino !== expected.ino))
+  )
+    throw new RuntimeError(
+      "SYMLINK_FORBIDDEN",
+      `${path} was replaced while Skillplane was using it; nothing was written there`,
+    );
+  return found;
+}
 export function readSafe(path: string, max = 30 * 1024 * 1024): Buffer {
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > max)
@@ -81,11 +118,24 @@ export function syncDirectory(path: string): void {
     closeSync(fd);
   }
 }
-export function writeAtomic(path: string, data: string | Uint8Array): void {
+/**
+ * Replaces path by a same-directory rename. check, when given, runs first,
+ * again before the temp file is created and again before the rename, and
+ * throws to refuse.
+ */
+export function writeAtomic(
+  path: string,
+  data: string | Uint8Array,
+  check?: () => void,
+): void {
+  // Before safeDirectory, which would create missing directories in a
+  // replacement.
+  check?.();
   const parent = safeDirectory(dirname(path));
   if (existsSync(path) && !lstatSync(path).isFile())
     throw new RuntimeError("UNSAFE_FILE");
   const temp = join(parent, `.skillplane-write-${randomUUID()}`);
+  check?.();
   try {
     const fd = openSync(
       temp,
@@ -98,6 +148,7 @@ export function writeAtomic(path: string, data: string | Uint8Array): void {
     } finally {
       closeSync(fd);
     }
+    check?.();
     renameSync(temp, path);
     syncDirectory(parent);
   } finally {
