@@ -676,7 +676,8 @@ describe.skipIf(!posix)("a checked atomic write", () => {
         directoryIdentity(dir, identity);
       }),
     ).toThrow(expect.objectContaining({ code: "SYMLINK_FORBIDDEN" }));
-    expect(calls).toBe(3);
+    // The pre-rename check refused, and the cleanup checked again.
+    expect(calls).toBe(4);
     expect(readFileSync(join(f.outside, planted), "utf8")).toBe(sentinelText);
     expect(readdirSync(`${dir}.moved`)).not.toContain("AGENTS.md");
   });
@@ -718,5 +719,99 @@ describe.skipIf(!posix)("a kept generation found in place", () => {
     noFaults(f);
     await f.runtime.sync(f.project);
     expect(readFileSync(f.claude, "utf8")).toBe(v2);
+  });
+});
+
+describe.skipIf(!posix)("recovery is never held for good", () => {
+  it("rolls back a journal whose directory was deleted", async () => {
+    const f = fixture();
+    const skillId = await managed(f);
+    await publish(f, skillId, v2);
+    faultAt(f, "after-rename", () => {
+      throw new Error("process stopped");
+    });
+    await expect(f.runtime.sync(f.project)).rejects.toThrow("process stopped");
+    noFaults(f);
+    rmSync(dirname(f.claude), { recursive: true, force: true });
+    expect(f.runtime.projections.recover()).toEqual([]);
+    expect(f.store.entries("instruction-journal:")).toEqual([]);
+    await f.runtime.sync(f.project);
+    expect(readFileSync(f.claude, "utf8")).toBe(v2);
+    expect(await stateOf(f)).toBe("in-sync");
+  });
+
+  it("takes a recreated directory as the target's once the hold has passed", async () => {
+    const f = fixture();
+    const skillId = await managed(f);
+    await publish(f, skillId, v2);
+    faultAt(f, "after-rename", () => {
+      throw new Error("process stopped");
+    });
+    await expect(f.runtime.sync(f.project)).rejects.toThrow("process stopped");
+    noFaults(f);
+    const swapped = swap(f, dirname(f.claude), "directory");
+    expect(f.runtime.projections.recover()).toEqual([]);
+    expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+      f.runtime.projections.recover();
+      expect(f.store.entries("instruction-journal:")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Nothing was unlinked through the recreated directory.
+    expect(
+      readdirSync(swapped.moved).some((name) => name.startsWith(".skillplane-")),
+    ).toBe(true);
+    await f.runtime.sync(f.project);
+    expect(readFileSync(f.claude, "utf8")).toBe(v2);
+  });
+});
+
+describe.skipIf(!posix)("an interrupted restore that already landed", () => {
+  it("stays pending while another hard link to the restored file exists", async () => {
+    const f = fixture();
+    await managedAtV2(f);
+    faultAt(f, "after-rename", () => {
+      throw new Error("process stopped");
+    });
+    expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+    noFaults(f);
+    const extra = join(f.outside, "extra");
+    linkSync(f.claude, extra);
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-uninstall:")).toHaveLength(1);
+
+    unlinkSync(extra);
+    expect(f.runtime.projections.recover()).toEqual([f.id]);
+    expect(f.runtime.projections.instructions.known(f.id)).toBe(false);
+    expect(readFileSync(f.claude, "utf8")).toBe(original);
+  });
+});
+
+describe.skipIf(!posix)("a backup copy found in place", () => {
+  it("is refused when it came from a swapped-in backup directory", async () => {
+    const f = fixture();
+    await managedAtV2(f);
+    const edited = `${v2}edited\n`;
+    writeFileSync(f.claude, edited);
+    // The decoy directory already holds the exact copy a forced rollback keeps.
+    writeFileSync(join(f.outside, sha(edited).slice(7)), edited);
+    const before = outsideState(f);
+    let swapped: ReturnType<typeof swap> | undefined;
+    faultAt(f, "before-backup", () => {
+      swapped = swap(f, f.backup, "symlink");
+    });
+    expect(() => f.runtime.rollbackInstructions(f.id, true)).toThrow(
+      expect.objectContaining({ code: "SYMLINK_FORBIDDEN" }),
+    );
+    expect(outsideState(f)).toEqual(before);
+    expect(readFileSync(f.claude, "utf8")).toBe(edited);
+    requireValue(swapped).restore();
+    noFaults(f);
+    f.runtime.rollbackInstructions(f.id, true);
+    expect(readFileSync(f.claude, "utf8")).toBe(original);
+    expect(readFileSync(join(f.backup, sha(edited).slice(7)), "utf8")).toBe(edited);
   });
 });

@@ -141,9 +141,6 @@ export function writeAtomic(
     throw new RuntimeError("UNSAFE_FILE");
   const temp = join(parent, `.skillplane-write-${randomUUID()}`);
   check?.();
-  // Once the directory is refused, temp names a file in whatever replaced
-  // it, so the staged file is left where it is rather than unlinked there.
-  const write = { refused: false };
   try {
     const fd = openSync(
       temp,
@@ -156,16 +153,19 @@ export function writeAtomic(
     } finally {
       closeSync(fd);
     }
-    try {
-      check?.();
-    } catch (error) {
-      write.refused = true;
-      throw error;
-    }
+    check?.();
     renameSync(temp, path);
     syncDirectory(parent);
   } finally {
-    if (!write.refused) rmSync(temp, { force: true });
+    // Once the directory is refused, temp names a file in whatever replaced
+    // it, so a staged file is left where it is rather than unlinked there.
+    let ours = true;
+    try {
+      check?.();
+    } catch {
+      ours = false;
+    }
+    if (ours) rmSync(temp, { force: true });
   }
 }
 export function inventory(root: string): Record<string, string> {

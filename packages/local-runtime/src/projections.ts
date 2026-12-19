@@ -797,30 +797,53 @@ function readInstruction(path: string): { bytes: Buffer; mode: number } {
     closeSync(fd);
   }
 }
-/** observe, with a hard-linked file reported as other rather than refused. */
-function observeLinked(path: string): Observed {
+/**
+ * observe, with a hard-linked file reported as other rather than refused,
+ * unless it is the file the uninstall restored, which still refuses.
+ */
+function observeLinked(
+  path: string,
+  restored: FileIdentity | null | undefined,
+): Observed {
   try {
     return observe(path);
   } catch (error) {
-    if (error instanceof RuntimeError && error.code === "UNSAFE_FILE")
+    if (
+      error instanceof RuntimeError &&
+      error.code === "UNSAFE_FILE" &&
+      !(restored && sameFile(identity(path), restored))
+    )
       return { kind: "other" };
     throw error;
   }
 }
+// How long recovery waits for a swapped target directory to come back before
+// it judges the target through whatever directory is there.
+const RECOVERY_HOLD_MS = 24 * 60 * 60 * 1000;
 /**
- * Whether path's directory is still the one recorded, or nothing was recorded
- * (older state, or no directory at the time).
+ * Refuses, under the lock, to judge an interrupted write or uninstall through
+ * a directory other than the one it recorded: a landed rename would look
+ * absent and an unfinished removal done. A directory that is gone holds
+ * nothing to judge wrongly, and after RECOVERY_HOLD_MS a recreated one is
+ * taken as the target's directory, so a target is never held for good. Older
+ * state recorded no directory.
  */
-function sameDirectory(
+function assertJudgeable(
   path: string,
-  directory: DirectoryIdentity | null | undefined,
-): boolean {
-  if (!directory) return true;
+  pending: { directory?: DirectoryIdentity | null; startedAt: string },
+): void {
+  const { directory } = pending;
+  if (!directory) return;
+  try {
+    lstatSync(dirname(path));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
   try {
     directoryIdentity(dirname(path), directory);
-    return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (Date.now() - Date.parse(pending.startedAt) <= RECOVERY_HOLD_MS) throw error;
   }
 }
 function stateOf(record: InstructionRecord, observed: Observed): InstructionState {
@@ -1485,6 +1508,8 @@ export class InstructionProjections {
     const existing = observe(copy);
     if (existing.kind !== "file" || existing.digest !== file.digest)
       writeAtomic(copy, file.bytes, unchanged);
+    // A copy found already in place came from these directories too.
+    else unchanged();
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
     for (let dir = directory; dir !== dirname(path); dir = dirname(dir))
@@ -2036,17 +2061,15 @@ export class InstructionProjections {
       UNINSTALL_PREFIX,
     )) {
       if (writerAlive(marker)) continue;
-      // Through a swapped directory the target cannot be judged: a removal
-      // would look done and a restore undone. The marker waits for the
-      // directory to come back.
-      if (!sameDirectory(marker.path, marker.directory)) continue;
       try {
         const finished = this.store.transaction(() => {
           const current = this.store.get<InstructionUninstall>(key);
           if (current?.temp !== marker.temp) return false;
+          // A refusal keeps the marker for the next run.
+          assertJudgeable(marker.path, current);
           const record = this.store.get<InstructionRecord>(`instruction:${marker.id}`);
-          // A hard link at the target is never the restored file nor a removal.
-          const observed = observeLinked(marker.path);
+          // A hard link to another file is neither the restore nor a removal.
+          const observed = observeLinked(marker.path, current.file);
           // A restore landed only when the file the checked uninstall staged
           // or kept is at the path: matching bytes alone may be a hand-edit.
           const done =
@@ -2101,15 +2124,14 @@ export class InstructionProjections {
     )) {
       if (writerAlive(journal)) continue;
       const { record } = journal;
-      // Through a swapped directory a landed rename looks absent; the journal
-      // waits for the directory to come back.
-      if (!sameDirectory(record.path, journal.directory)) continue;
       const cleanupKey = `${CLEANUP_PREFIX}${key.slice("instruction-journal:".length)}`;
       let outcome: "gone" | "committed" | "retired";
       try {
         outcome = this.store.transaction(() => {
           // Another recovery handled it first.
           if (!this.store.get(key)) return "gone";
+          // A refusal keeps the journal for the next run.
+          assertJudgeable(record.path, journal);
           const current = this.store.get<InstructionRecord>(`instruction:${record.id}`);
           if (
             (current?.eventId ?? null) === journal.basis &&
