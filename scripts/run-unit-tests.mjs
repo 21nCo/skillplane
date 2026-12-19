@@ -20,6 +20,7 @@ const localRuntimeTests = spawnSync(
     "scripts/local-init.test.mjs",
     "scripts/development-deployment.test.mjs",
     "scripts/development-cloudflare-account.test.mjs",
+    "scripts/development-script-hardening.test.mjs",
     "scripts/development-topology-deployment.test.mjs",
     "scripts/deploy-topology.test.mjs",
     "scripts/production-deployment.test.mjs",

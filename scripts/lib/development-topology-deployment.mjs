@@ -533,6 +533,9 @@ export function selectDevelopmentTopologyOutputs(outputs, onlyKinds) {
 
 export async function deployDevelopmentTopology(options = {}) {
   const cloudflareEnvironment = await verifiedDevelopmentCloudflareEnvironment(options);
+  // Fails closed before any URL is parsed when the production identities are
+  // missing, as `db:migrate:dev:topology` does.
+  assertProductionIsolationConfigured();
   const commit = capture("git", ["rev-parse", "HEAD"]).stdout.trim();
   const changes = capture("git", [
     "status",
