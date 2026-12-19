@@ -282,7 +282,8 @@
   // without it (or for a user no longer in the workspace) the indicator uses a
   // generic label, and the filtered list itself is unaffected.
   async function labelMemberFilter(t: Token) {
-    const memberId = page.url.searchParams.get("memberId") ?? "";
+    // The list API trims identifier filters, so match the trimmed value too.
+    const memberId = (page.url.searchParams.get("memberId") ?? "").trim();
     if (!memberId) return;
     try {
       const r = await apiRequest<{ members: Member[] }>(

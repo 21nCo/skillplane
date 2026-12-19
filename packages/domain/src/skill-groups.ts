@@ -185,8 +185,9 @@ export class SkillGroupService {
     };
   }
   /**
-   * Returns the active groups of each listed skill (1–100 distinct ids, one entry
-   * per id in request order) in one query, for catalog badges. Each skill's groups
+   * Returns the active groups of each listed skill (up to 100 distinct ids, one
+   * entry per id in request order; no ids return no entries) in one query, for
+   * catalog badges. Each skill's groups
    * are ordered by case-insensitive name, then id. Archived groups are omitted.
    */
   async skillGroups(principal: Principal, skillIds: readonly string[]) {
@@ -344,9 +345,11 @@ export class SkillGroupService {
   /**
    * Adds or removes one skill or member assignment (owners and admins only).
    * Idempotent: `changed` is false and no audit record is written when the
-   * assignment was already in the requested state. The target must belong to the
-   * group's workspace (members are checked against the workspace membership
-   * authority on add), only skills of kind `skill` can be added, and an archived
+   * assignment was already in the requested state. A skill must belong to the
+   * group's workspace; a member must currently be in the workspace to be added
+   * (checked against the workspace membership authority), while a retained
+   * assignment of a member who has left can still be removed. Only skills of
+   * kind `skill` can be added, and an archived
    * group rejects changes with 409 until it is restored. Assignments never grant
    * access.
    */
