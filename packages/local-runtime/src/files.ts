@@ -89,6 +89,11 @@ export function directoryIdentity(
     stat?.isDirectory() && !stat.isSymbolicLink()
       ? { dev: String(stat.dev), ino: String(stat.ino) }
       : null;
+  if (!found && !expected)
+    throw new RuntimeError(
+      "SYMLINK_FORBIDDEN",
+      `${path} is a symlink or not a directory; Skillplane writes only into a real directory`,
+    );
   if (
     !found ||
     (expected && (found.dev !== expected.dev || found.ino !== expected.ino))
@@ -128,14 +133,17 @@ export function writeAtomic(
   data: string | Uint8Array,
   check?: () => void,
 ): void {
-  // Before safeDirectory, which would create missing directories in a
-  // replacement.
   check?.();
-  const parent = safeDirectory(dirname(path));
+  // A checked write's callers create its directory first; creating one here
+  // could put it inside a replacement swapped in since the check.
+  const parent = safeDirectory(dirname(path), check === undefined);
   if (existsSync(path) && !lstatSync(path).isFile())
     throw new RuntimeError("UNSAFE_FILE");
   const temp = join(parent, `.skillplane-write-${randomUUID()}`);
   check?.();
+  // Once the directory is refused, temp names a file in whatever replaced
+  // it, so the staged file is left where it is rather than unlinked there.
+  const write = { refused: false };
   try {
     const fd = openSync(
       temp,
@@ -148,11 +156,16 @@ export function writeAtomic(
     } finally {
       closeSync(fd);
     }
-    check?.();
+    try {
+      check?.();
+    } catch (error) {
+      write.refused = true;
+      throw error;
+    }
     renameSync(temp, path);
     syncDirectory(parent);
   } finally {
-    rmSync(temp, { force: true });
+    if (!write.refused) rmSync(temp, { force: true });
   }
 }
 export function inventory(root: string): Record<string, string> {

@@ -797,6 +797,32 @@ function readInstruction(path: string): { bytes: Buffer; mode: number } {
     closeSync(fd);
   }
 }
+/** observe, with a hard-linked file reported as other rather than refused. */
+function observeLinked(path: string): Observed {
+  try {
+    return observe(path);
+  } catch (error) {
+    if (error instanceof RuntimeError && error.code === "UNSAFE_FILE")
+      return { kind: "other" };
+    throw error;
+  }
+}
+/**
+ * Whether path's directory is still the one recorded, or nothing was recorded
+ * (older state, or no directory at the time).
+ */
+function sameDirectory(
+  path: string,
+  directory: DirectoryIdentity | null | undefined,
+): boolean {
+  if (!directory) return true;
+  try {
+    directoryIdentity(dirname(path), directory);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function stateOf(record: InstructionRecord, observed: Observed): InstructionState {
   if (observed.kind === "absent") return "missing";
   if (observed.kind === "other" || observed.digest !== record.digest) return "diverged";
@@ -1222,12 +1248,15 @@ export class InstructionProjections {
     const kept = directoryIdentity(generations);
     this.fault?.("before-generation");
     const generation = join(generations, bundleEntrypoint(snapshot.bundle.skill));
+    const generationsUnchanged = () => {
+      directoryIdentity(parent, directory);
+      directoryIdentity(generations, kept);
+    };
     const staged = observe(generation);
     if (staged.kind !== "file" || staged.digest !== digest)
-      writeAtomic(generation, bytes, () => {
-        directoryIdentity(parent, directory);
-        directoryIdentity(generations, kept);
-      });
+      writeAtomic(generation, bytes, generationsUnchanged);
+    // A kept copy found already in place came from these directories too.
+    else generationsUnchanged();
     const record: InstructionRecord = {
       formatVersion: 1,
       kind: "instructions",
@@ -2007,12 +2036,17 @@ export class InstructionProjections {
       UNINSTALL_PREFIX,
     )) {
       if (writerAlive(marker)) continue;
+      // Through a swapped directory the target cannot be judged: a removal
+      // would look done and a restore undone. The marker waits for the
+      // directory to come back.
+      if (!sameDirectory(marker.path, marker.directory)) continue;
       try {
         const finished = this.store.transaction(() => {
           const current = this.store.get<InstructionUninstall>(key);
           if (current?.temp !== marker.temp) return false;
           const record = this.store.get<InstructionRecord>(`instruction:${marker.id}`);
-          const observed = observe(marker.path);
+          // A hard link at the target is never the restored file nor a removal.
+          const observed = observeLinked(marker.path);
           // A restore landed only when the file the checked uninstall staged
           // or kept is at the path: matching bytes alone may be a hand-edit.
           const done =
@@ -2067,6 +2101,9 @@ export class InstructionProjections {
     )) {
       if (writerAlive(journal)) continue;
       const { record } = journal;
+      // Through a swapped directory a landed rename looks absent; the journal
+      // waits for the directory to come back.
+      if (!sameDirectory(record.path, journal.directory)) continue;
       const cleanupKey = `${CLEANUP_PREFIX}${key.slice("instruction-journal:".length)}`;
       let outcome: "gone" | "committed" | "retired";
       try {

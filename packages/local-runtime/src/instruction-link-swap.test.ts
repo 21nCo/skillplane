@@ -28,6 +28,7 @@ import {
   type InstructionRecord,
   type ProjectionFault,
 } from "./index.js";
+import { directoryIdentity, writeAtomic } from "./files.js";
 
 // Another program running as the same user swaps a link or a directory under
 // an instructions target while Skillplane works on it. Hard links and
@@ -585,5 +586,137 @@ describe.skipIf(!posix)("a backup directory swapped before its copy is removed",
     expect(outsideState(f)).toEqual(before);
     expect(statSync(f.claude).mode & 0o777).toBe(0o640);
     await doctorClean(f);
+  });
+});
+
+describe.skipIf(!posix)("recovery through a swapped directory", () => {
+  it("keeps a journal whose rename landed until the directory is back", async () => {
+    const f = fixture();
+    const skillId = await managed(f);
+    await publish(f, skillId, v2);
+    faultAt(f, "after-rename", () => {
+      throw new Error("process stopped");
+    });
+    await expect(f.runtime.sync(f.project)).rejects.toThrow("process stopped");
+    noFaults(f);
+    const swapped = swap(f, dirname(f.claude), "directory");
+    // Through the empty replacement the landed rename looks absent.
+    expect(f.runtime.projections.recover()).toEqual([]);
+    expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+    swapped.replacementEmpty();
+
+    swapped.restore();
+    expect(f.runtime.projections.recover()).toEqual([f.id]);
+    expect(record(f)?.digest).toBe(sha(v2));
+    expect(await stateOf(f)).toBe("in-sync");
+  });
+
+  it("keeps an uninstall marker whose removal did not land until the directory is back", async () => {
+    const f = fixture(false);
+    await created(f);
+    faultAt(f, "before-unlink", () => {
+      throw new Error("process stopped");
+    });
+    expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+    noFaults(f);
+    const swapped = swap(f, dirname(f.claude), "directory");
+    // Through the empty replacement the removal would look done.
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-uninstall:")).toHaveLength(1);
+    expect(f.runtime.projections.instructions.known(f.id)).toBe(true);
+
+    swapped.restore();
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-uninstall:")).toEqual([]);
+    expect(record(f)?.digest).toBe(sha(v2));
+    f.runtime.uninstallInstructions(f.id);
+    expect(() => lstatSync(f.claude)).toThrow();
+    await doctorClean(f);
+  });
+
+  it("drops an unstaged uninstall whose target became a hard link", async () => {
+    const f = fixture();
+    await managedAtV2(f);
+    faultAt(f, "after-mark", () => {
+      throw new Error("process stopped");
+    });
+    expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+    noFaults(f);
+    writeFileSync(f.decoy, v2);
+    unlinkSync(f.claude);
+    linkSync(f.decoy, f.claude);
+    const before = outsideState(f);
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-uninstall:")).toEqual([]);
+    expect(record(f)?.digest).toBe(sha(v2));
+    expect(outsideState(f)).toEqual(before);
+  });
+});
+
+describe.skipIf(!posix)("a checked atomic write", () => {
+  it("refuses before the rename without unlinking a same-named file in the replacement", () => {
+    const f = fixture();
+    const dir = join(f.root, "kept");
+    mkdirSync(dir, { mode: 0o700 });
+    const identity = directoryIdentity(dir);
+    let calls = 0;
+    let planted = "";
+    expect(() =>
+      writeAtomic(join(dir, "AGENTS.md"), v2, () => {
+        calls += 1;
+        if (calls === 3) {
+          // The temp file is staged: swap the directory and plant its name.
+          planted = requireValue(
+            readdirSync(dir).find((name) => name.startsWith(".skillplane-write-")),
+          );
+          renameSync(dir, `${dir}.moved`);
+          symlinkSync(f.outside, dir, "dir");
+          writeFileSync(join(f.outside, planted), sentinelText);
+        }
+        directoryIdentity(dir, identity);
+      }),
+    ).toThrow(expect.objectContaining({ code: "SYMLINK_FORBIDDEN" }));
+    expect(calls).toBe(3);
+    expect(readFileSync(join(f.outside, planted), "utf8")).toBe(sentinelText);
+    expect(readdirSync(`${dir}.moved`)).not.toContain("AGENTS.md");
+  });
+
+  it("creates no missing directory once checked", () => {
+    const f = fixture();
+    const dir = join(f.root, "missing", "kept");
+    expect(() => writeAtomic(join(dir, "AGENTS.md"), v2, () => undefined)).toThrow();
+    expect(() => lstatSync(join(f.root, "missing"))).toThrow();
+  });
+});
+
+describe.skipIf(!posix)("a kept generation found in place", () => {
+  it("is refused when it came from a swapped-in generation directory", async () => {
+    const f = fixture();
+    const skillId = await managed(f);
+    await publish(f, skillId, v2);
+    // The decoy directory already holds the exact bytes sync would keep.
+    writeFileSync(join(f.outside, "AGENTS.md"), v2);
+    const before = outsideState(f);
+    let swapped: ReturnType<typeof swap> | undefined;
+    faultAt(f, "before-generation", () => {
+      const version = requireValue(
+        readdirSync(f.generations).find(
+          (name) =>
+            name !== "backup" &&
+            !name.endsWith(".moved") &&
+            readdirSync(join(f.generations, name)).length === 0,
+        ),
+      );
+      swapped = swap(f, join(f.generations, version), "symlink");
+    });
+    await expect(f.runtime.sync(f.project)).rejects.toMatchObject({
+      code: "SYMLINK_FORBIDDEN",
+    });
+    expect(outsideState(f)).toEqual(before);
+    expect(readFileSync(f.claude, "utf8")).toBe(original);
+    requireValue(swapped).restore();
+    noFaults(f);
+    await f.runtime.sync(f.project);
+    expect(readFileSync(f.claude, "utf8")).toBe(v2);
   });
 });
