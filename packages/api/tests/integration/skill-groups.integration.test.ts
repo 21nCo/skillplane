@@ -496,8 +496,10 @@ it("lists groups by case-insensitive name with a cursor that survives a boundary
   const gamma = await createGroup(`${tag} gamma`);
   const alpha = await createGroup(`${tag} Alpha`);
   const beta = await createGroup(`${tag} beta`);
-  // The longest name, in multi-byte characters, still yields an accepted cursor.
-  const wide = await createGroup(`${tag} ${"ü".repeat(120 - tag.length - 1)}`);
+  // The longest name, in multi-byte characters, sorts before gamma, so its page
+  // returns a cursor longer than other group pages accept, and the next page
+  // must still be reachable with it.
+  const wide = await createGroup(`${tag} f${"ü".repeat(120 - tag.length - 2)}`);
   for (const group of [gamma, alpha, beta, wide]) await assignSkill(group.id, skillId);
   const scoped = `${base}?skillId=${encodeURIComponent(skillId)}`;
   interface Page {
@@ -506,6 +508,7 @@ it("lists groups by case-insensitive name with a cursor that survives a boundary
   }
   const seen: string[] = [];
   let cursor: string | null = null;
+  let wideCursor = "";
   do {
     const page: Page = await data<Page>(
       await app.request(
@@ -515,10 +518,12 @@ it("lists groups by case-insensitive name with a cursor that survives a boundary
     );
     seen.push(...page.groups.map((g) => g.id));
     cursor = page.nextCursor;
+    if (page.groups[0]?.id === wide.id) wideCursor = cursor ?? "";
     if (cursor) expect(cursor.length).toBeLessThanOrEqual(1024);
     expect(seen.length).toBeLessThanOrEqual(4);
   } while (cursor);
-  expect(seen).toEqual([alpha.id, beta.id, gamma.id, wide.id]);
+  expect(seen).toEqual([alpha.id, beta.id, wide.id, gamma.id]);
+  expect(wideCursor.length).toBeGreaterThan(200);
 
   // Renaming the boundary group after the first page neither repeats nor skips
   // the groups that follow it.
@@ -543,7 +548,7 @@ it("lists groups by case-insensitive name with a cursor that survives a boundary
       { headers: sessionHeaders(owner) },
     ),
   );
-  expect(rest.groups.map((g) => g.id)).toEqual([gamma.id, wide.id]);
+  expect(rest.groups.map((g) => g.id)).toEqual([wide.id, gamma.id]);
   expect(rest.nextCursor).toBeNull();
 
   for (const bad of ["not a cursor", "x".repeat(1025), beta.id])

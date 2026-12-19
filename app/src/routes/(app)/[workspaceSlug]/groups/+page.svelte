@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { SvelteURLSearchParams } from "svelte/reactivity";
   import { page } from "$app/state";
   import { Button, Input, Select, EmptyState } from "@skillplane/ui";
@@ -25,6 +25,13 @@
   const memberFilter = $derived(page.url.searchParams.get("memberId") ?? "");
   // The filtered member's name for the filter indicator, or null while unknown.
   let memberFilterLabel = $state<string | null>(null);
+  // The filter status region is always in the page and filled only after mount,
+  // so assistive technology registers it before its text arrives and announces
+  // the filter even when the text never changes afterwards.
+  let mounted = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
   let groups = $state<Group[]>([]),
     selected = $state<Group | null>(null),
     name = $state(""),
@@ -307,7 +314,7 @@
       creationKey = crypto.randomUUID();
       memberFilterLabel = null;
       const t = token(workspaceId);
-      void labelMemberFilter(t);
+      void tracked(() => labelMemberFilter(t));
       void tracked(async () => {
         try {
           await load();
@@ -325,10 +332,23 @@
 >
 <main class="groups-page" data-pending-operations={pendingOperations}>
   <h1>Skill groups</h1>
-  <p>
-    Organize skills and members by domain. Group membership does not grant access or
-    change workspace roles.
-  </p>
+  <div>
+    <p>
+      Organize skills and members by domain. Group membership does not grant access or
+      change workspace roles.
+    </p>
+    <div class="member-filter">
+      <p role="status">
+        {#if mounted && memberFilter}Showing only groups that include {memberFilterLabel ??
+            "the selected member"}.{/if}
+      </p>
+      {#if memberFilter}<a
+          href={resolve("/(app)/[workspaceSlug]/groups", {
+            workspaceSlug: page.params.workspaceSlug ?? "",
+          })}>Clear member filter</a
+        >{/if}
+    </div>
+  </div>
   {#if error}<p role="alert">{error}</p>{/if}
   <label
     ><input
@@ -346,16 +366,6 @@
         creationKey = crypto.randomUUID();
       }}>New group</Button
     >{/if}
-  {#if memberFilter}<div class="member-filter">
-      <p role="status">
-        Showing only groups that include {memberFilterLabel ?? "the selected member"}.
-      </p>
-      <a
-        href={resolve("/(app)/[workspaceSlug]/groups", {
-          workspaceSlug: page.params.workspaceSlug ?? "",
-        })}>Clear member filter</a
-      >
-    </div>{/if}
   <nav aria-label="Skill groups">
     {#each groups as g (g.id)}<Button
         variant="secondary"

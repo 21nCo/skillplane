@@ -55,6 +55,8 @@ describe("group list order and cursor", () => {
       encode("id-without-name\n"),
       encode("id\nname\nextra"),
       encode("id\n\xff"),
+      encode("id\nname\0"),
+      encode("id\0\nname"),
     ])
       expect(() => decodeGroupListCursor(bad), bad).toThrow("Invalid group page");
   });

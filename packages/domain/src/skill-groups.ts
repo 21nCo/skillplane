@@ -112,7 +112,10 @@ export function decodeGroupListCursor(cursor: string) {
   const split = text.indexOf("\n");
   const id = text.slice(0, Math.max(split, 0)),
     name = text.slice(split + 1);
-  if (split < 1 || !name || name.includes("\n")) invalidGroupPage();
+  // PostgreSQL text cannot hold NUL, so such a cursor is invalid input, not a
+  // storage error.
+  if (split < 1 || !name || name.includes("\n") || text.includes("\0"))
+    invalidGroupPage();
   return { id, name };
 }
 function writePermission(principal: Principal) {
