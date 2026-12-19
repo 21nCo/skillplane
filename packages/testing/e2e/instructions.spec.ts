@@ -415,6 +415,24 @@ for (const { artifact, createPath, slugForLongNewName } of [
   });
 }
 
+test("@instructions rejects the skill creation route slug after a name edit", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/skills/new`);
+  const name = page.getByLabel("Name", { exact: true });
+  const slug = page.getByLabel("Slug", { exact: true });
+  await name.fill("Checklist");
+  await slug.fill("new");
+  await name.fill("Daily checklist");
+  await expect(slug).toHaveValue("new");
+  await expect(slug).toHaveAccessibleDescription(/“new” opens the skill creation page/u);
+  await expect
+    .poll(() => slug.evaluate((input: HTMLInputElement) => input.validity.patternMismatch))
+    .toBe(true);
+});
+
 test("@instructions uses instructions copy for a missing document", async ({
   context,
   page,

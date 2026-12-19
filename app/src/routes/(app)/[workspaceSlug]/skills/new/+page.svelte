@@ -20,6 +20,10 @@
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import { ArrowLeftIcon, CheckCircleIcon, WarningCircleIcon } from "phosphor-svelte";
 
+  // The static creation route would hide the overview of a skill with this slug.
+  const CREATE_ROUTE_SLUG = "new";
+  const slugPattern = `(?!${CREATE_ROUTE_SLUG}$)[a-z0-9]+(?:-[a-z0-9]+)*`;
+
   const workspaces = useWorkspaceStore();
   const workspace = $derived(
     workspaces.workspaces.find(
@@ -48,8 +52,7 @@
   function deriveSlug() {
     if (!slugEdited) {
       const derived = slugFromName(name);
-      // The static /skills/new route would hide a newly published skill's overview.
-      slug = derived === "new" ? "new-skill" : derived;
+      slug = derived === CREATE_ROUTE_SLUG ? "new-skill" : derived;
     }
     changed();
   }
@@ -179,7 +182,10 @@
                   placeholder="pr-review"
                   required
                   maxlength={SLUG_MAX_LENGTH}
-                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  pattern={slugPattern}
+                  error={slug === CREATE_ROUTE_SLUG
+                    ? 'Choose a different slug. “new” opens the skill creation page.'
+                    : undefined}
                   bind:value={slug}
                   oninput={editSlug}
                 />
