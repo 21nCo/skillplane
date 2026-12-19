@@ -2,7 +2,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -10,16 +9,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   InstructionProjections,
-  LocalStore,
   LocalWorkspaceProvider,
   Projections,
-  Runtime,
   instructionTargetSchema,
   projectSchema,
   requireValue,
@@ -28,22 +24,18 @@ import {
   type CreateRequest,
   type InstructionRecord,
   type InstructionStatus,
+  type LocalStore,
+  type Runtime,
 } from "./index.js";
+import { instructionFixtures, publish, sha } from "./instruction-test-helpers.js";
 
-const resources: { root: string; stores: LocalStore[] }[] = [];
 /** Undoes permission changes before the temporary roots are removed. */
 const restores: (() => void)[] = [];
+const createFixture = instructionFixtures("skillplane-instr-");
 afterEach(() => {
   for (const restore of restores.splice(0)) restore();
-  vi.unstubAllEnvs();
-  for (const { root, stores } of resources.splice(0)) {
-    for (const store of stores) store.close();
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
-const sha = (text: string | Uint8Array) =>
-  `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const v1 = "# Global agents\n\nUse the composio CLI when no connector exists.\n";
 const v2 = `${v1}\nTry every ACTIVE account per provider.\n`;
 const request: CreateRequest = {
@@ -64,76 +56,7 @@ function fixture(
     { adapter: "codex", artifact: "global-agents" },
   ],
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-instr-")));
-  const home = join(root, "home");
-  mkdirSync(home);
-  vi.stubEnv("HOME", home);
-  const state = join(root, "home", ".skillplane");
-  const store = new LocalStore(state);
-  const resource = { root, stores: [store] };
-  resources.push(resource);
-  const runtime = new Runtime(store);
-  const project = join(root, "project");
-  mkdirSync(project);
-  const context = runtime.setup(project, "Personal");
-  runtime.configure(project, { ...context, instructions });
-  const provider = new LocalWorkspaceProvider(store, context.primary.id);
-  const claude = join(home, ".claude", "CLAUDE.md");
-  const codex = join(home, ".codex", "AGENTS.md");
-  /** A second connection to the same state, as another Skillplane process has. */
-  const reopen = () => {
-    const other = new LocalStore(state);
-    resource.stores.push(other);
-    return other;
-  };
-  return { root, home, store, runtime, project, provider, claude, codex, reopen };
-}
-
-async function publish(
-  provider: LocalWorkspaceProvider,
-  skillId: string,
-  text: string,
-): Promise<void> {
-  const current = await provider.retrieve(skillId);
-  const amended = await provider.amend({
-    skillId,
-    baseVersionId: current.version.id,
-    proposedBump: "minor",
-    idempotencyKey: randomUUID(),
-    changes: [
-      {
-        operation: "replace",
-        path: "AGENTS.md",
-        expectedSha256: sha(requireValue(current.bundle.files.get("AGENTS.md"))).slice(
-          7,
-        ),
-        content: text,
-      },
-    ],
-    learning: {
-      summary: "Update global instructions",
-      observation: "Accounts were skipped",
-      rationale: "Try each active account",
-      confidence: "high",
-      evidence: [],
-      evidenceUnavailableReason: "Editorial update",
-      validation: [],
-      validationNotRunReason: "No executable change",
-    },
-  });
-  const rows = (await provider.candidates(skillId)) as {
-    reviewId: string;
-    expectedUpdatedAt: string;
-  }[];
-  const row = requireValue(rows.find((r) => r.reviewId === amended.versionId));
-  await provider.decide(
-    skillId,
-    amended.versionId,
-    row.expectedUpdatedAt,
-    true,
-    "Reviewed",
-    randomUUID(),
-  );
+  return createFixture(instructions);
 }
 
 const record = (store: LocalStore, path: string) =>
@@ -311,10 +234,10 @@ describe("instruction file projection", () => {
       "crash",
     );
     expect(readFileSync(f.claude, "utf8")).toBe(v1);
-    expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(1);
 
     expect(new Projections(f.store).recover()).toEqual([]);
-    expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
     expect(readFileSync(f.claude, "utf8")).toBe(v1);
     expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
     expect(
@@ -369,13 +292,13 @@ describe("instruction file projection", () => {
       } finally {
         chmodSync(dirname(f.claude), 0o700);
       }
-      expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(1);
       expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
       expect(readFileSync(f.claude, "utf8")).toBe(v2);
     }
     expect(new Projections(f.store).recover()).toEqual([id]);
     expect(record(f.store, f.claude)?.digest).toBe(sha(v2));
-    expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
     expect(await states(f.runtime, f.project)).toEqual({ [f.claude]: "in-sync" });
   });
 
@@ -420,7 +343,7 @@ describe("instruction file projection", () => {
     } finally {
       chmodSync(dirname(f.claude), 0o700);
     }
-    expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(1);
     expect(new Projections(f.store).recover()).toEqual([
       InstructionProjections.id(f.claude),
     ]);
@@ -472,7 +395,7 @@ describe("instruction file projection", () => {
       "crash",
     );
     const [[key, journal]] = f.store.entries<{ pid: number; startedAt: string }>(
-      "instruction-journal:",
+      "instruction-guarded-journal:",
     ) as [[string, { pid: number; startedAt: string }]];
     // The parent process is alive and is not this process.
     f.store.set(key, { ...journal, pid: process.ppid });
@@ -506,7 +429,7 @@ describe("instruction file projection", () => {
     const result = first.instructions.sync(snapshot, target, f.project);
     expect(result.eventId).toBe(requireValue(competing).eventId);
     expect(readFileSync(f.claude, "utf8")).toBe(v1);
-    expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
     expect(
       readdirSync(dirname(f.claude)).filter((n) =>
         n.startsWith(".skillplane-instructions-"),
@@ -531,7 +454,7 @@ describe("instruction file projection", () => {
     );
     expect(readFileSync(f.claude, "utf8")).toBe(v3);
     // Nothing was written, so no journal is left for recover() to act on.
-    expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
     expect(new Projections(f.store).recover()).toEqual([]);
     expect(record(f.store, f.claude)?.digest).toBe(sha(v3));
     expect(readFileSync(f.claude, "utf8")).toBe(v3);
@@ -554,7 +477,7 @@ describe("instruction file projection", () => {
     expect(() => editing.instructions.sync(snapshot, target, f.project)).toThrow(
       "it was not overwritten",
     );
-    expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+    expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
     // A later recovery does not record Skillplane as the writer of those bytes.
     expect(new Projections(f.store).recover()).toEqual([]);
     expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
@@ -587,7 +510,7 @@ describe("instruction file projection", () => {
 
       const projections = new Projections(f.store);
       expect(projections.recover()).toEqual([]);
-      expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
       expect(temps(f)).toEqual([]);
       expect(record(f.store, f.claude)).toBeUndefined();
       expect(
@@ -612,7 +535,7 @@ describe("instruction file projection", () => {
       writeFileSync(f.claude, v2);
 
       expect(new Projections(f.store).recover()).toEqual([]);
-      expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
       expect(temps(f)).toEqual([]);
       expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
       await expect(f.runtime.sync(f.project)).rejects.toMatchObject({
@@ -636,7 +559,7 @@ describe("instruction file projection", () => {
         if (point !== "after-stage") return;
         const [name] = temps(f);
         killed = {
-          journals: f.store.entries("instruction-journal:"),
+          journals: f.store.entries("instruction-guarded-journal:"),
           temp: readFileSync(join(dirname(f.claude), requireValue(name))),
         };
         throw new Error("killed");
@@ -657,7 +580,7 @@ describe("instruction file projection", () => {
       expect(temps(f)).toHaveLength(1);
 
       expect(new Projections(f.store).recover()).toEqual([]);
-      expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
       expect(temps(f)).toEqual([]);
       expect(readFileSync(f.claude, "utf8")).toBe(v1);
       expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
@@ -675,7 +598,8 @@ describe("instruction file projection", () => {
       });
       const remove = f.store.delete.bind(f.store);
       const deleting = vi.spyOn(f.store, "delete").mockImplementation((key) => {
-        if (key.startsWith("instruction-journal:")) throw new Error("disk I/O error");
+        if (key.startsWith("instruction-guarded-journal:"))
+          throw new Error("disk I/O error");
         remove(key);
       });
       // The hand edit is reported, not the failed cleanup.
@@ -684,18 +608,20 @@ describe("instruction file projection", () => {
       );
       deleting.mockRestore();
       expect(temps(f)).toEqual([]);
-      expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(1);
 
       // The journal left behind names a temp file that never reached the target.
       expect(new Projections(f.store).recover()).toEqual([]);
-      expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+      expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
       expect(record(f.store, f.claude)?.digest).toBe(sha(v1));
       expect(readFileSync(f.claude, "utf8")).toBe(`${v1}\nmine\n`);
     });
 
     describe("a temp file stays named by durable state until it is unlinked", () => {
-      const cleanups = (f: ReturnType<typeof fixture>) =>
-        f.store.entries("instruction-cleanup:");
+      const cleanups = (f: ReturnType<typeof fixture>) => [
+        ...f.store.entries("instruction-cleanup:"),
+        ...f.store.entries("instruction-guarded-cleanup:"),
+      ];
       /** Stops at the unlink of a retired temp file, as a kill there would. */
       const killedAtDiscard = (f: ReturnType<typeof fixture>) =>
         new Projections(f.store, (point) => {
@@ -717,7 +643,7 @@ describe("instruction file projection", () => {
           "killed",
         );
         const winner = requireValue(competing);
-        expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+        expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
         expect(cleanups(f)).toHaveLength(1);
         expect(temps(f)).toHaveLength(1);
 
@@ -725,7 +651,7 @@ describe("instruction file projection", () => {
         expect(projections.recover()).toEqual([]);
         expect(temps(f)).toEqual([]);
         expect(cleanups(f)).toHaveLength(0);
-        expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+        expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
         expect(record(f.store, f.claude)?.eventId).toBe(winner.eventId);
         expect(projections.instructions.owners(winner.id)).toEqual([
           realpathSync(f.project),
@@ -747,7 +673,7 @@ describe("instruction file projection", () => {
         expect(() => editing.instructions.sync(snapshot, target, f.project)).toThrow(
           "it was not overwritten",
         );
-        expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+        expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
         expect(cleanups(f)).toHaveLength(1);
         expect(temps(f)).toHaveLength(1);
 
@@ -768,7 +694,7 @@ describe("instruction file projection", () => {
           crashBeforeSwap(f).instructions.sync(snapshot, target, f.project),
         ).toThrow("crash");
         expect(() => killedAtDiscard(f).recover()).toThrow("killed");
-        expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+        expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
         expect(cleanups(f)).toHaveLength(1);
         expect(temps(f)).toHaveLength(1);
 
@@ -795,13 +721,14 @@ describe("instruction file projection", () => {
         // The target is the journaled inode holding the planned bytes; only
         // the kind of entry naming it differs from a completable journal.
         const [key, journal] = requireValue(
-          f.store.entries<{ temp: string }>("instruction-journal:")[0],
+          f.store.entries<{ temp: string }>("instruction-guarded-journal:")[0],
         );
         f.store.transaction(() => {
           f.store.delete(key);
-          f.store.set(key.replace("instruction-journal:", "instruction-cleanup:"), {
-            temp: journal.temp,
-          });
+          f.store.set(
+            key.replace("instruction-guarded-journal:", "instruction-cleanup:"),
+            { temp: journal.temp },
+          );
         });
 
         const projections = new Projections(f.store);
@@ -813,6 +740,29 @@ describe("instruction file projection", () => {
         ).toEqual([realpathSync(f.project)]);
         expect(readFileSync(f.claude, "utf8")).toBe(v2);
         expect(await states(f.runtime, f.project)).toEqual({ [f.claude]: "diverged" });
+      });
+
+      it("retires guarded cleanup without claiming the renamed file", async () => {
+        const f = fixture([target]);
+        const { skillId } = await f.provider.create(request);
+        const snapshot = await f.provider.retrieve(skillId);
+        const stopped = new Projections(f.store, (point) => {
+          if (point === "after-rename") throw new Error("crash");
+        });
+        expect(() => stopped.instructions.sync(snapshot, target, f.project)).toThrow(
+          "crash",
+        );
+        const [[key, journal]] = f.store.entries<{ temp: string; directory: unknown }>(
+          "instruction-guarded-journal:",
+        );
+        const cleanup = key.replace("-journal:", "-cleanup:");
+        f.store.delete(key);
+        f.store.set(cleanup, { temp: journal.temp, directory: journal.directory });
+        expect(stopped.recover()).toEqual([]);
+        expect(f.store.get(cleanup)).toBeUndefined();
+        expect(record(f.store, f.claude)).toBeUndefined();
+        const id = InstructionProjections.id(f.claude);
+        expect(stopped.instructions.owners(id)).toEqual([]);
       });
 
       // Root ignores directory permissions, so the unlink could not be denied.
@@ -864,7 +814,7 @@ describe("instruction file projection", () => {
           const undo = denyUnlink(f);
 
           expect(new Projections(f.store).recover()).toEqual([]);
-          expect(f.store.entries("instruction-journal:")).toHaveLength(0);
+          expect(f.store.entries("instruction-guarded-journal:")).toHaveLength(0);
           expect(cleanups(f)).toHaveLength(1);
           expect(temps(f)).toHaveLength(1);
           await expectOthersServed(f, other);

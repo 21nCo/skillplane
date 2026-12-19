@@ -603,7 +603,7 @@ export class Runtime {
     let validated: string | null = null;
     let bytes: Uint8Array | undefined;
     try {
-      bytes = readSafe(path);
+      bytes = this.projections.instructions.readForAdoption(path);
     } catch {
       // Adopt refuses a missing, linked or oversized file itself.
     }

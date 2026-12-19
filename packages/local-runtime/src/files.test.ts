@@ -20,7 +20,7 @@ vi.mock("node:fs", async (importOriginal) => {
     },
   };
 });
-const { safeDirectory } = await import("./files.js");
+const { directoryIdentity, safeDirectory } = await import("./files.js");
 
 const roots: string[] = [];
 afterEach(() => {
@@ -57,4 +57,22 @@ describe("safeDirectory", () => {
     );
     expect(fs.existsSync(join(base, "nowhere"))).toBe(false);
   });
+});
+
+describe("directoryIdentity", () => {
+  it.skipIf(process.platform === "win32")(
+    "rejects a linked ancestor of the same directory",
+    () => {
+      const base = root();
+      const directory = join(base, "parent", "child");
+      fs.mkdirSync(directory, { recursive: true });
+      const expected = directoryIdentity(directory);
+      const alias = join(base, "alias");
+      fs.symlinkSync(join(base, "parent"), alias, "dir");
+
+      const linked = join(alias, "child");
+      expect(() => directoryIdentity(linked)).toThrow("symlink or not a directory");
+      expect(() => directoryIdentity(linked, expected)).toThrow("was replaced");
+    },
+  );
 });
