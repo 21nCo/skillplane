@@ -218,8 +218,9 @@ function encodeListCursor(cursor: SkillListCursor): string {
 }
 
 /**
- * Checks that a cursor matches the current list filters. Cursors issued before
- * kinds were added can resume skill and all-kind listings.
+ * Checks the archive, visibility, group and kind filters. `listPage` checks the
+ * source filter separately. Older cursors without a kind can resume skill and
+ * all-kind listings.
  */
 function parseListCursor(
   value: string,

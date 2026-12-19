@@ -607,7 +607,10 @@ export class CompositionService {
     }
   }
 
-  /** Builds an execution or verification plan for a skill version after revalidating its dependencies. */
+  /**
+   * Revalidates a skill version's dependencies and returns execution and
+   * verification plans. The `verify` purpose leaves the execution plan empty.
+   */
   async resolve(
     versionId: string,
     principal: Principal | null,
