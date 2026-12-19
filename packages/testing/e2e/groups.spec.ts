@@ -1010,3 +1010,104 @@ for (const width of [390, 320] as const)
       await remove.click({ trial: true });
     }
   });
+
+test("@groups a member-filtered list names the member and can clear the filter", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const { members } = await api<{
+    members: {
+      userId: string;
+      role: string;
+      displayName: string | null;
+      email: string | null;
+    }[];
+  }>(page, "GET", "/members");
+  const viewer = members.find((candidate) => candidate.role === "viewer");
+  expect(viewer).toBeDefined();
+  const label = viewer?.displayName ?? viewer?.email ?? "";
+  expect(label).not.toBe("");
+  const name = `Filter indicator ${crypto.randomUUID().slice(0, 8)}`;
+  await addMember(page, await createGroup(page, name), viewer?.userId ?? "");
+  await page.goto(
+    `${harness.origin}/${harness.workspaceSlug}/groups?memberId=${encodeURIComponent(viewer?.userId ?? "")}`,
+  );
+  const status = page.getByRole("status").filter({ hasText: "Showing only groups" });
+  await expect(status).toHaveText(`Showing only groups that include ${label}.`);
+  const nav = page.getByRole("navigation", { name: "Skill groups" });
+  await expect(nav.getByRole("button", { name })).toBeVisible();
+  await page.getByRole("link", { name: "Clear member filter" }).click();
+  await expect(page).toHaveURL(`${harness.origin}/${harness.workspaceSlug}/groups`);
+  await expect(status).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Clear member filter" })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name })).toBeVisible();
+});
+
+test("@groups a member in no group gets a member-specific empty state", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  // No group has this member, so the filtered list is empty.
+  await page.goto(
+    `${harness.origin}/${harness.workspaceSlug}/groups?memberId=user-test-no-groups`,
+  );
+  await expect(
+    page.getByRole("status").filter({ hasText: "Showing only groups" }),
+  ).toHaveText("Showing only groups that include the selected member.");
+  await expect(
+    page.getByRole("heading", { name: "No groups for this member" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("This member is not in any active skill group."),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No skill groups" })).toHaveCount(0);
+  await expect(
+    page.getByText("Create a group such as Design, Marketing, Development, or Sales."),
+  ).toHaveCount(0);
+});
+
+test("@groups the skill overview labels groups apart from discovery tags", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const slug = `labelled-${crypto.randomUUID().slice(0, 8)}`;
+  const bytes = await createSkillBundleFixture({
+    name: `Labelled ${slug}`,
+    slug,
+    description: "A skill whose groups are labelled",
+    skillMarkdown: "# Labelled\n\nGroups.\n",
+  });
+  const skillId = (
+    await api<{ skill: { id: string } }>(page, "POST", "/skills", {
+      visibility: "private",
+      bundleBase64: Buffer.from(bytes).toString("base64"),
+    })
+  ).skill.id;
+  const overview = `${harness.origin}/${harness.workspaceSlug}/skills/${slug}`;
+  const groupsLabel = page.getByText("Groups", { exact: true });
+  const tagsPanel = page
+    .locator("section.panel")
+    .filter({ has: page.getByText("Tags", { exact: true }) });
+
+  // Without groups there is no Groups panel, and the tags empty state is about tags.
+  await page.goto(overview);
+  await expect(tagsPanel.getByText("No discovery tags")).toBeVisible();
+  await expect(groupsLabel).toBeHidden();
+
+  const name = `Overview group ${crypto.randomUUID().slice(0, 8)}`;
+  const groupId = await createGroup(page, name);
+  await api(
+    page,
+    "PUT",
+    `/groups/${encodeURIComponent(groupId)}/skills/${encodeURIComponent(skillId)}`,
+  );
+  await page.goto(overview);
+  const groupsPanel = page.locator("section.panel").filter({ has: groupsLabel });
+  await expect(groupsLabel).toBeVisible();
+  await expect(groupsPanel.getByRole("link", { name })).toBeVisible();
+  await expect(tagsPanel.getByRole("link", { name })).toHaveCount(0);
+  await expect(tagsPanel.getByText("No discovery tags")).toBeVisible();
+});

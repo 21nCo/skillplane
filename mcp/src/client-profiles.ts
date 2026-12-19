@@ -85,7 +85,7 @@ export const OAUTH_CLIENT_PROFILES = {
 
 export const SERVICE_PRINCIPAL_PROFILE_ID = "skillplane/service-principal";
 
-/** Selects an OAuth profile from an authenticated client ID, never from initialize metadata. */
+/** Selects a profile by exact authenticated client ID. Other IDs use the generic OAuth profile. */
 export function oauthClientProfileFor(clientId: string): OAuthClientProfileDefinition {
   if (clientId === LINEAR_MCP_CLIENT_ID) return OAUTH_CLIENT_PROFILES.linear;
   if (clientId === CLAUDE_MCP_CLIENT_ID) return OAUTH_CLIENT_PROFILES.claude;
@@ -102,6 +102,7 @@ async function boundedSubject(value: string): Promise<string> {
     .join("")}`;
 }
 
+/** Derives McpFn's profile subject and principal kind from the authenticated request. */
 export async function verifiedClientIdentity(
   identity: McpIdentity,
 ): Promise<McpFnVerifiedClientIdentity> {
@@ -120,6 +121,7 @@ export async function verifiedClientIdentity(
 export const OAUTH_SERVER_OWNED_ARGUMENTS: Readonly<Record<string, readonly string[]>> =
   Object.fromEntries(SKILLPLANE_MCP_TOOL_NAMES.map((name) => [name, ["caller"]]));
 
+/** Hides the server-supplied `caller` argument from the OAuth client's tool schema. */
 export function projectOAuthTool(tool: Tool): Tool {
   const properties = { ...tool.inputSchema.properties };
   delete properties.caller;
@@ -130,6 +132,7 @@ export function projectOAuthTool(tool: Tool): Tool {
   return { ...tool, inputSchema };
 }
 
+/** Builds caller attribution with one invocation ID shared by the run, session and conversation IDs. */
 export function oauthCaller(
   definition: OAuthClientProfileDefinition,
 ): CallerDeclaration {
@@ -142,6 +145,7 @@ export function oauthCaller(
   };
 }
 
+/** Uses the verified client to select a profile and the matching request identity to fill `caller`. */
 function oauthProfile(
   definition: OAuthClientProfileDefinition,
 ): McpFnClientProfile<McpToolRuntime> {
@@ -224,6 +228,7 @@ export function skillplaneDiagnosticEvidence(input: {
   };
 }
 
+/** Registers Skillplane's profiles with McpFn and resolves identity from authenticated tool context. */
 export function skillplaneClientProfiles(
   evidence?: (event: McpFnClientProfileEvidence) => void,
 ): McpFnClientProfilesOptions<McpToolRuntime> {
@@ -260,6 +265,10 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "properties",
 ]);
 
+/**
+ * Removes selected schema keywords recursively while preserving names in
+ * property and definition maps.
+ */
 function compactLinearInputSchema(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(compactLinearInputSchema);
   if (!isJsonObject(value)) return value;

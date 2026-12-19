@@ -6,6 +6,7 @@ import { GLOBAL_CONTROL_TABLES } from "../packages/control-plane/dist/index.js";
 import { migrateDatabase } from "../packages/db/dist/src/index.js";
 import { backupProductionDatabase } from "./production-backup.mjs";
 import {
+  assertProductionIsolationConfigured,
   developmentInitialWorkspaceRegion,
   developmentTopologyDatabases,
   verifyDevelopmentTopologyDatabaseOwnership,
@@ -54,7 +55,13 @@ export function assertDevelopmentControlDatabaseShape(input) {
 
 export async function prepareDevelopmentTopologyDatabases(options = {}) {
   await verifiedDevelopmentCloudflareEnvironment(options);
-  const databases = options.databases ?? developmentTopologyDatabases();
+  // Fails closed before any URL is parsed when the production identities are
+  // missing, as `db:migrate:dev:topology` does.
+  let databases = options.databases;
+  if (!databases) {
+    assertProductionIsolationConfigured();
+    databases = developmentTopologyDatabases();
+  }
   const controlConfirmation =
     options.confirmControlDatabase ?? argument("--confirm-control-database");
   const regionalConfirmation =

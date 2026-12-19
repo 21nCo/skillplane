@@ -60,27 +60,6 @@ function wranglerObjectGet(bucket, key, path, environment) {
   throw new Error(`Could not read an object from ${bucket}`);
 }
 
-function cloudflareAccountId(environment) {
-  const result = spawnSync(process.execPath, [wranglerCli, "whoami"], {
-    env: environment,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error("Could not resolve the development Cloudflare account");
-  }
-  const ids = [...result.stdout.matchAll(/\b[a-f0-9]{32}\b/giu)].map((match) =>
-    match[0].toLowerCase(),
-  );
-  const unique = [...new Set(ids)];
-  if (unique.length !== 1) {
-    throw new Error("Development Cloudflare account identity is ambiguous");
-  }
-  return unique[0];
-}
-
 function cloudflareObjectUrl(accountId, bucket, key = "") {
   const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${encodeURIComponent(bucket)}/objects`;
   return key ? `${base}/${key}` : base;
@@ -203,17 +182,16 @@ export async function reconcileDevelopmentBundles(options = {}) {
     trim: false,
   });
   // Verified before the development database is read or any bucket touched.
-  const targetEnvironment =
-    options.targetEnvironment ??
-    (await verifiedDevelopmentCloudflareEnvironment(options));
+  // The R2 writes use only this verified environment and its pinned account:
+  // no caller can supply another target environment or account.
+  const targetEnvironment = await verifiedDevelopmentCloudflareEnvironment(options);
+  const targetAccountId = targetEnvironment.CLOUDFLARE_ACCOUNT_ID;
   const references =
     options.references ?? (await referencedBundles(developmentDatabase()));
   const getSourceObject = options.getSourceObject ?? wranglerObjectGet;
   const putTargetObject = options.putTargetObject ?? cloudflareObjectPut;
   const sourceEnvironment =
     options.sourceEnvironment ?? productionBundleReadEnvironment();
-  const targetAccountId =
-    options.targetAccountId ?? cloudflareAccountId(targetEnvironment);
   await (options.ensureTargetBucket ?? ensureDevelopmentBucket)({
     env: targetEnvironment,
   });
