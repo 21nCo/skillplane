@@ -12,7 +12,7 @@ import {
   readdirSync,
   rmSync,
 } from "node:fs";
-import { dirname, resolve, parse, join } from "node:path";
+import { dirname, resolve, parse, join, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { RuntimeError } from "./contracts.js";
 
@@ -71,8 +71,8 @@ export interface DirectoryIdentity {
  * Returns the identity of the real directory at path. With expected, refuses
  * with SYMLINK_FORBIDDEN unless path still names that same directory: one
  * moved away, replaced by a symlink or by another directory is refused.
- * Without expected, a missing directory throws ENOENT and a symlink or any
- * other non-directory is refused.
+ * Every path component must be a real directory. Without expected, a missing
+ * directory throws ENOENT.
  */
 export function directoryIdentity(
   path: string,
@@ -80,7 +80,15 @@ export function directoryIdentity(
 ): DirectoryIdentity {
   let stat;
   try {
-    stat = lstatSync(path, { bigint: true });
+    const absolute = resolve(path);
+    const { root } = parse(absolute);
+    let current = root;
+    stat = lstatSync(current, { bigint: true });
+    for (const part of absolute.slice(root.length).split(sep).filter(Boolean)) {
+      if (!stat.isDirectory()) break;
+      current = join(current, part);
+      stat = lstatSync(current, { bigint: true });
+    }
   } catch (error) {
     if (!expected) throw error;
     stat = null;
