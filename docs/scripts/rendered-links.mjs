@@ -130,15 +130,21 @@ export async function startLocalWorker({
   const stop = async () => {
     signalGroup("SIGTERM");
     const killAt = Date.now() + 10_000;
-    while (groupAlive()) {
+    // A group holding only unreaped zombies still answers kill(0); give up after SIGKILL.
+    const giveUpAt = killAt + 5_000;
+    while (groupAlive() && Date.now() < giveUpAt) {
       if (Date.now() > killAt) signalGroup("SIGKILL");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   };
+  // Until the caller has the Worker (and its own cleanUpOnSignal), an interrupt during
+  // startup stops the group here.
+  const removeStartupHandlers = cleanUpOnSignal(stop);
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
+      removeStartupHandlers();
       await stop();
       throw new Error(`wrangler dev exited early:\n${output}`);
     }
@@ -148,11 +154,13 @@ export async function startLocalWorker({
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       await response.body?.cancel();
+      removeStartupHandlers();
       return { origin, stop };
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
+  removeStartupHandlers();
   await stop();
   throw new Error(`wrangler dev did not answer within ${timeoutMs} ms:\n${output}`);
 }
