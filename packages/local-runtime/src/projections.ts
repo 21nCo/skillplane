@@ -1474,8 +1474,10 @@ export class InstructionProjections {
     this.fault?.("before-discard");
     try {
       // A directory swapped since the temp file was staged no longer holds
-      // it; the entry stays until the directory is back.
+      // it; the entry stays until the directory is back. Older entries
+      // recorded no identity, so a symlink on the path keeps them instead.
       if (directory) directoryIdentity(dirname(temp), directory);
+      else safeDirectory(dirname(temp), false);
       rmSync(temp, { force: true });
     } catch {
       return;
@@ -1977,11 +1979,8 @@ export class InstructionProjections {
             );
             if (current?.temp === marker.temp) this.abandon(current);
           });
-          this.discard(
-            this.cleanupKey(marker),
-            marker.temp,
-            marker.directory ?? undefined,
-          );
+          if (marker.directory !== null)
+            this.discard(this.cleanupKey(marker), marker.temp, marker.directory);
         } catch {
           // recover() removes the marker and its temp file.
         }
@@ -2030,6 +2029,11 @@ export class InstructionProjections {
    */
   private abandon(marker: InstructionUninstall): void {
     const { temp, directory } = marker;
+    // A removal whose directory was absent staged no temp file.
+    if (directory === null) {
+      this.store.delete(`${UNINSTALL_PREFIX}${marker.id}`);
+      return;
+    }
     // The store refuses undefined, which older markers would give.
     this.store.set(
       this.cleanupKey(marker),
@@ -2105,11 +2109,8 @@ export class InstructionProjections {
           return done;
         });
         if (finished) recovered.push(marker.id);
-        this.discard(
-          this.cleanupKey(marker),
-          marker.temp,
-          marker.directory ?? undefined,
-        );
+        if (marker.directory !== null)
+          this.discard(this.cleanupKey(marker), marker.temp, marker.directory);
       } catch {
         // The marker stays for the next run.
       }

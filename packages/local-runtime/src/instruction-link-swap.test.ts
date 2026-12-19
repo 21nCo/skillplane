@@ -915,3 +915,28 @@ describe.skipIf(!posix)("entries written before directory identities", () => {
     expect(readFileSync(f.claude, "utf8")).toBe(`${v2}more\n`);
   });
 });
+
+describe.skipIf(!posix)("a cleanup entry that records no directory", () => {
+  it("unlinks nothing through a symlinked directory", () => {
+    const f = fixture();
+    const name = ".skillplane-instructions-00000000-0000-4000-8000-000000000001";
+    writeFileSync(join(f.outside, name), sentinelText);
+    const before = outsideState(f);
+    const moved = `${dirname(f.claude)}.moved`;
+    renameSync(dirname(f.claude), moved);
+    symlinkSync(f.outside, dirname(f.claude), "dir");
+    f.store.set("instruction-cleanup:legacy:legacy", {
+      temp: join(dirname(f.claude), name),
+    });
+    f.runtime.projections.recover();
+    expect(outsideState(f)).toEqual(before);
+    expect(f.store.entries("instruction-cleanup:")).toHaveLength(1);
+
+    unlinkSync(dirname(f.claude));
+    renameSync(moved, dirname(f.claude));
+    writeFileSync(join(dirname(f.claude), name), "stale\n");
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-cleanup:")).toEqual([]);
+    expect(temps(f)).toEqual([]);
+  });
+});
