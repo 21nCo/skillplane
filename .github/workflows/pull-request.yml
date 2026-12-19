@@ -167,6 +167,15 @@ jobs:
           pnpm exec vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000
           packages/api/tests/integration/skill-groups.integration.test.ts
 
+      - name: Verify Postgres Git sources
+        env:
+          NODE_OPTIONS: --conditions=development
+        run: >-
+          pnpm exec vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000
+          packages/api/tests/integration/git-sources.integration.test.ts
+          packages/domain/tests/integration/git-sources.integration.test.ts
+          packages/db/tests/integration/git-source-schema.integration.test.ts
+
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
@@ -187,6 +196,9 @@ jobs:
 
       - name: Skill groups browser e2e
         run: pnpm test:e2e groups.spec.ts
+
+      - name: Git sources browser e2e
+        run: pnpm test:e2e git-sources.spec.ts
 
       - name: Skill and instructions page accessibility
         run: pnpm test:a11y --filter skill-pages

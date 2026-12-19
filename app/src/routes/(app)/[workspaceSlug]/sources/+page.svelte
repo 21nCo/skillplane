@@ -29,6 +29,8 @@
     preview = $state<Run | null>(null),
     cursor = $state<string | null>(null),
     loaded = $state("");
+  let loadingInitialSources = $state(false);
+  let hasLoadedSources = $state(false);
   let repositoryUrl = $state(""),
     ref = $state("HEAD"),
     refPolicy = $state("track"),
@@ -76,6 +78,7 @@
     if (!current(id, g)) return;
     sources = more ? [...sources, ...r.sources] : r.sources;
     cursor = r.nextCursor;
+    hasLoadedSources = true;
   }
   function form() {
     return { repositoryUrl, ref, refPolicy, singlePath, path, bindPath };
@@ -292,14 +295,18 @@
     if (current(w, g)) await detail(s);
   }
   $effect(() => {
-    if (workspace && loaded !== workspace.id) {
-      loaded = workspace.id;
+    const id = workspace?.id ?? "";
+    if (loaded !== id) {
+      loaded = id;
       generation += 1;
       sources = [];
+      hasLoadedSources = false;
+      loadingInitialSources = Boolean(id);
       selected = null;
       preview = null;
       error = "";
-      busy = false;
+      // Share the action lock so a refresh cannot race the initial list request.
+      busy = Boolean(id);
       started = null;
       cursor = null;
       bindQuery = "";
@@ -318,13 +325,20 @@
       repositoryError = "";
       repositoriesTruncated = false;
       pickedUrl = null;
-      const id = workspace.id,
-        g = generation;
+      if (!id) return;
+      const g = generation;
       if (canManage) void loadInstallations(id, g);
-      void load().catch((e: unknown) => {
-        if (current(id, g))
-          error = e instanceof Error ? e.message : "Sources could not be loaded";
-      });
+      void load()
+        .catch((e: unknown) => {
+          if (current(id, g))
+            error = e instanceof Error ? e.message : "Sources could not be loaded";
+        })
+        .finally(() => {
+          if (current(id, g)) {
+            loadingInitialSources = false;
+            busy = false;
+          }
+        });
     }
   });
 </script>
@@ -367,7 +381,11 @@
   {#if cursor}<Button disabled={busy} onclick={() => void run(() => load(true))}
       >Load more sources</Button
     >{/if}
-  {#if !sources.length}<EmptyState
+  {#if !workspace && !store.loading}
+    <p role="alert">{store.error ?? "This workspace is unavailable."}</p>
+  {:else if !workspace || loadingInitialSources}
+    <p role="status">Loading Git sources…</p>
+  {:else if hasLoadedSources && !sources.length}<EmptyState
       title="No Git sources"
       description="Add a public repository containing SKILL.md files."
     />{/if}
