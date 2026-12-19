@@ -14,10 +14,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   InstructionProjections,
-  LocalStore,
   LocalWorkspaceProvider,
   Projections,
-  Runtime,
   instructionTargetSchema,
   projectSchema,
   requireValue,
@@ -26,6 +24,8 @@ import {
   type CreateRequest,
   type InstructionRecord,
   type InstructionStatus,
+  type LocalStore,
+  type Runtime,
 } from "./index.js";
 import { instructionFixtures, publish, sha } from "./instruction-test-helpers.js";
 

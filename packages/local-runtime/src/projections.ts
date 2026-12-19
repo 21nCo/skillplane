@@ -34,6 +34,7 @@ import {
   safeDirectory,
   syncDirectory,
   writeAtomic,
+  type AtomicWriteTemp,
   type DirectoryIdentity,
   type GuardedWrite,
 } from "./files.js";
@@ -575,6 +576,10 @@ interface InstructionJournal {
   /** The eventId of the record this write replaces, or null for a first write. */
   basis: string | null;
   temp: string;
+  /** The target directory in which a guarded sync stages its temp file. */
+  directory?: DirectoryIdentity;
+  /** The checked generation directory for a sync that stages a new record. */
+  generationDirectory?: DirectoryIdentity;
   /**
    * The device and inode of the staged temp file, which a rename keeps. Only a
    * target that is this file was installed by the write.
@@ -848,6 +853,15 @@ function readTarget(
 /** Where a target's backups live, beside its generations. */
 function backupDirectory(path: string, id: string): string {
   return join(dirname(path), ".skillplane-projections", "instructions", id, "backup");
+}
+function generationDirectory(path: string, id: string, versionId: string): string {
+  return join(
+    dirname(path),
+    ".skillplane-projections",
+    "instructions",
+    id,
+    encodeURIComponent(versionId),
+  );
 }
 /**
  * Makes a rename or unlink in path's directory durable. A directory that no
@@ -1161,7 +1175,17 @@ export class InstructionProjections {
     safeDirectory(dirname(instructionPath(target, plan.userHome ?? homedir())), false);
     // Under the lock, a concurrent writer's renamed but uncommitted file is
     // never mistaken for an unmanaged one.
-    this.store.transaction(() => this.prepare(snapshot, target, project, plan));
+    this.store.transaction(() => {
+      const { path, id, same } = this.prepare(snapshot, target, project, plan);
+      if (same) return;
+      const directory = safeDirectory(
+        generationDirectory(path, id, snapshot.version.id),
+        false,
+      );
+      const generation = join(directory, bundleEntrypoint(snapshot.bundle.skill));
+      const existing = lstatSync(generation, { throwIfNoEntry: false });
+      if (existing?.isFile()) assertSingleLink(existing.nlink, generation);
+    });
   }
   sync(
     snapshot: Snapshot,
@@ -1203,15 +1227,7 @@ export class InstructionProjections {
       });
     this.fault?.("before-write");
     directoryIdentity(parent, directory);
-    const generations = safeDirectory(
-      join(
-        parent,
-        ".skillplane-projections",
-        "instructions",
-        id,
-        encodeURIComponent(snapshot.version.id),
-      ),
-    );
+    const generations = safeDirectory(generationDirectory(path, id, snapshot.version.id));
     // A swap of the target's directory or of any directory down to this one
     // changes what this path names.
     const kept = directoryIdentity(generations);
@@ -1253,7 +1269,7 @@ export class InstructionProjections {
       basis: old,
       release,
       directory,
-      checkGeneration: generationsUnchanged,
+      generationDirectory: kept,
       owner,
       // Another lock holder committed first. Its result stands when it is the
       // same version; anything else needs a fresh plan.
@@ -1281,16 +1297,20 @@ export class InstructionProjections {
     release: string | null;
     /** The target's directory when it was checked; every step re-checks it. */
     directory?: DirectoryIdentity;
-    checkGeneration?: () => void;
+    generationDirectory?: DirectoryIdentity;
     owner?: InstructionClaim;
     concurrent: (current: InstructionRecord) => boolean;
     guard: (current: InstructionRecord | undefined, observed: Observed) => void;
   }): InstructionRecord {
-    const { record, bytes, owner, directory } = input;
+    const { record, bytes, owner, directory, generationDirectory } = input;
     const { id, path } = record;
     const parent = dirname(path);
     const unchanged = () => {
       if (directory) directoryIdentity(parent, directory);
+    };
+    const checkGeneration = () => {
+      if (generationDirectory)
+        directoryIdentity(dirname(record.generation), generationDirectory);
     };
     const journalKey = `instruction-journal:${id}:${record.eventId}`;
     const cleanupKey = `${directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX}${id}:${record.eventId}`;
@@ -1310,6 +1330,8 @@ export class InstructionProjections {
         record,
         basis: input.basis?.eventId ?? null,
         temp,
+        ...(directory && { directory }),
+        ...(generationDirectory && { generationDirectory }),
         owner: owner ? resolve(owner.project) : null,
         release: input.release,
         pid: process.pid,
@@ -1346,7 +1368,7 @@ export class InstructionProjections {
         // cleanup runs as for any refusal before the rename.
         try {
           unchanged();
-          input.checkGeneration?.();
+          checkGeneration();
         } catch (error) {
           progress.renaming = false;
           throw error;
@@ -1355,6 +1377,8 @@ export class InstructionProjections {
         this.fault?.("after-rename");
         syncDirectory(parent);
         this.fault?.("after-swap");
+        unchanged();
+        checkGeneration();
         if (current) this.archive(current);
         this.store.set(`instruction:${id}`, record);
         if (owner) this.claim(id, owner);
@@ -1441,27 +1465,24 @@ export class InstructionProjections {
   private withCopyTemp<T>(
     parent: string,
     directory: DirectoryIdentity,
-    write: (temp: string) => T,
+    write: (temp: AtomicWriteTemp) => T,
   ): T {
     const nonce = randomUUID();
     const key = `${GUARDED_CLEANUP_PREFIX}${nonce}`;
-    const temp = join(parent, `.skillplane-write-${nonce}`);
-    const cleanup = { temp, directory };
+    const temp = { path: join(parent, `.skillplane-write-${nonce}`), pending: false };
+    const cleanup = { temp: temp.path, directory };
     this.store.set(key, {
       ...cleanup,
       writer: { pid: process.pid, startedAt: new Date().toISOString() },
     } satisfies InstructionCleanup);
-    let completed = false;
     try {
-      const result = write(temp);
-      completed = true;
-      return result;
+      return write(temp);
     } finally {
       try {
-        if (completed) this.store.delete(key);
+        if (!temp.pending) this.store.delete(key);
         else {
           this.store.set(key, cleanup);
-          this.discard(key, temp, directory);
+          this.discard(key, temp.path, directory);
         }
       } catch {
         // Recovery retries cleanup once this writer is no longer active.
@@ -1480,7 +1501,7 @@ export class InstructionProjections {
     guard?: GuardedWrite,
   ): InstructionBackup {
     const directory = guard
-      ? dirname(guard.temp)
+      ? dirname(guard.temp.path)
       : safeDirectory(backupDirectory(path, id));
     if (guard) this.fault?.("before-backup");
     guard?.check();
@@ -1501,6 +1522,13 @@ export class InstructionProjections {
       mode: file.mode,
       createdAt: new Date().toISOString(),
     };
+  }
+  /** Reads a candidate for import validation using the same checks as adopt(). */
+  readForAdoption(path: string): Buffer {
+    const parent = directoryIdentity(dirname(path));
+    const { bytes } = readInstruction(path);
+    directoryIdentity(dirname(path), parent);
+    return bytes;
   }
   /**
    * Backs up an unmanaged instructions file and records its adoption for the
@@ -2069,13 +2097,15 @@ export class InstructionProjections {
       "instruction-journal:",
     )) {
       if (writerAlive(journal)) continue;
-      const { record } = journal;
-      const cleanupKey = `${CLEANUP_PREFIX}${key.slice("instruction-journal:".length)}`;
+      const { record, directory, generationDirectory } = journal;
+      const cleanupPrefix = directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX;
+      const cleanupKey = `${cleanupPrefix}${key.slice("instruction-journal:".length)}`;
       let outcome: "gone" | "committed" | "retired";
       try {
         outcome = this.store.transaction(() => {
           // Another recovery handled it first.
           if (!this.store.get(key)) return "gone";
+          if (directory) directoryIdentity(dirname(record.path), directory);
           const current = this.store.get<InstructionRecord>(`instruction:${record.id}`);
           if (
             (current?.eventId ?? null) === journal.basis &&
@@ -2089,6 +2119,9 @@ export class InstructionProjections {
             // The writer may have stopped before making its rename durable. A
             // failed sync throws here and leaves the journal for the next run.
             syncDirectory(dirname(record.path));
+            if (directory) directoryIdentity(dirname(record.path), directory);
+            if (generationDirectory)
+              directoryIdentity(dirname(record.generation), generationDirectory);
             if (current) this.archive(current);
             this.store.set(`instruction:${record.id}`, record);
             // Only the claim the writer would have made: its guard checked
@@ -2099,7 +2132,7 @@ export class InstructionProjections {
             this.store.delete(key);
             return "committed";
           }
-          this.retire(key, cleanupKey, journal.temp);
+          this.retire(key, cleanupKey, journal.temp, directory);
           return "retired";
         });
       } catch {
@@ -2110,7 +2143,7 @@ export class InstructionProjections {
       if (outcome === "committed") recovered.push(record.id);
       // Removed only once the journal is gone, so the temp file's inode cannot
       // be reused by another file while a journal still names it.
-      if (outcome === "retired") this.discard(cleanupKey, journal.temp);
+      if (outcome === "retired") this.discard(cleanupKey, journal.temp, directory);
     }
     // Temp files of writes that will never commit, whose process stopped
     // before unlinking them, or whose unlink failed. Removal is by path and
@@ -2132,7 +2165,7 @@ export class InstructionProjections {
     path: string,
     resolution?: InstructionResolution,
   ): InstructionState {
-    const observed = observe(path);
+    const observed = observe(path, resolution !== undefined);
     const adoption = this.adoption(id);
     if (!adoption) return observed.kind === "absent" ? "not-synced" : "collision";
     // An absent adopted target stays adopted, as sync reports it.
@@ -2175,16 +2208,18 @@ export class InstructionProjections {
     // Read under the lock so an in-flight write is never reported as a hand edit.
     return this.store.transaction(() => {
       const rows: InstructionStatus[] = this.records().map((record) => {
+        const entry = configured.get(record.id);
         const row: InstructionStatus = {
           id: record.id,
           adapter: record.adapter,
           artifact: record.artifact,
           path: record.path,
           version: record.version.semanticVersion ?? record.version.id,
-          configured: configured.has(record.id),
-          state: inspect(() => stateOf(record, observe(record.path))),
+          configured: entry !== undefined,
+          state: inspect(() =>
+            stateOf(record, observe(record.path, entry !== undefined)),
+          ),
         };
-        const entry = configured.get(record.id);
         const pending = this.recoveryPending(record.id)
           ? { ...row, state: "RECOVERY_PENDING", fileState: row.state }
           : row;
@@ -2230,7 +2265,9 @@ export class InstructionProjections {
           this.adoption(id)?.artifact === target.artifact;
         rows.push(
           adoptedOnly
-            ? row.state === "adopted" || row.state === "diverged"
+            ? row.state === "adopted" ||
+              row.state === "diverged" ||
+              row.state === "UNSAFE_FILE"
               ? row
               : { ...row, state: "adopted", fileState: row.state }
             : "code" in resolution

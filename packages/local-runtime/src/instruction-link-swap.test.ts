@@ -159,6 +159,9 @@ describe.skipIf(!posix)("a hard link planted at an instructions target", () => {
     });
     expect(outsideState(f)).toEqual(before);
     expect(record(f)?.digest).toBe(sha(original));
+    expect(await f.runtime.doctor(false, f.project)).toMatchObject({
+      instructions: [{ id: f.id, state: "UNSAFE_FILE" }],
+    });
 
     unlinkSync(f.claude);
     writeFileSync(f.claude, original);
@@ -302,28 +305,49 @@ describe.skipIf(!posix)("a directory swapped under an instructions target", () =
     await doctorClean(f);
   });
 
-  it("refuses a sync whose target's generation tree becomes a symlink", async () => {
-    const f = fixture();
-    const skillId = await managed(f);
-    await publish(f.provider, skillId, v2);
-    const tree = join(dirname(f.claude), ".skillplane-projections");
-    const before = outsideState(f);
-    let swapped: ReturnType<typeof swap> | undefined;
-    faultAt(f, "before-generation", () => {
-      swapped = swap(f, tree, "symlink");
-    });
-    await expect(f.runtime.sync(f.project)).rejects.toMatchObject({
-      code: "SYMLINK_FORBIDDEN",
-    });
-    expect(outsideState(f)).toEqual(before);
-    expect(readFileSync(f.claude, "utf8")).toBe(original);
+  it.each(["the generation tree", "a kept generation"])(
+    "refuses a sync when %s becomes a symlink",
+    async (directory) => {
+      const f = fixture();
+      const skillId = await managed(f);
+      await publish(f.provider, skillId, v2);
+      const wholeTree = directory === "the generation tree";
+      // The existing-copy case has the exact bytes sync would keep.
+      if (!wholeTree) writeFileSync(join(f.outside, "AGENTS.md"), v2);
+      const before = outsideState(f);
+      let swapped: ReturnType<typeof swap> | undefined;
+      faultAt(f, "before-generation", () => {
+        if (wholeTree) {
+          swapped = swap(
+            f,
+            join(dirname(f.claude), ".skillplane-projections"),
+            "symlink",
+          );
+          return;
+        }
+        const version = requireValue(
+          readdirSync(f.generations).find(
+            (name) =>
+              name !== "backup" &&
+              !name.endsWith(".moved") &&
+              readdirSync(join(f.generations, name)).length === 0,
+          ),
+        );
+        swapped = swap(f, join(f.generations, version), "symlink");
+      });
+      await expect(f.runtime.sync(f.project)).rejects.toMatchObject({
+        code: "SYMLINK_FORBIDDEN",
+      });
+      expect(outsideState(f)).toEqual(before);
+      expect(readFileSync(f.claude, "utf8")).toBe(original);
 
-    requireValue(swapped).restore();
-    noFaults(f);
-    await f.runtime.sync(f.project);
-    expect(readFileSync(f.claude, "utf8")).toBe(v2);
-    await doctorClean(f);
-  });
+      requireValue(swapped).restore();
+      noFaults(f);
+      await f.runtime.sync(f.project);
+      expect(readFileSync(f.claude, "utf8")).toBe(v2);
+      await doctorClean(f);
+    },
+  );
 });
 
 describe.skipIf(!posix)("a checked atomic write", () => {
@@ -336,7 +360,7 @@ describe.skipIf(!posix)("a checked atomic write", () => {
     const planted = ".skillplane-write-test";
     expect(() =>
       writeAtomic(join(dir, "AGENTS.md"), v2, {
-        temp: join(dir, planted),
+        temp: { path: join(dir, planted), pending: false },
         check: () => {
           calls += 1;
           if (calls === 3) {
@@ -359,7 +383,7 @@ describe.skipIf(!posix)("a checked atomic write", () => {
     const dir = join(f.root, "missing", "kept");
     expect(() =>
       writeAtomic(join(dir, "AGENTS.md"), v2, {
-        temp: join(dir, ".skillplane-write-test"),
+        temp: { path: join(dir, ".skillplane-write-test"), pending: false },
         check: () => undefined,
       }),
     ).toThrow();
@@ -371,43 +395,11 @@ describe.skipIf(!posix)("a checked atomic write", () => {
     const destination = join(root, "AGENTS.md");
     expect(() =>
       writeAtomic(destination, v2, {
-        temp: join(root, ".skillplane-write-test"),
+        temp: { path: join(root, ".skillplane-write-test"), pending: false },
         check: () => {
           if (readdirSync(root).includes("AGENTS.md")) throw new Error("refused");
         },
       }),
     ).toThrow("refused");
-  });
-});
-
-describe.skipIf(!posix)("a kept generation found in place", () => {
-  it("is refused when it came from a swapped-in generation directory", async () => {
-    const f = fixture();
-    const skillId = await managed(f);
-    await publish(f.provider, skillId, v2);
-    // The decoy directory already holds the exact bytes sync would keep.
-    writeFileSync(join(f.outside, "AGENTS.md"), v2);
-    const before = outsideState(f);
-    let swapped: ReturnType<typeof swap> | undefined;
-    faultAt(f, "before-generation", () => {
-      const version = requireValue(
-        readdirSync(f.generations).find(
-          (name) =>
-            name !== "backup" &&
-            !name.endsWith(".moved") &&
-            readdirSync(join(f.generations, name)).length === 0,
-        ),
-      );
-      swapped = swap(f, join(f.generations, version), "symlink");
-    });
-    await expect(f.runtime.sync(f.project)).rejects.toMatchObject({
-      code: "SYMLINK_FORBIDDEN",
-    });
-    expect(outsideState(f)).toEqual(before);
-    expect(readFileSync(f.claude, "utf8")).toBe(original);
-    requireValue(swapped).restore();
-    noFaults(f);
-    await f.runtime.sync(f.project);
-    expect(readFileSync(f.claude, "utf8")).toBe(v2);
   });
 });

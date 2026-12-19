@@ -131,9 +131,15 @@ export function syncDirectory(path: string): void {
     closeSync(fd);
   }
 }
+export interface AtomicWriteTemp {
+  path: string;
+  /** True once exclusive creation succeeds, until the rename consumes it. */
+  pending: boolean;
+}
+
 export interface GuardedWrite {
   /** A same-directory temp path already registered for cleanup by the caller. */
-  temp: string;
+  temp: AtomicWriteTemp;
   check: () => void;
 }
 
@@ -149,7 +155,7 @@ export function writeAtomic(
   const parent = safeDirectory(dirname(path), guard === undefined);
   if (existsSync(path) && !lstatSync(path).isFile())
     throw new RuntimeError("UNSAFE_FILE");
-  const temp = guard?.temp ?? join(parent, `.skillplane-write-${randomUUID()}`);
+  const temp = guard?.temp.path ?? join(parent, `.skillplane-write-${randomUUID()}`);
   guard?.check();
   try {
     const fd = openSync(
@@ -158,6 +164,7 @@ export function writeAtomic(
       0o600,
     );
     try {
+      if (guard) guard.temp.pending = true;
       writeFileSync(fd, data);
       fsyncSync(fd);
     } finally {
@@ -165,6 +172,7 @@ export function writeAtomic(
     }
     guard?.check();
     renameSync(temp, path);
+    if (guard) guard.temp.pending = false;
     syncDirectory(parent);
     guard?.check();
   } finally {
