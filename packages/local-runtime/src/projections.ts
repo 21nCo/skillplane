@@ -817,33 +817,30 @@ function observeLinked(
     throw error;
   }
 }
-// How long recovery waits for a swapped target directory to come back before
-// it judges the target through whatever directory is there.
+// How long recovery waits for a target's recorded directory to come back
+// before it rolls the interrupted write or uninstall back.
 const RECOVERY_HOLD_MS = 24 * 60 * 60 * 1000;
 /**
- * Refuses, under the lock, to judge an interrupted write or uninstall through
- * a directory other than the one it recorded: a landed rename would look
- * absent and an unfinished removal done. A directory that is gone holds
- * nothing to judge wrongly, and after RECOVERY_HOLD_MS a recreated one is
- * taken as the target's directory, so a target is never held for good. Older
- * state recorded no directory.
+ * Whether an interrupted write or uninstall can be judged, under the lock,
+ * through the target's directory: "judge" when it is the one recorded (or
+ * older state recorded none). Through a missing or different directory a
+ * landed rename looks absent and an unfinished removal done, so this refuses
+ * until RECOVERY_HOLD_MS has passed and then answers "rollback": the entry is
+ * dropped without committing anything and without touching the target, so a
+ * target is never held for good.
  */
-function assertJudgeable(
+function judgement(
   path: string,
   pending: { directory?: DirectoryIdentity | null; startedAt: string },
-): void {
+): "judge" | "rollback" {
   const { directory } = pending;
-  if (!directory) return;
-  try {
-    lstatSync(dirname(path));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
+  if (!directory) return "judge";
   try {
     directoryIdentity(dirname(path), directory);
+    return "judge";
   } catch (error) {
     if (Date.now() - Date.parse(pending.startedAt) <= RECOVERY_HOLD_MS) throw error;
+    return "rollback";
   }
 }
 function stateOf(record: InstructionRecord, observed: Observed): InstructionState {
@@ -1445,7 +1442,11 @@ export class InstructionProjections {
     temp: string,
     directory: DirectoryIdentity | undefined,
   ): void {
-    this.store.set(cleanupKey, { temp, directory } satisfies InstructionCleanup);
+    // The store refuses undefined, which older journals would give.
+    this.store.set(
+      cleanupKey,
+      (directory ? { temp, directory } : { temp }) satisfies InstructionCleanup,
+    );
     this.store.delete(journalKey);
   }
   /** Keeps a replaced generation for rollback, inside the caller's transaction. */
@@ -2028,10 +2029,12 @@ export class InstructionProjections {
    * is unlinked.
    */
   private abandon(marker: InstructionUninstall): void {
-    this.store.set(this.cleanupKey(marker), {
-      temp: marker.temp,
-      directory: marker.directory ?? undefined,
-    } satisfies InstructionCleanup);
+    const { temp, directory } = marker;
+    // The store refuses undefined, which older markers would give.
+    this.store.set(
+      this.cleanupKey(marker),
+      (directory ? { temp, directory } : { temp }) satisfies InstructionCleanup,
+    );
     this.store.delete(`${UNINSTALL_PREFIX}${marker.id}`);
   }
   /** Configuration removals queued by uninstalls, with their keys. */
@@ -2066,7 +2069,10 @@ export class InstructionProjections {
           const current = this.store.get<InstructionUninstall>(key);
           if (current?.temp !== marker.temp) return false;
           // A refusal keeps the marker for the next run.
-          assertJudgeable(marker.path, current);
+          if (judgement(marker.path, current) === "rollback") {
+            this.abandon(current);
+            return false;
+          }
           const record = this.store.get<InstructionRecord>(`instruction:${marker.id}`);
           // A hard link to another file is neither the restore nor a removal.
           const observed = observeLinked(marker.path, current.file);
@@ -2131,7 +2137,10 @@ export class InstructionProjections {
           // Another recovery handled it first.
           if (!this.store.get(key)) return "gone";
           // A refusal keeps the journal for the next run.
-          assertJudgeable(record.path, journal);
+          if (judgement(record.path, journal) === "rollback") {
+            this.retire(key, cleanupKey, journal.temp, journal.directory);
+            return "retired";
+          }
           const current = this.store.get<InstructionRecord>(`instruction:${record.id}`);
           if (
             (current?.eventId ?? null) === journal.basis &&

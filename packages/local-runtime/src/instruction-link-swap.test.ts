@@ -722,8 +722,19 @@ describe.skipIf(!posix)("a kept generation found in place", () => {
   });
 });
 
+/** Runs act a day and an hour from now, past the recovery hold. */
+function later(act: () => void): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+    act();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe.skipIf(!posix)("recovery is never held for good", () => {
-  it("rolls back a journal whose directory was deleted", async () => {
+  it("holds a journal whose directory is missing, then rolls it back once the hold has passed", async () => {
     const f = fixture();
     const skillId = await managed(f);
     await publish(f, skillId, v2);
@@ -734,13 +745,18 @@ describe.skipIf(!posix)("recovery is never held for good", () => {
     noFaults(f);
     rmSync(dirname(f.claude), { recursive: true, force: true });
     expect(f.runtime.projections.recover()).toEqual([]);
+    expect(f.store.entries("instruction-journal:")).toHaveLength(1);
+    later(() => {
+      expect(f.runtime.projections.recover()).toEqual([]);
+    });
     expect(f.store.entries("instruction-journal:")).toEqual([]);
+    expect(record(f)?.digest).toBe(sha(original));
     await f.runtime.sync(f.project);
     expect(readFileSync(f.claude, "utf8")).toBe(v2);
     expect(await stateOf(f)).toBe("in-sync");
   });
 
-  it("takes a recreated directory as the target's once the hold has passed", async () => {
+  it("rolls a journal back through a recreated directory once the hold has passed", async () => {
     const f = fixture();
     const skillId = await managed(f);
     await publish(f, skillId, v2);
@@ -752,14 +768,11 @@ describe.skipIf(!posix)("recovery is never held for good", () => {
     const swapped = swap(f, dirname(f.claude), "directory");
     expect(f.runtime.projections.recover()).toEqual([]);
     expect(f.store.entries("instruction-journal:")).toHaveLength(1);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
-      f.runtime.projections.recover();
-      expect(f.store.entries("instruction-journal:")).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+    later(() => {
+      expect(f.runtime.projections.recover()).toEqual([]);
+    });
+    expect(f.store.entries("instruction-journal:")).toEqual([]);
+    expect(record(f)?.digest).toBe(sha(original));
     // Nothing was unlinked through the recreated directory.
     expect(
       readdirSync(swapped.moved).some((name) => name.startsWith(".skillplane-")),
@@ -813,5 +826,92 @@ describe.skipIf(!posix)("a backup copy found in place", () => {
     f.runtime.rollbackInstructions(f.id, true);
     expect(readFileSync(f.claude, "utf8")).toBe(original);
     expect(readFileSync(join(f.backup, sha(edited).slice(7)), "utf8")).toBe(edited);
+  });
+});
+
+describe.skipIf(!posix)(
+  "recovery never commits through a missing or replaced directory",
+  () => {
+    it("holds an unfinished removal while the directory is missing", async () => {
+      const f = fixture(false);
+      await created(f);
+      faultAt(f, "before-unlink", () => {
+        throw new Error("process stopped");
+      });
+      expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+      noFaults(f);
+      const swapped = swap(f, dirname(f.claude), "directory");
+      rmSync(dirname(f.claude), { recursive: true });
+      f.runtime.projections.recover();
+      expect(f.store.entries("instruction-uninstall:")).toHaveLength(1);
+      later(() => f.runtime.projections.recover());
+      // Rolled back, never taken as done: the record and its owners stay.
+      expect(f.store.entries("instruction-uninstall:")).toEqual([]);
+      expect(f.runtime.projections.instructions.known(f.id)).toBe(true);
+      mkdirSync(dirname(f.claude));
+      swapped.restore();
+      expect(readFileSync(f.claude, "utf8")).toBe(v2);
+      f.runtime.uninstallInstructions(f.id);
+      expect(() => lstatSync(f.claude)).toThrow();
+    });
+
+    it("restores no mode through a symlinked directory once the hold has passed", async () => {
+      const f = fixture();
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      chmodSync(f.claude, 0o600);
+      faultAt(f, "after-mark", () => {
+        throw new Error("process stopped");
+      });
+      expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+      noFaults(f);
+      // The file moves with its directory, which the path now reaches by symlink.
+      const moved = `${dirname(f.claude)}.moved`;
+      renameSync(dirname(f.claude), moved);
+      symlinkSync(moved, dirname(f.claude), "dir");
+      later(() => f.runtime.projections.recover());
+      expect(f.store.entries("instruction-uninstall:")).toEqual([]);
+      expect(statSync(join(moved, "CLAUDE.md")).mode & 0o777).toBe(0o600);
+      expect(f.runtime.projections.instructions.adoption(f.id)).toBeDefined();
+    });
+  },
+);
+
+describe.skipIf(!posix)("entries written before directory identities", () => {
+  it("retires a journal and drops an uninstall marker that record no directory", async () => {
+    const f = fixture();
+    await managedAtV2(f);
+    faultAt(f, "after-mark", () => {
+      throw new Error("process stopped");
+    });
+    expect(() => f.runtime.uninstallInstructions(f.id)).toThrow("process stopped");
+    for (const [key, value] of f.store.entries<Record<string, unknown>>(
+      "instruction-uninstall:",
+    )) {
+      delete value.directory;
+      f.store.set(key, value);
+    }
+    noFaults(f);
+    f.runtime.projections.recover();
+    expect(f.store.entries("instruction-uninstall:")).toEqual([]);
+    expect(f.store.entries("instruction-cleanup:")).toEqual([]);
+
+    await publish(f, requireValue(record(f)).skill.id, `${v2}more\n`);
+    faultAt(f, "before-swap", () => {
+      throw new Error("process stopped");
+    });
+    await expect(f.runtime.sync(f.project)).rejects.toThrow("process stopped");
+    for (const [key, value] of f.store.entries<Record<string, unknown>>(
+      "instruction-journal:",
+    )) {
+      delete value.directory;
+      f.store.set(key, value);
+    }
+    noFaults(f);
+    expect(f.runtime.projections.recover()).toEqual([]);
+    expect(f.store.entries("instruction-journal:")).toEqual([]);
+    expect(f.store.entries("instruction-cleanup:")).toEqual([]);
+    expect(temps(f)).toEqual([]);
+    await f.runtime.sync(f.project);
+    expect(readFileSync(f.claude, "utf8")).toBe(`${v2}more\n`);
   });
 });
