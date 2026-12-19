@@ -8,21 +8,52 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const movingRefs = new Set(["main", "dev", "HEAD"]);
 
+/** Trims a bare URL the way GFM autolinks do: trailing punctuation and unbalanced ")". */
+function trimBareUrl(match) {
+  let url = match;
+  for (;;) {
+    const trimmed = url.replace(/[.,;:!?*_]+$/, "");
+    const unbalanced =
+      trimmed.endsWith(")") && trimmed.split(")").length > trimmed.split("(").length;
+    url = unbalanced ? trimmed.slice(0, -1) : trimmed;
+    if (!unbalanced) return url;
+  }
+}
+
 /**
- * Every http(s) URL in a Markdown document (inline links, references and autolinks).
- * Parentheses stay in the URL while balanced, as in Markdown link destinations.
+ * Every http(s) URL in a Markdown document. Inline link destinations, `](url)` and
+ * `](<url>)`, are kept exactly (balanced parentheses and trailing punctuation included);
+ * other URLs (autolinks, reference definitions, bare text) are trimmed like GFM autolinks.
  */
 export function markdownUrls(markdown) {
-  return [...markdown.matchAll(/https?:\/\/[^\s<>"'`\]]+/g)].map((match) => {
-    let url = match[0];
-    for (;;) {
-      const trimmed = url.replace(/[.,;:!?*_]+$/, "");
-      const unbalanced =
-        trimmed.endsWith(")") && trimmed.split(")").length > trimmed.split("(").length;
-      url = unbalanced ? trimmed.slice(0, -1) : trimmed;
-      if (!unbalanced) return url;
+  const urls = [];
+  let rest = "";
+  let index = 0;
+  for (const match of markdown.matchAll(/\]\(\s*/g)) {
+    if (match.index < index) continue;
+    let start = match.index + match[0].length;
+    let end;
+    if (markdown[start] === "<") {
+      start += 1;
+      end = markdown.indexOf(">", start);
+      if (end === -1) continue;
+    } else {
+      let depth = 0;
+      for (end = start; end < markdown.length && !/\s/.test(markdown[end]); end += 1) {
+        if (markdown[end] === "(") depth += 1;
+        else if (markdown[end] === ")" && depth-- === 0) break;
+      }
     }
-  });
+    const destination = markdown.slice(start, end);
+    if (!/^https?:\/\//.test(destination)) continue;
+    urls.push(destination);
+    rest += markdown.slice(index, match.index) + " ";
+    index = end;
+  }
+  rest += markdown.slice(index);
+  for (const match of rest.matchAll(/https?:\/\/[^\s<>"'`\]]+/g))
+    urls.push(trimBareUrl(match[0]));
+  return urls;
 }
 
 /** The repository path a GitHub URL points at on a moving branch, or null. */

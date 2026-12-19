@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import {
   checkRenderedLinks,
+  cleanUpOnSignal,
   documentationPageUrls,
   localCompatibilityDate,
   resolveTarget,
@@ -41,6 +42,9 @@ const cases = [
   ["/docs/old-guide#overview", false],
   ["/docs/moved-guide#missing", true],
   ["/docs/missing-srcset.png", false],
+  ["/docs/missing-srcset-tight.png", false],
+  ["//docs.example.test/docs/missing-protocol-relative", false],
+  ["/docs/to-public-guide#overview", true],
   ["/docsearch", true],
   ["#top", true],
   ["https://docs.example.test/docs/missing-elsewhere", false],
@@ -50,11 +54,11 @@ const cases = [
 
 const fixtureFiles = {
   "docs/index.html": `<!doctype html><title>Fixture</title>${cases
-    .filter(([href]) => href !== "/docs/missing-srcset.png")
+    .filter(([href]) => !href.startsWith("/docs/missing-srcset"))
     .map(([href]) => `<a href="${href}">link</a>`)
     .join(
       "",
-    )}<img src="/docs/test-icon.png" srcset="/docs/test-icon.png 1x, /docs/missing-srcset.png 2x" alt="">`,
+    )}<img src="/docs/test-icon.png" srcset="/docs/test-icon.png 1x, /docs/missing-srcset.png 2x,/docs/missing-srcset-tight.png 3x" alt="">`,
   "docs/guide.html":
     '<!doctype html><title>Guide</title><h2 id="overview">Overview</h2><h2 id="résumé">Résumé</h2><a name="named-anchor"></a>',
   "docs/guides/migrate-v1.1.html":
@@ -69,6 +73,7 @@ const fixtureFiles = {
 let fixtureDir;
 let worker;
 let browser;
+let removeSignalHandlers;
 
 before(async () => {
   fixtureDir = mkdtempSync(join(tmpdir(), "skillplane-docs-links-"));
@@ -84,6 +89,8 @@ before(async () => {
         const { pathname } = new URL(request.url);
         // Redirects whose Location carries its own fragment, which replaces the link's.
         if (pathname === "/docs/old-guide") return Response.redirect(new URL("/docs/guide#missing", request.url), 301);
+        // A redirect to the public docs URL, which the check maps back to this Worker.
+        if (pathname === "/docs/to-public-guide") return Response.redirect("https://docs.example.test/docs/guide", 301);
         if (pathname === "/docs/moved-guide") return Response.redirect(new URL("/docs/guide#overview", request.url), 301);
         return new Response("<!doctype html><title>Missing</title>", { status: 404, headers: { "content-type": "text/html" } });
       },
@@ -103,10 +110,15 @@ before(async () => {
     wranglerFrom: docsDir,
     readyPath: "/docs/",
   });
-  browser = await chromium.launch();
+  removeSignalHandlers = cleanUpOnSignal(async () => {
+    await browser?.close();
+    await worker?.stop();
+  });
+  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
 });
 
 after(async () => {
+  removeSignalHandlers?.();
   await browser?.close();
   await worker?.stop();
   if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });

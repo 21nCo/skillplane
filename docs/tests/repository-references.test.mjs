@@ -21,6 +21,8 @@ const readme = `# Test package
 - [Raw](https://raw.githubusercontent.com/21nCo/skillplane/dev/docs/raw%20file.md)
 - [Full ref](https://raw.githubusercontent.com/21nCo/skillplane/refs/heads/main/docs/full-ref.md)
 - [Parentheses](https://github.com/21nCo/skillplane/blob/dev/docs/guide(v2).md)
+- [Underscore](https://github.com/21nCo/skillplane/blob/main/docs/guide_)
+- See https://github.com/21nCo/skillplane/blob/main/docs/local-first-workspaces.md.
 - [Issues](https://github.com/21nCo/skillplane/issues)
 - [Other repository](https://github.com/21nCo/other/blob/main/docs/missing.md)
 `;
@@ -44,6 +46,7 @@ test("a same-repository README link fails when the dev candidate drops the file"
     "docs/local-first-workspaces.md",
     "docs/full-ref.md",
     "docs/guide(v2).md",
+    "docs/guide_",
     ...shared,
   ]);
   const removed = checkout(["docs/guide", ...shared]);
@@ -69,6 +72,8 @@ test("a same-repository README link fails when the dev candidate drops the file"
         "https://raw.githubusercontent.com/21nCo/skillplane/refs/heads/main/docs/full-ref.md",
         // Not truncated to docs/guide, which this checkout does have.
         "https://github.com/21nCo/skillplane/blob/dev/docs/guide(v2).md",
+        // Not trimmed to docs/guide either.
+        "https://github.com/21nCo/skillplane/blob/main/docs/guide_",
       ],
     );
   } finally {

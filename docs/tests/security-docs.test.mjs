@@ -19,9 +19,9 @@ test("the security docs render links to private reporting and the repository pol
     const page = await browser.newPage();
     await page.setContent(renderToStaticMarkup(createElement(SecurityPage)));
     const links = new Set(
-      await page.locator("a[href]").evaluateAll((anchors) =>
-        anchors.map((anchor) => anchor.getAttribute("href")),
-      ),
+      await page
+        .locator("a[href]")
+        .evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href"))),
     );
     for (const url of [
       "https://github.com/21nCo/skillplane/security/advisories/new",

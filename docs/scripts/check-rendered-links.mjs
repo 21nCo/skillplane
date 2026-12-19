@@ -6,6 +6,7 @@ import { chromium } from "@playwright/test";
 import { DOCS_BASE_PATH, DOCS_ORIGIN } from "../lib/canonical.mjs";
 import {
   checkRenderedLinks,
+  cleanUpOnSignal,
   documentationPageUrls,
   localCompatibilityDate,
   startLocalWorker,
@@ -37,8 +38,20 @@ const worker = await startLocalWorker({
   compatibilityDate,
   readyPath: DOCS_BASE_PATH,
 });
+let browser;
+let interrupted = false;
+const stopWorker = worker.stop;
+const removeSignalHandlers = cleanUpOnSignal(async () => {
+  interrupted = true;
+  try {
+    await browser?.close();
+  } finally {
+    await stopWorker();
+  }
+});
 try {
-  const browser = await chromium.launch();
+  // Playwright's own signal handlers would kill Chromium before it can close.
+  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   try {
     const { failures, pages } = await checkRenderedLinks({
       browser,
@@ -52,9 +65,13 @@ try {
       console.error(`${failure.page}: ${failure.href} (${failure.reason})`);
     }
     if (failures.length > 0) process.exitCode = 1;
+  } catch (error) {
+    // Closing the browser on Ctrl-C aborts the crawl; the signal handler sets the exit code.
+    if (!interrupted) throw error;
   } finally {
     await browser.close();
   }
 } finally {
+  removeSignalHandlers();
   await worker.stop();
 }

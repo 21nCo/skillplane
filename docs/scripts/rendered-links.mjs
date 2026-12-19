@@ -58,6 +58,25 @@ async function freePort() {
   return port;
 }
 
+/**
+ * Runs `cleanup` (closing the browser and stopping the Worker) before exiting on Ctrl-C or
+ * SIGTERM, since wrangler's own process group does not receive the terminal's signal.
+ * Returns a function that removes the handlers.
+ */
+export function cleanUpOnSignal(cleanup) {
+  const onSignal = (signal) => {
+    Promise.resolve()
+      .then(cleanup)
+      .finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  return () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  };
+}
+
 /** Starts `wrangler dev` for the Worker in `cwd` and resolves once it answers requests. */
 export async function startLocalWorker({
   cwd,
@@ -91,36 +110,30 @@ export async function startLocalWorker({
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   child.stderr.on("data", (chunk) => (output += chunk));
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  // wrangler runs in its own process group, so an interrupt must stop it explicitly.
-  const onSignal = (signal) => {
+  // wrangler and workerd run in their own process group: signal the whole group, even
+  // after the launcher itself has exited, and wait until no member is left.
+  const groupAlive = () => {
     try {
-      process.kill(-child.pid, "SIGTERM");
+      process.kill(-child.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const signalGroup = (signal) => {
+    try {
+      process.kill(-child.pid, signal);
     } catch {
       // already gone
     }
-    process.exit(128 + (signal === "SIGINT" ? 2 : 15));
   };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
   const stop = async () => {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      return;
+    signalGroup("SIGTERM");
+    const killAt = Date.now() + 10_000;
+    while (groupAlive()) {
+      if (Date.now() > killAt) signalGroup("SIGKILL");
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    const timer = setTimeout(() => {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // already gone
-      }
-    }, 10_000);
-    await exited;
-    clearTimeout(timer);
   };
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + timeoutMs;
@@ -149,7 +162,7 @@ export async function startLocalWorker({
  * `fragment` is set when a redirect's Location carries its own fragment (which then
  * replaces the link's fragment); otherwise it is undefined and the link's fragment stays.
  */
-export async function resolveTarget(url, origin) {
+export async function resolveTarget(url, origin, localize = (next) => next) {
   let current = new URL(url);
   current.hash = "";
   let fragment;
@@ -157,8 +170,8 @@ export async function resolveTarget(url, origin) {
     const response = await fetch(current, { redirect: "manual" });
     await response.body?.cancel();
     const location = response.headers.get("location");
-    if (response.status >= 300 && response.status < 400 && location) {
-      const next = new URL(location, current);
+    if ([301, 302, 303, 307, 308].includes(response.status) && location) {
+      const next = localize(new URL(location, current));
       if (location.includes("#")) fragment = next.hash.slice(1);
       next.hash = "";
       if (next.origin !== origin)
@@ -201,9 +214,12 @@ export async function checkRenderedLinks({
   const underBase = (url) =>
     url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
   const inScope = (url) => url.origin === origin && underBase(url);
+  // Public docs URLs (either scheme, so protocol-relative links resolved on the local
+  // http origin count too) are checked against the local Worker.
+  const publicHost = publicOrigin ? new URL(publicOrigin).host : null;
   const localize = (href) => {
     const url = new URL(href);
-    if (publicOrigin && url.origin === publicOrigin && underBase(url)) {
+    if (url.host === publicHost && /^https?:$/.test(url.protocol) && underBase(url)) {
       return new URL(url.pathname + url.search + url.hash, origin);
     }
     return url;
@@ -236,7 +252,7 @@ export async function checkRenderedLinks({
     const linkFragment = url.hash.slice(1);
     url.hash = "";
     const key = url.href;
-    if (!targets.has(key)) targets.set(key, await resolveTarget(key, origin));
+    if (!targets.has(key)) targets.set(key, await resolveTarget(key, origin, localize));
     const result = targets.get(key);
     if (!result.ok) return result.reason;
     if (mustBePage && !(result.html && inScope(result.url))) {
@@ -265,7 +281,7 @@ export async function checkRenderedLinks({
         const values = [element.getAttribute("href") ?? element.getAttribute("src")];
         const srcset = element.getAttribute("srcset");
         if (srcset) {
-          for (const candidate of srcset.split(/,\s+/))
+          for (const candidate of srcset.split(","))
             values.push(candidate.trim().split(/\s+/)[0]);
         }
         return values.filter(Boolean).map((raw) => [raw, element.baseURI]);
