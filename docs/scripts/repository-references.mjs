@@ -8,11 +8,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const movingRefs = new Set(["main", "dev", "HEAD"]);
 
-/** Every http(s) URL in a Markdown document (inline links, references and autolinks). */
+/**
+ * Every http(s) URL in a Markdown document (inline links, references and autolinks).
+ * Parentheses stay in the URL while balanced, as in Markdown link destinations.
+ */
 export function markdownUrls(markdown) {
-  return [...markdown.matchAll(/https?:\/\/[^\s<>()"'`\]]+/g)].map((match) =>
-    match[0].replace(/[.,;:!?*_]+$/, ""),
-  );
+  return [...markdown.matchAll(/https?:\/\/[^\s<>"'`\]]+/g)].map((match) => {
+    let url = match[0];
+    for (;;) {
+      const trimmed = url.replace(/[.,;:!?*_]+$/, "");
+      const unbalanced =
+        trimmed.endsWith(")") && trimmed.split(")").length > trimmed.split("(").length;
+      url = unbalanced ? trimmed.slice(0, -1) : trimmed;
+      if (!unbalanced) return url;
+    }
+  });
 }
 
 /** The repository path a GitHub URL points at on a moving branch, or null. */
@@ -38,6 +48,8 @@ export function movingReferencePath(href, repository) {
   } else {
     return null;
   }
+  // GitHub also accepts the full ref name: .../refs/heads/main/<path>.
+  if (ref === "refs" && path[0] === "heads" && path.length > 1) [, ref, ...path] = path;
   if (!movingRefs.has(ref)) return null;
   try {
     return path.map((segment) => decodeURIComponent(segment)).join("/");

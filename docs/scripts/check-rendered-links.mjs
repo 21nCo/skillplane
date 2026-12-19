@@ -37,21 +37,24 @@ const worker = await startLocalWorker({
   compatibilityDate,
   readyPath: DOCS_BASE_PATH,
 });
-const browser = await chromium.launch();
 try {
-  const { failures, pages } = await checkRenderedLinks({
-    browser,
-    origin: worker.origin,
-    basePath: DOCS_BASE_PATH,
-    seeds,
-    publicOrigin: DOCS_ORIGIN,
-  });
-  console.log(`Checked links on ${pages.length} rendered documentation pages.`);
-  for (const failure of failures) {
-    console.error(`${failure.page}: ${failure.href} (${failure.reason})`);
+  const browser = await chromium.launch();
+  try {
+    const { failures, pages } = await checkRenderedLinks({
+      browser,
+      origin: worker.origin,
+      basePath: DOCS_BASE_PATH,
+      seeds,
+      publicOrigin: DOCS_ORIGIN,
+    });
+    console.log(`Checked links on ${pages.length} rendered documentation pages.`);
+    for (const failure of failures) {
+      console.error(`${failure.page}: ${failure.href} (${failure.reason})`);
+    }
+    if (failures.length > 0) process.exitCode = 1;
+  } finally {
+    await browser.close();
   }
-  if (failures.length > 0) process.exitCode = 1;
 } finally {
-  await browser.close();
   await worker.stop();
 }

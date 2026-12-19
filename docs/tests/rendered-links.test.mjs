@@ -38,6 +38,10 @@ const cases = [
   ["/docs/files/test-download.pdf", true],
   ["/docs/files%2F/test-download.pdf", null],
   ["/docs/shadow/index", true],
+  ["/docs/old-guide#overview", false],
+  ["/docs/moved-guide#missing", true],
+  ["/docs/missing-srcset.png", false],
+  ["/docsearch", true],
   ["#top", true],
   ["https://docs.example.test/docs/missing-elsewhere", false],
   ["https://docs.example.test/docs/guide#overview", true],
@@ -46,8 +50,11 @@ const cases = [
 
 const fixtureFiles = {
   "docs/index.html": `<!doctype html><title>Fixture</title>${cases
+    .filter(([href]) => href !== "/docs/missing-srcset.png")
     .map(([href]) => `<a href="${href}">link</a>`)
-    .join("")}<img src="/docs/test-icon.png" alt="">`,
+    .join(
+      "",
+    )}<img src="/docs/test-icon.png" srcset="/docs/test-icon.png 1x, /docs/missing-srcset.png 2x" alt="">`,
   "docs/guide.html":
     '<!doctype html><title>Guide</title><h2 id="overview">Overview</h2><h2 id="résumé">Résumé</h2><a name="named-anchor"></a>',
   "docs/guides/migrate-v1.1.html":
@@ -72,7 +79,15 @@ before(async () => {
   // Same shape as the docs Worker: public files first, then the Worker's own 404.
   writeFileSync(
     join(fixtureDir, "worker.mjs"),
-    'export default { fetch: () => new Response("<!doctype html><title>Missing</title>", { status: 404, headers: { "content-type": "text/html" } }) };',
+    `export default {
+      fetch(request) {
+        const { pathname } = new URL(request.url);
+        // Redirects whose Location carries its own fragment, which replaces the link's.
+        if (pathname === "/docs/old-guide") return Response.redirect(new URL("/docs/guide#missing", request.url), 301);
+        if (pathname === "/docs/moved-guide") return Response.redirect(new URL("/docs/guide#overview", request.url), 301);
+        return new Response("<!doctype html><title>Missing</title>", { status: 404, headers: { "content-type": "text/html" } });
+      },
+    };`,
   );
   writeFileSync(
     join(fixtureDir, "wrangler.json"),

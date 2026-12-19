@@ -19,6 +19,8 @@ const readme = `# Test package
 - [Pinned](https://github.com/21nCo/skillplane/blob/${pinned}/docs/removed-on-dev.md)
 - [Tagged](https://github.com/21nCo/skillplane/blob/v1.2.0/docs/removed-on-dev.md)
 - [Raw](https://raw.githubusercontent.com/21nCo/skillplane/dev/docs/raw%20file.md)
+- [Full ref](https://raw.githubusercontent.com/21nCo/skillplane/refs/heads/main/docs/full-ref.md)
+- [Parentheses](https://github.com/21nCo/skillplane/blob/dev/docs/guide(v2).md)
 - [Issues](https://github.com/21nCo/skillplane/issues)
 - [Other repository](https://github.com/21nCo/other/blob/main/docs/missing.md)
 `;
@@ -37,12 +39,14 @@ function checkout(files) {
 }
 
 test("a same-repository README link fails when the dev candidate drops the file", () => {
+  const shared = ["packages/test/LICENSE", "docs/raw file.md"];
   const present = checkout([
     "docs/local-first-workspaces.md",
-    "packages/test/LICENSE",
-    "docs/raw file.md",
+    "docs/full-ref.md",
+    "docs/guide(v2).md",
+    ...shared,
   ]);
-  const removed = checkout(["packages/test/LICENSE", "docs/raw file.md"]);
+  const removed = checkout(["docs/guide", ...shared]);
   try {
     assert.deepEqual(publishedReadmes(present), ["packages/test/README.md"]);
     assert.deepEqual(
@@ -60,7 +64,12 @@ test("a same-repository README link fails when the dev candidate drops the file"
         readmes: publishedReadmes(removed),
         repository,
       }).map((failure) => failure.href),
-      ["https://github.com/21nCo/skillplane/blob/main/docs/local-first-workspaces.md"],
+      [
+        "https://github.com/21nCo/skillplane/blob/main/docs/local-first-workspaces.md",
+        "https://raw.githubusercontent.com/21nCo/skillplane/refs/heads/main/docs/full-ref.md",
+        // Not truncated to docs/guide, which this checkout does have.
+        "https://github.com/21nCo/skillplane/blob/dev/docs/guide(v2).md",
+      ],
     );
   } finally {
     rmSync(present, { recursive: true, force: true });

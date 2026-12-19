@@ -10,7 +10,7 @@ import { join, relative, sep } from "node:path";
 import { loader } from "fumadocs-core/source";
 
 const linkSelector =
-  'a[href], area[href], img[src], link[href][rel~="icon"], link[href][rel="apple-touch-icon"]';
+  'a[href], area[href], img[src], img[srcset], picture source[srcset], link[href][rel~="icon"], link[href][rel="apple-touch-icon"]';
 
 /** Fumadocs page URLs ("/", "/setup", ...) for the content folder, from Fumadocs' own loader. */
 export function documentationPageUrls(contentDir) {
@@ -92,7 +92,20 @@ export async function startLocalWorker({
   child.stdout.on("data", (chunk) => (output += chunk));
   child.stderr.on("data", (chunk) => (output += chunk));
   const exited = new Promise((resolve) => child.once("exit", resolve));
+  // wrangler runs in its own process group, so an interrupt must stop it explicitly.
+  const onSignal = (signal) => {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      // already gone
+    }
+    process.exit(128 + (signal === "SIGINT" ? 2 : 15));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   const stop = async () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
     if (child.exitCode !== null || child.signalCode !== null) return;
     try {
       process.kill(-child.pid, "SIGTERM");
@@ -112,10 +125,15 @@ export async function startLocalWorker({
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null)
+    if (child.exitCode !== null) {
+      await stop();
       throw new Error(`wrangler dev exited early:\n${output}`);
+    }
     try {
-      const response = await fetch(origin + readyPath, { redirect: "manual" });
+      const response = await fetch(origin + readyPath, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
       await response.body?.cancel();
       return { origin, stop };
     } catch {
@@ -126,16 +144,23 @@ export async function startLocalWorker({
   throw new Error(`wrangler dev did not answer within ${timeoutMs} ms:\n${output}`);
 }
 
-/** Requests a URL from the Worker, following its redirects the way a browser would. */
+/**
+ * Requests a URL from the Worker, following its redirects the way a browser would.
+ * `fragment` is set when a redirect's Location carries its own fragment (which then
+ * replaces the link's fragment); otherwise it is undefined and the link's fragment stays.
+ */
 export async function resolveTarget(url, origin) {
   let current = new URL(url);
+  current.hash = "";
+  let fragment;
   for (let hop = 0; hop <= 10; hop += 1) {
     const response = await fetch(current, { redirect: "manual" });
     await response.body?.cancel();
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
       const next = new URL(location, current);
-      if (!next.hash) next.hash = current.hash;
+      if (location.includes("#")) fragment = next.hash.slice(1);
+      next.hash = "";
       if (next.origin !== origin)
         return { ok: false, reason: `redirects off the docs Worker to ${next.href}` };
       current = next;
@@ -146,6 +171,7 @@ export async function resolveTarget(url, origin) {
     return {
       ok: true,
       url: current,
+      fragment,
       html: /text\/html/i.test(response.headers.get("content-type") ?? ""),
     };
   }
@@ -172,14 +198,12 @@ export async function checkRenderedLinks({
   const page = await browser.newPage();
   const fragmentPage = await browser.newPage();
   let fragmentDocument = "";
-  const inScope = (url) => url.origin === origin && url.pathname.startsWith(basePath);
+  const underBase = (url) =>
+    url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
+  const inScope = (url) => url.origin === origin && underBase(url);
   const localize = (href) => {
     const url = new URL(href);
-    if (
-      publicOrigin &&
-      url.origin === publicOrigin &&
-      url.pathname.startsWith(basePath)
-    ) {
+    if (publicOrigin && url.origin === publicOrigin && underBase(url)) {
       return new URL(url.pathname + url.search + url.hash, origin);
     }
     return url;
@@ -208,13 +232,17 @@ export async function checkRenderedLinks({
     }
     return fragments.get(key);
   };
-  const checkTarget = async (url) => {
-    const fragment = url.hash.slice(1);
+  const checkTarget = async (url, { page: mustBePage = false } = {}) => {
+    const linkFragment = url.hash.slice(1);
     url.hash = "";
     const key = url.href;
     if (!targets.has(key)) targets.set(key, await resolveTarget(key, origin));
     const result = targets.get(key);
     if (!result.ok) return result.reason;
+    if (mustBePage && !(result.html && inScope(result.url))) {
+      return "not a documentation page";
+    }
+    const fragment = result.fragment ?? linkFragment;
     if (result.html && inScope(result.url) && !crawled.has(result.url.href)) {
       crawled.add(result.url.href);
       queue.push(result.url.href);
@@ -225,24 +253,31 @@ export async function checkRenderedLinks({
     return null;
   };
   for (const seed of seeds) {
-    const reason = await checkTarget(new URL(seed, origin));
+    const reason = await checkTarget(new URL(seed, origin), { page: true });
     if (reason) failures.push({ page: "(documentation source)", href: seed, reason });
   }
   while (queue.length > 0) {
     const pageUrl = queue.shift();
     await page.goto(pageUrl, { waitUntil: "load" });
-    const hrefs = await page
-      .locator(linkSelector)
-      .evaluateAll((elements) =>
-        elements.map(
-          (element) => element.getAttribute("href") ?? element.getAttribute("src"),
-        ),
-      );
-    for (const raw of new Set(hrefs)) {
-      if (!raw) continue;
+    // Each link as written, with the base URL Chromium resolves it against (<base> included).
+    const links = await page.locator(linkSelector).evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const values = [element.getAttribute("href") ?? element.getAttribute("src")];
+        const srcset = element.getAttribute("srcset");
+        if (srcset) {
+          for (const candidate of srcset.split(/,\s+/))
+            values.push(candidate.trim().split(/\s+/)[0]);
+        }
+        return values.filter(Boolean).map((raw) => [raw, element.baseURI]);
+      }),
+    );
+    const seen = new Set();
+    for (const [raw, base] of links) {
+      if (seen.has(`${raw} ${base}`)) continue;
+      seen.add(`${raw} ${base}`);
       let url;
       try {
-        url = localize(new URL(raw, pageUrl).href);
+        url = localize(new URL(raw, base).href);
       } catch {
         failures.push({ page: pageUrl, href: raw, reason: "invalid URL" });
         continue;
