@@ -168,27 +168,31 @@
           {#if active === "markdown"}
             <section class="panel">
               <div class="two-column">
-                <Input
-                  label="Name"
-                  placeholder="PR review"
-                  required
-                  maxlength={160}
-                  bind:value={name}
-                  oninput={deriveSlug}
-                />
-                <Input
-                  label="Slug"
-                  description={`Stable identifier used in MCP and URLs. ${SLUG_FORMAT_HELP}`}
-                  placeholder="pr-review"
-                  required
-                  maxlength={SLUG_MAX_LENGTH}
-                  pattern={slugPattern}
-                  error={slug === CREATE_ROUTE_SLUG
-                    ? 'Choose a different slug. “new” opens the skill creation page.'
-                    : undefined}
-                  bind:value={slug}
-                  oninput={editSlug}
-                />
+                <div>
+                  <Input
+                    label="Name"
+                    placeholder="PR review"
+                    required
+                    maxlength={160}
+                    bind:value={name}
+                    oninput={deriveSlug}
+                  />
+                </div>
+                <div>
+                  <Input
+                    label="Slug"
+                    description={`Stable identifier used in MCP and URLs. ${SLUG_FORMAT_HELP}`}
+                    placeholder="pr-review"
+                    required
+                    maxlength={SLUG_MAX_LENGTH}
+                    pattern={slugPattern}
+                    error={slug === CREATE_ROUTE_SLUG
+                      ? 'Choose a different slug. “new” opens the skill creation page.'
+                      : undefined}
+                    bind:value={slug}
+                    oninput={editSlug}
+                  />
+                </div>
               </div>
               <Textarea
                 label="Description"
