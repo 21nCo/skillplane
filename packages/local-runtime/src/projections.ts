@@ -1832,6 +1832,13 @@ export class InstructionProjections {
         directory = directoryIdentity(dirname(path));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        // A restore created the directory just above: one gone since was
+        // removed by something else, and a restore never runs unchecked.
+        if (adoption)
+          throw new RuntimeError(
+            "PROJECTION_CHANGED",
+            `${dirname(path)} was removed while Skillplane was using it; try again`,
+          );
       }
       const observed = observe(path);
       // Divergence is decided by what Skillplane last wrote, or for a target
