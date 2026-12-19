@@ -217,6 +217,10 @@ function encodeListCursor(cursor: SkillListCursor): string {
   return encodeBase64Url(new TextEncoder().encode(stableJson(cursor)));
 }
 
+/**
+ * Checks that a cursor matches the current list filters. Cursors issued before
+ * kinds were added can resume skill and all-kind listings.
+ */
 function parseListCursor(
   value: string,
   archive: SkillArchiveFilter,

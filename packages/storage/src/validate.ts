@@ -448,6 +448,7 @@ function assertUtf8Markdown(bytes: Uint8Array, path = "SKILL.md"): void {
   }
 }
 
+/** Reads the kind for missing-entrypoint diagnostics before full manifest validation. */
 function declaresInstructionsKind(bytes: Uint8Array): boolean {
   try {
     const raw: unknown = JSON.parse(
@@ -463,7 +464,7 @@ function declaresInstructionsKind(bytes: Uint8Array): boolean {
   }
 }
 
-// An instructions bundle is exactly one root AGENTS.md plus skill.json.
+/** Validates the instructions kind and its sole payload, a non-empty UTF-8 root `AGENTS.md`. */
 function validateInstructionsBundle(
   files: ReadonlyMap<string, Uint8Array>,
 ): BundleJson {
@@ -505,6 +506,7 @@ function validateInstructionsBundle(
   return skill;
 }
 
+/** Requires the root skill entrypoint and a skill manifest after the shared archive path scan. */
 function validateSkillEntrypoint(files: ReadonlyMap<string, Uint8Array>): BundleJson {
   const skillMarkdown = files.get("SKILL.md");
   const skillJsonBytes = files.get("skill.json");
@@ -531,6 +533,7 @@ function validateSkillEntrypoint(files: ReadonlyMap<string, Uint8Array>): Bundle
   return skill;
 }
 
+/** Selects validation by root entrypoint and checks the declared inventory against the extracted files. */
 export async function validateBundleArchive(
   bytes: Uint8Array,
 ): Promise<ValidatedBundle> {

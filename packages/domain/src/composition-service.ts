@@ -237,7 +237,7 @@ export class CompositionService {
       return this.denied();
     }
   }
-  // The one guard REST and MCP share: instructions never resolve, compose or upgrade.
+  /** Rejects instructions at the shared REST and MCP resolution and upgrade boundary. */
   private requireSkillKind(source: Source): void {
     if (source.kind === "instructions")
       throw new DomainError(
@@ -247,6 +247,7 @@ export class CompositionService {
         { kind: "instructions" },
       );
   }
+  /** Checks the stored record and bundle manifest for skill kind before constructing a lock node. */
   private async node(source: Source): Promise<DependencyNode> {
     if (source.kind !== "skill" || bundleKind(source.bundle.skill) !== "skill")
       this.denied();
@@ -269,6 +270,7 @@ export class CompositionService {
       expandedBytes: source.bundle.manifest.expandedByteSize,
     };
   }
+  /** Reports a dependency conflict when a local target is an instructions document. */
   private async choices(
     dependency: SkillDependency,
     principal: Principal,
@@ -605,6 +607,7 @@ export class CompositionService {
     }
   }
 
+  /** Builds an execution or verification plan for a skill version after revalidating its dependencies. */
   async resolve(
     versionId: string,
     principal: Principal | null,
