@@ -55,16 +55,68 @@ export function groupMetadata(name: unknown, description: unknown = "") {
     );
   return { name: normalized, description: description.trim() };
 }
-export function groupPage(limit: unknown = 50, cursor: unknown = null) {
+/**
+ * Validates a page request: `limit` is an integer from 1 to 100 and `cursor` is
+ * null or an opaque string of at most `maxCursorLength` characters. Throws a 400
+ * VALIDATION_FAILED otherwise.
+ */
+export function groupPage(
+  limit: unknown = 50,
+  cursor: unknown = null,
+  maxCursorLength = 200,
+) {
   const n = Number(limit);
   if (
     !Number.isInteger(n) ||
     n < 1 ||
     n > 100 ||
-    (cursor !== null && (typeof cursor !== "string" || cursor.length > 200))
+    (cursor !== null && (typeof cursor !== "string" || cursor.length > maxCursorLength))
   )
     throw new DomainError("VALIDATION_FAILED", "Invalid group page", 400);
   return { limit: n, cursor };
+}
+/**
+ * Longest group-list cursor accepted. A list cursor carries the last group's id
+ * and name (up to 120 characters, at most 4 UTF-8 bytes each) in base64url.
+ */
+export const GROUP_LIST_CURSOR_MAX = 1024;
+// Group lists are ordered by case-insensitive name, then id. The keyset cursor
+// carries the boundary group's id and name, so a later rename of that group does
+// not move the boundary. Neither value can contain a newline: ids are generated
+// and names have their whitespace collapsed to single spaces.
+function invalidGroupPage(): never {
+  throw new DomainError("VALIDATION_FAILED", "Invalid group page", 400);
+}
+export function encodeGroupListCursor(group: { id: string; name: string }) {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(`${group.id}\n${group.name}`))
+    binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+}
+export function decodeGroupListCursor(cursor: string) {
+  if (!/^[A-Za-z0-9_-]+$/u.test(cursor)) invalidGroupPage();
+  let text: string;
+  try {
+    const binary = atob(
+      cursor
+        .replaceAll("-", "+")
+        .replaceAll("_", "/")
+        .padEnd(Math.ceil(cursor.length / 4) * 4, "="),
+    );
+    text = new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(binary, (c) => c.charCodeAt(0)),
+    );
+  } catch {
+    invalidGroupPage();
+  }
+  const split = text.indexOf("\n");
+  const id = text.slice(0, Math.max(split, 0)),
+    name = text.slice(split + 1);
+  // PostgreSQL text cannot hold NUL, so such a cursor is invalid input, not a
+  // storage error.
+  if (split < 1 || !name || name.includes("\n") || text.includes("\0"))
+    invalidGroupPage();
+  return { id, name };
 }
 function writePermission(principal: Principal) {
   authorize(principal, "workspace:update");
@@ -74,11 +126,26 @@ interface Mutation {
   requestId: string;
   fencingEpoch?: number;
 }
+/**
+ * Workspace skill groups: flat, many-to-many organizational collections of skills
+ * and members. Groups never grant or restrict access. Reads need `skills:read`;
+ * every write needs `workspace:update` and records actor-attributed audit
+ * evidence in the same transaction.
+ */
 export class SkillGroupService {
   constructor(
     private readonly pool: Pool,
     private readonly controlPool: Pool = pool,
   ) {}
+  /**
+   * Lists the workspace's groups ordered by case-insensitive name, then id, with
+   * keyset pagination: pass the returned `nextCursor` to read the next page.
+   * Archived groups are included only with `archived`. `skillId` and `userId`
+   * keep groups with that skill or member assignment; the member filter reveals
+   * a member's groups, so it also needs `members:read`. A group renamed while a
+   * caller pages may appear on two pages or on none, so callers that merge pages
+   * should de-duplicate by id.
+   */
   async list(
     principal: Principal,
     options: {
@@ -92,27 +159,37 @@ export class SkillGroupService {
     authorize(principal, "skills:read");
     // Filtering by member reveals that member's groups, so it needs member access.
     if (options.userId !== undefined) authorize(principal, "members:read");
-    const page = groupPage(options.limit ?? 50, options.cursor ?? null);
+    const page = groupPage(
+      options.limit ?? 50,
+      options.cursor ?? null,
+      GROUP_LIST_CURSOR_MAX,
+    );
+    const after = page.cursor === null ? null : decodeGroupListCursor(page.cursor);
     const result = await this.pool.query<GroupRow>(
-      `SELECT g.* FROM skill_groups g WHERE g.workspace_id=$1 AND ($2::boolean OR g.archived_at IS NULL) AND ($3::text IS NULL OR g.id>$3) AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM skill_group_skills a WHERE a.workspace_id=g.workspace_id AND a.group_id=g.id AND a.skill_id=$5)) AND ($6::text IS NULL OR EXISTS(SELECT 1 FROM skill_group_members a WHERE a.workspace_id=g.workspace_id AND a.group_id=g.id AND a.user_id=$6)) ORDER BY g.id LIMIT $4`,
+      `SELECT g.* FROM skill_groups g WHERE g.workspace_id=$1 AND ($2::boolean OR g.archived_at IS NULL) AND ($3::text IS NULL OR (lower(g.name),g.id)>(lower($3::text),$7::text)) AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM skill_group_skills a WHERE a.workspace_id=g.workspace_id AND a.group_id=g.id AND a.skill_id=$5)) AND ($6::text IS NULL OR EXISTS(SELECT 1 FROM skill_group_members a WHERE a.workspace_id=g.workspace_id AND a.group_id=g.id AND a.user_id=$6)) ORDER BY lower(g.name),g.id LIMIT $4`,
       [
         principal.workspaceId,
         options.archived ?? false,
-        page.cursor,
+        after?.name ?? null,
         page.limit + 1,
         options.skillId ?? null,
         options.userId ?? null,
+        after?.id ?? null,
       ],
     );
+    const last = result.rows[page.limit - 1];
     return {
       groups: result.rows.slice(0, page.limit).map(record),
       nextCursor:
-        result.rows.length > page.limit
-          ? (result.rows[page.limit - 1]?.id ?? null)
-          : null,
+        result.rows.length > page.limit && last ? encodeGroupListCursor(last) : null,
     };
   }
-  // Active groups of up to one page of skills in one query, for catalog badges.
+  /**
+   * Returns the active groups of each listed skill (up to 100 distinct ids, one
+   * entry per id in request order; no ids return no entries) in one query, for
+   * catalog badges. Each skill's groups
+   * are ordered by case-insensitive name, then id. Archived groups are omitted.
+   */
   async skillGroups(principal: Principal, skillIds: readonly string[]) {
     authorize(principal, "skills:read");
     const ids = [...new Set(skillIds)];
@@ -137,6 +214,10 @@ export class SkillGroupService {
       })),
     };
   }
+  /**
+   * Reads one group of the principal's workspace, archived or not. A group of
+   * another workspace is reported as not found (404), never as forbidden.
+   */
   async get(principal: Principal, groupId: string) {
     authorize(principal, "skills:read");
     const r = await this.pool.query<GroupRow>(
@@ -146,6 +227,14 @@ export class SkillGroupService {
     if (!r.rows[0]) throw new DomainError("NOT_FOUND", "Group was not found", 404);
     return record(r.rows[0]);
   }
+  /**
+   * Creates a group (owners and admins only). The id derives from the workspace,
+   * actor and idempotency key, so a replay with the same key and metadata returns
+   * the existing group; the same key with different metadata is rejected with
+   * 409 IDEMPOTENCY_KEY_REUSED. A name already used in the workspace,
+   * case-insensitively, is rejected with 409 CONFLICT. Writes one audit record
+   * per created group.
+   */
   async create(
     options: Mutation & {
       name: unknown;
@@ -188,6 +277,15 @@ export class SkillGroupService {
       return record(r.rows[0]);
     });
   }
+  /**
+   * Updates name, description and archived state (owners and admins only) when
+   * `expectedRevision` matches; a stale revision returns 409. An omitted name or
+   * description keeps its stored value, null is rejected, and a name already used
+   * by another group of the workspace returns 409. A request that
+   * changes nothing returns the current group with no new revision or audit
+   * record; otherwise the revision increments and one audit record lists the
+   * changed fields.
+   */
   async update(
     options: Mutation & {
       groupId: string;
@@ -244,6 +342,17 @@ export class SkillGroupService {
       return record(updated);
     });
   }
+  /**
+   * Adds or removes one skill or member assignment (owners and admins only).
+   * Idempotent: `changed` is false and no audit record is written when the
+   * assignment was already in the requested state. A skill must belong to the
+   * group's workspace; a member must currently be in the workspace to be added
+   * (checked against the workspace membership authority), while a retained
+   * assignment of a member who has left can still be removed. Only skills of
+   * kind `skill` can be added, and an archived
+   * group rejects changes with 409 until it is restored. Assignments never grant
+   * access.
+   */
   async association(
     options: Mutation & {
       groupId: string;
@@ -307,6 +416,10 @@ export class SkillGroupService {
       return { changed: Boolean(r.rowCount) };
     });
   }
+  /**
+   * Pages through a group's retained skill assignments, including archived
+   * groups and archived skills, ordered by skill id.
+   */
   async skills(
     principal: Principal,
     groupId: string,
@@ -334,6 +447,11 @@ export class SkillGroupService {
         r.rows.length > page.limit ? (r.rows[page.limit - 1]?.id ?? null) : null,
     };
   }
+  /**
+   * Pages through a group's retained member assignments, ordered by user id
+   * (needs `members:read`). Users no longer in the workspace are returned with the
+   * `removed` role and no display name or email.
+   */
   async members(
     principal: Principal,
     groupId: string,

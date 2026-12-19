@@ -27,6 +27,7 @@
   let markdownError = $state<string | null>(null);
   let loadingMarkdown = $state(true);
   let loadedVersionId = $state<string | null>(null);
+  let hasGroups = $state(false);
 
   async function loadMarkdown() {
     if (!workspace || !detail.skill || !detail.currentVersion) return;
@@ -168,14 +169,23 @@
         </a>
       </section>
 
-      <section class="panel">
-        <p class="label">Tags</p>
+      <!-- Groups are organizational, not discovery tags, so they keep their own
+           label; the panel stays hidden while the skill is in no group. -->
+      <section class="panel" hidden={!hasGroups}>
+        <p class="label">Groups</p>
         <div class="tags">
           <GroupBadges
             workspaceId={detail.skill.workspaceId}
             skillId={detail.skill.id}
             workspaceSlug={page.params.workspaceSlug ?? ""}
+            onContentChange={(value) => (hasGroups = value)}
           />
+        </div>
+      </section>
+
+      <section class="panel">
+        <p class="label">Tags</p>
+        <div class="tags">
           {#each detail.skill.tags as tag (tag)}
             <Badge tone="neutral">{tag}</Badge>
           {:else}
@@ -306,6 +316,10 @@
     margin-top: 2px;
     color: var(--sp-color-text-subtle);
     font-size: var(--sp-font-size-1);
+  }
+
+  .panel[hidden] {
+    display: none;
   }
 
   .tags {

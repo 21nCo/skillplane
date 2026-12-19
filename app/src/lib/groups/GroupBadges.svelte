@@ -1,15 +1,26 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { groupRequest, type Group } from "./api.js";
+  import { groupRequest, mergeGroupPages, type Group } from "./api.js";
   let {
     workspaceId,
     skillId,
     userId,
     workspaceSlug,
-  }: { workspaceId: string; skillId?: string; userId?: string; workspaceSlug: string } =
-    $props();
+    onContentChange,
+  }: {
+    workspaceId: string;
+    skillId?: string;
+    userId?: string;
+    workspaceSlug: string;
+    // Called with whether there are badges or a load error to show, so a caller
+    // can hide the surrounding labelled panel when there is nothing in it.
+    onContentChange?: (hasContent: boolean) => void;
+  } = $props();
   let groups = $state<Group[]>([]),
     error = $state("");
+  $effect(() => {
+    onContentChange?.(groups.length > 0 || Boolean(error));
+  });
   let generation = 0;
   $effect(() => {
     const w = workspaceId,
@@ -21,7 +32,7 @@
     void (async () => {
       try {
         let cursor: string | null = null;
-        const all: Group[] = [];
+        let all: Group[] = [];
         do {
           const q: URLSearchParams = new URLSearchParams({
             ...(s ? { skillId: s } : {}),
@@ -32,7 +43,7 @@
             groups: Group[];
             nextCursor: string | null;
           }>(w, `?${q}`);
-          all.push(...r.groups);
+          all = mergeGroupPages(all, r.groups);
           cursor = r.nextCursor;
         } while (cursor);
         if (request === generation) groups = all;

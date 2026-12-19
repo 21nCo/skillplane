@@ -484,3 +484,80 @@ it("traverses every page of groups and of an archived group's skills and members
     ).sort(),
   ).toEqual([...userIds].sort());
 });
+
+it("lists groups by case-insensitive name with a cursor that survives a boundary rename", async () => {
+  const base = `/api/v1/workspaces/${owner.workspaceId}/groups`;
+  const tag = `Order ${crypto.randomUUID().slice(0, 8)}`;
+  // A skill assigned only to these groups scopes the list to them.
+  const skillId = await createSkill(
+    `order-${crypto.randomUUID().slice(0, 8)}`,
+    "private",
+  );
+  const gamma = await createGroup(`${tag} gamma`);
+  const alpha = await createGroup(`${tag} Alpha`);
+  const beta = await createGroup(`${tag} beta`);
+  // The longest name, in multi-byte characters, sorts before gamma, so its page
+  // returns a cursor longer than other group pages accept, and the next page
+  // must still be reachable with it.
+  const wide = await createGroup(`${tag} f${"ü".repeat(120 - tag.length - 2)}`);
+  for (const group of [gamma, alpha, beta, wide]) await assignSkill(group.id, skillId);
+  const scoped = `${base}?skillId=${encodeURIComponent(skillId)}`;
+  interface Page {
+    groups: { id: string; name: string }[];
+    nextCursor: string | null;
+  }
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  let wideCursor = "";
+  do {
+    const page: Page = await data<Page>(
+      await app.request(
+        `${scoped}&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        { headers: sessionHeaders(owner) },
+      ),
+    );
+    seen.push(...page.groups.map((g) => g.id));
+    cursor = page.nextCursor;
+    if (page.groups[0]?.id === wide.id) wideCursor = cursor ?? "";
+    if (cursor) expect(cursor.length).toBeLessThanOrEqual(1024);
+    expect(seen.length).toBeLessThanOrEqual(4);
+  } while (cursor);
+  expect(seen).toEqual([alpha.id, beta.id, wide.id, gamma.id]);
+  expect(wideCursor.length).toBeGreaterThan(200);
+
+  // Renaming the boundary group after the first page neither repeats nor skips
+  // the groups that follow it.
+  const first = await data<Page>(
+    await app.request(`${scoped}&limit=2`, { headers: sessionHeaders(owner) }),
+  );
+  expect(first.groups.map((g) => g.id)).toEqual([alpha.id, beta.id]);
+  await data(
+    await app.request(`${base}/${encodeURIComponent(beta.id)}`, {
+      method: "PATCH",
+      headers: sessionHeaders(owner, { "content-type": "application/json" }),
+      body: JSON.stringify({
+        expectedRevision: beta.revision,
+        archived: false,
+        name: `${tag} aardvark`,
+      }),
+    }),
+  );
+  const rest = await data<Page>(
+    await app.request(
+      `${scoped}&limit=10&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
+      { headers: sessionHeaders(owner) },
+    ),
+  );
+  expect(rest.groups.map((g) => g.id)).toEqual([wide.id, gamma.id]);
+  expect(rest.nextCursor).toBeNull();
+
+  for (const bad of ["not a cursor", "x".repeat(1025), beta.id])
+    expect(
+      (
+        await app.request(`${scoped}&cursor=${encodeURIComponent(bad)}`, {
+          headers: sessionHeaders(owner),
+        })
+      ).status,
+      bad,
+    ).toBe(400);
+});

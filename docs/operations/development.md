@@ -151,7 +151,10 @@ verifies the destination key, size, and object ETag. The command is idempotent
 and never deletes objects from either bucket. It creates and verifies the private
 development bucket when necessary. The production token must grant read-only
 access to `skillplane-skill-bundles`; the development token remains responsible
-for the target bucket, and the command rejects a shared token.
+for the target bucket, and the command rejects a shared token. Every write and
+inventory request goes to the bucket in `CLOUDFLARE_ACCOUNT_ID` with the
+development token, after the [token account check](#development-token-account-check)
+has proved the token reaches only that account.
 
 `deploy:dev` creates the private development R2 bucket if necessary, builds the
 complete workspace, and deploys the app followed by MCP. It does not read
@@ -242,7 +245,8 @@ variable (`SKILLPLANE_CONTROL_DATABASE_URL`, `SKILLPLANE_CELL_<REGION>_DATABASE_
 or an entry of `SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES`. That variable lists
 production databases without credentials as `host[:port]/database` entries
 separated by commas or whitespace (the port defaults to `5432`); list every
-hostname that reaches a production database. The command refuses with
+hostname that reaches a production database. The command, like `deploy:dev:topology`, `db:prepare:dev:topology`, and
+`test:dev:oauth`, refuses with
 `PRODUCTION_ISOLATION_UNCONFIGURED` before reading any URL whenever the variable is
 empty, locally and in CI, because the production URL variables are usually absent
 from `.env.development.local` and would otherwise be compared against nothing.
@@ -314,7 +318,7 @@ the migration and deploy steps, so each step runs the
 The variable `SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES` (org or `dev`
 environment) must list the production control and cell database identities as
 `host[:port]/database` with canonical hosts, never URLs or credentials; the
-migration step refuses to run without it. The `dev` environment must provide:
+migration and deploy steps refuse to run without it. The `dev` environment must provide:
 
 - Secrets: `SKILLPLANE_DEV_CONTROL_DATABASE_URL`, `SKILLPLANE_DEV_DATABASE_URL`,
   `SKILLPLANE_DEV_USEAST_DATABASE_URL`, `SKILLPLANE_DEV_EUWEST_DATABASE_URL`,

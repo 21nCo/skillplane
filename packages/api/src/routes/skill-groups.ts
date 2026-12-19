@@ -1,4 +1,9 @@
-import { DomainError, SkillGroupService, groupPage } from "@skillplane/domain";
+import {
+  DomainError,
+  GROUP_LIST_CURSOR_MAX,
+  SkillGroupService,
+  groupPage,
+} from "@skillplane/domain";
 import type { Hono, Context } from "hono";
 import type { ApiEnvironment } from "../context.js";
 import { success } from "../envelopes.js";
@@ -41,7 +46,11 @@ export function registerSkillGroupRoutes(app: Hono<ApiEnvironment>) {
         "Group state must be active or all",
         400,
       );
-    const page = groupPage(c.req.query("limit") ?? 50, c.req.query("cursor") ?? null);
+    const page = groupPage(
+      c.req.query("limit") ?? 50,
+      c.req.query("cursor") ?? null,
+      GROUP_LIST_CURSOR_MAX,
+    );
     const data = await new SkillGroupService(
       s.database.pool,
       s.controlDatabase.pool,

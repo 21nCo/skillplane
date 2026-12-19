@@ -5,7 +5,10 @@ import {
   developmentResource,
   verifiedDevelopmentCloudflareEnvironment,
 } from "./lib/development-deployment.mjs";
-import { developmentTopologyDatabases } from "./lib/development-topology-deployment.mjs";
+import {
+  assertProductionIsolationConfigured,
+  developmentTopologyDatabases,
+} from "./lib/development-topology-deployment.mjs";
 import { isMain } from "./lib/production-deployment.mjs";
 import { testLocalOAuth } from "./test-local-oauth.mjs";
 
@@ -16,7 +19,13 @@ export function developmentOAuthConfiguration(options = {}) {
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean);
-  const databases = options.databases ?? developmentTopologyDatabases();
+  let databases = options.databases;
+  if (!databases) {
+    // Fails closed before any URL is parsed when the production identities are
+    // missing, as `db:migrate:dev:topology` does.
+    assertProductionIsolationConfigured();
+    databases = developmentTopologyDatabases();
+  }
   return {
     databaseUrl: databases.control.url,
     issuer: developmentIssuer,
