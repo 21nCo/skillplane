@@ -12,6 +12,7 @@ export const config = {
   kit: "@skillplane/ui (packages/ui)",
   kitDirs: ["packages/ui/"],
   roots: ["app/src/"],
+  excludeDirs: [],
   baseRef: "refs/remotes/origin/dev",
 };
 
@@ -47,7 +48,8 @@ export function inScope(file) {
     sourceFile.test(file) &&
     !ignoredPath.test(file) &&
     config.roots.some((root) => file.startsWith(root)) &&
-    !config.kitDirs.some((dir) => file.startsWith(dir))
+    !config.kitDirs.some((dir) => file.startsWith(dir)) &&
+    !config.excludeDirs.some((dir) => file.startsWith(dir))
   );
 }
 
