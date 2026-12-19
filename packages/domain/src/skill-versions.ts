@@ -176,6 +176,7 @@ export class SkillVersionService {
     private readonly composition = new CompositionService(pool, storage),
   ) {}
 
+  /** Creates a candidate version whose bundle must match the existing artifact kind. */
   async createCandidate(options: {
     readonly skillId: string;
     readonly principal: Principal;
@@ -624,6 +625,7 @@ export class SkillVersionService {
     }
   }
 
+  /** Retrieves a version file using the parent artifact kind to validate its path. */
   async retrieveFile(options: {
     readonly skillId: string;
     readonly versionId: string;

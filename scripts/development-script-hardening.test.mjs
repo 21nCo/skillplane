@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { developmentBucket } from "./lib/development-deployment.mjs";
 import {
@@ -147,5 +149,58 @@ describe("r2:sync:dev writes only through the verified development environment",
         authorization: `Bearer ${developmentToken}`,
       },
     ]);
+  });
+
+  it("puts a missing bundle with the verified development token and account", async () => {
+    const bytes = Buffer.from("test bundle contents");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const key = `workspaces/test-workspace/skills/test-skill/bundles/sha256/${digest}.zip`;
+    const object = {
+      key,
+      size: bytes.byteLength,
+      etag: createHash("md5").update(bytes).digest("hex"), // R2 single-part ETag
+    };
+    const listing = accountListing([developmentAccountId]);
+    const inventoryUrl =
+      `https://api.cloudflare.com/client/v4/accounts/${developmentAccountId}` +
+      `/r2/buckets/${developmentBucket}/objects`;
+
+    const result = await withDevelopmentCloudflare(
+      {
+        fetch: async (url, init) => {
+          if (String(url) === inventoryUrl) {
+            return Response.json({ success: true, result: [object] });
+          }
+          return listing(url, init);
+        },
+      },
+      () =>
+        reconcileDevelopmentBundles({
+          targetEnvironment: {
+            CLOUDFLARE_API_TOKEN: "test-other-token",
+            CLOUDFLARE_ACCOUNT_ID: otherAccountId,
+          },
+          targetAccountId: otherAccountId,
+          references: [{ key, digest: `sha256:${digest}`, byteSize: bytes.byteLength }],
+          inventory: new Map(),
+          sourceEnvironment: {},
+          ensureTargetBucket: async () => undefined,
+          getSourceObject: async (_bucket, _key, path) => {
+            await writeFile(path, bytes);
+            return true;
+          },
+          putTargetObject: async (bucket, objectKey, body, environment, accountId) => {
+            assert.equal(bucket, developmentBucket);
+            assert.equal(objectKey, key);
+            assert.deepEqual(body, bytes);
+            assert.equal(environment.CLOUDFLARE_API_TOKEN, developmentToken);
+            assert.equal(environment.CLOUDFLARE_ACCOUNT_ID, developmentAccountId);
+            assert.equal(accountId, developmentAccountId);
+            return object;
+          },
+        }),
+    );
+
+    assert.equal(result.copied, 1);
   });
 });

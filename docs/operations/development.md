@@ -143,6 +143,10 @@ pnpm smoke:dev
 pnpm test:dev:oauth
 ```
 
+Before running `pnpm test:dev:oauth`, configure the control and regional database
+URLs and set `SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES` as described in
+[Three-cell gateway development topology](#three-cell-gateway-development-topology).
+
 Run `r2:sync:dev` after restoring or copying database data into development. It
 copies only immutable bundles referenced by the development database from the
 production bucket into the private development bucket. Before copying, it

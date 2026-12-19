@@ -71,6 +71,7 @@ describe("migration chain", () => {
       "0057_control_authfn_otp_email_index.sql",
       "0058_control_signup_from.sql",
       "0059_control_atomic_kv.sql",
+      "0060_regional_git_binding_status.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,

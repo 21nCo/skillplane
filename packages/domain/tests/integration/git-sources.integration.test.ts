@@ -115,8 +115,18 @@ describe("Git source persistence and recovery", () => {
       "import",
     );
     expect(await sources.provenance(owner, versionId)).toMatchObject({
-      commit_sha: "a".repeat(40),
-      skill_path: "skills/review",
+      commitSha: "a".repeat(40),
+      skillPath: "skills/review",
+    });
+    expect((await sources.get(owner, s.id)).bindings[0]?.status).toBe("imported");
+    await expect(
+      pool.query("UPDATE skill_source_bindings SET status=$1 WHERE source_id=$2", [
+        "unsupported",
+        s.id,
+      ]),
+    ).rejects.toMatchObject({
+      code: "23514",
+      constraint: "skill_source_bindings_status_check",
     });
     await expect(
       pool.query(
@@ -136,6 +146,7 @@ describe("Git source persistence and recovery", () => {
     const noop = await sources.preview({ ...m(), sourceId: s.id });
     expect(noop.plan[0]?.action).toBe("unchanged");
     await sources.apply({ ...m(), sourceId: s.id, runId: noop.id });
+    expect((await sources.get(owner, s.id)).bindings[0]?.status).toBe("unchanged");
     expect(
       (await pool.query("SELECT 1 FROM skill_versions WHERE skill_id=$1", [skillId]))
         .rowCount,
@@ -157,6 +168,7 @@ describe("Git source persistence and recovery", () => {
     expect(changed.plan[0]?.action).toBe("changed");
     const pending = await sources.apply({ ...m(), sourceId: s.id, runId: changed.id });
     expect(pending.results[0]?.status).toBe("pending_review");
+    expect((await sources.get(owner, s.id)).bindings[0]?.status).toBe("pending_review");
     expect(
       (await skills.get({ skillId, principal: owner })).currentPublishedVersionId,
     ).toBe(versionId);
@@ -173,6 +185,7 @@ describe("Git source persistence and recovery", () => {
     const missing = await sources.preview({ ...m(), sourceId: s.id });
     expect(missing.plan[0]?.action).toBe("missing");
     await sources.apply({ ...m(), sourceId: s.id, runId: missing.id });
+    expect((await sources.get(owner, s.id)).bindings[0]?.status).toBe("missing");
     expect((await skills.get({ skillId, principal: owner })).archivedAt).toBeNull();
     const current = (await sources.get(owner, s.id)).source;
     await sources.update({

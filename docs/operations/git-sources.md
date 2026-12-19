@@ -209,3 +209,6 @@ Under `/api/v1/workspaces/:workspaceId/sources`:
 Workspace members may read; owner/admin human sessions may write. Existing CSRF
 and workspace routing guards apply. Version provenance is available at
 `/api/v1/workspaces/:workspaceId/skills/:skillId/versions/:versionId/source`.
+It returns `provenance: null` for versions without a Git import, or a record with
+`versionId`, `workspaceId`, `sourceId`, `runId`, `repositoryUrl`, `commitSha`,
+`skillPath`, `bundleDigest`, and the ISO timestamp `importedAt`.

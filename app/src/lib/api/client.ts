@@ -89,3 +89,24 @@ export function apiErrorField(error: unknown): string | undefined {
 export function jsonBody(value: unknown): Pick<RequestInit, "body"> {
   return { body: JSON.stringify(value) };
 }
+
+export function workspaceResourceRequest<T>(
+  workspaceId: string,
+  resource: string,
+  path = "",
+  method = "GET",
+  body?: unknown,
+  idempotencyKey: string = crypto.randomUUID(),
+) {
+  return apiRequest<T>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/${resource}${path}`,
+    {
+      method,
+      headers: {
+        "x-skillplane-workspace-id": workspaceId,
+        "idempotency-key": idempotencyKey,
+      },
+      ...(body === undefined ? {} : jsonBody(body)),
+    },
+  );
+}

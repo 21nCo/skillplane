@@ -191,6 +191,7 @@ export class SkillSearchService {
     );
   }
 
+  /** Binds search cursors to the audience and normalized filters, including artifact kind. */
   private async executeSearch(
     options: {
       readonly query: string;

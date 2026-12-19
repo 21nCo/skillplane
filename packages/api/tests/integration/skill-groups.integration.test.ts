@@ -493,7 +493,7 @@ it("lists groups by case-insensitive name with a cursor that survives a boundary
     `order-${crypto.randomUUID().slice(0, 8)}`,
     "private",
   );
-  const gamma = await createGroup(`${tag} gamma`);
+  const gamma = await createGroup(`${tag} Gamma`);
   const alpha = await createGroup(`${tag} Alpha`);
   const beta = await createGroup(`${tag} beta`);
   // The longest name, in multi-byte characters, sorts before gamma, so its page
