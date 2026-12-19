@@ -217,6 +217,11 @@ function encodeListCursor(cursor: SkillListCursor): string {
   return encodeBase64Url(new TextEncoder().encode(stableJson(cursor)));
 }
 
+/**
+ * Checks the archive, visibility, group and kind filters. `listPage` checks the
+ * source filter separately. Older cursors without a kind can resume skill and
+ * all-kind listings.
+ */
 function parseListCursor(
   value: string,
   archive: SkillArchiveFilter,

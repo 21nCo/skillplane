@@ -26,6 +26,7 @@ const CANONICAL_MTIME = "1980-01-01T05:30:00";
 const REGULAR_FILE_MODE = 0o100644 << 16;
 const encoder = new TextEncoder();
 
+/** Validates either artifact kind and repacks it with normalized metadata and stable ZIP ordering. */
 export async function canonicalizeBundle(
   archiveBytes: Uint8Array,
 ): Promise<CanonicalBundle> {
@@ -97,9 +98,9 @@ export async function canonicalizeBundle(
 
 /**
  * Builds and validates a canonical bundle from an already-extracted file set.
- * `skill.json` is always regenerated from the immutable skill identity and the
- * resulting inventory, so a caller cannot smuggle metadata changes through a
- * file amendment.
+ * The artifact identity determines whether a root `AGENTS.md` is allowed.
+ * `skill.json` is regenerated from that identity and the resulting inventory
+ * so file amendments preserve the artifact metadata.
  */
 export async function canonicalizeBundleFiles(options: {
   readonly skill: BundleJsonIdentity;

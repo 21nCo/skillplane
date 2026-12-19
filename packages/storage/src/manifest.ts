@@ -84,11 +84,12 @@ export type BundleJson = SkillJson | InstructionsJson;
 export const ARTIFACT_KINDS = ["skill", "instructions"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
+/** Treats manifests without a kind discriminator as skills in both supported skill formats. */
 export function bundleKind(value: BundleJson): ArtifactKind {
   return "kind" in value ? value.kind : "skill";
 }
 
-/** The markdown document that carries a bundle's primary instructions. */
+/** Returns the root Markdown document for either kind. A v2 skill's verifier has its own entrypoint. */
 export function bundleEntrypoint(value: BundleJson): "SKILL.md" | "AGENTS.md" {
   return "kind" in value ? value.entrypoint : "SKILL.md";
 }
@@ -117,6 +118,7 @@ export type BundleJsonIdentity = BundleJson extends infer S
     : never
   : never;
 
+/** Rebuilds the manifest with the fields of its artifact kind and format version. */
 export function canonicalSkillJson(
   value: BundleJsonIdentity & {
     readonly files: readonly SkillFileManifestEntry[];
