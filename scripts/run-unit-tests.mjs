@@ -41,6 +41,7 @@ const localRuntimeTests = spawnSync(
     "scripts/topology-manifest.test.mjs",
     "scripts/topology-deployment.test.mjs",
     "scripts/datafn-ticket-keys.test.mjs",
+    "scripts/ui-kit-components.test.mjs",
   ],
   {
     cwd: repoRoot,
