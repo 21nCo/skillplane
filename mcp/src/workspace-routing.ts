@@ -170,6 +170,11 @@ function unroutedToolCallError(): McpRoutingError {
   );
 }
 
+/**
+ * Classifies the request before workspace lookup. A workspace tool call with no
+ * usable selector is unrouted, so the gateway can serve its validation error
+ * locally. A batch with workspace selectors must supply one for every message.
+ */
 export async function classifyMcpScope(request: Request): Promise<RoutedMcpScope> {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname.startsWith("/downloads/")) {
@@ -250,6 +255,7 @@ async function resolveWorkspaceId(
   );
 }
 
+/** Resolves each selector and requires every resolved route to share a workspace. */
 export async function resolveMcpWorkspaceBatch(
   scope: WorkspaceMcpScope | McpBatchScope,
   services: ApiServices,
@@ -285,6 +291,11 @@ export async function resolveMcpWorkspaceBatch(
   return { workspaceId, entries };
 }
 
+/**
+ * Checks the principal's access to the resolved workspace. Public reads can
+ * also proceed when the tool allows public access. Skill routes additionally
+ * require a published public projection for the routed skill.
+ */
 export async function authorizeMcpWorkspace(
   identity: McpIdentity,
   scope: WorkspaceMcpScope,
