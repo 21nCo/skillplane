@@ -1068,6 +1068,21 @@ test("@groups a member in no group gets a member-specific empty state", async ({
   ).toHaveCount(0);
 });
 
+test("@groups a whitespace-only member filter lists all active groups", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const name = `000 Unfiltered group ${crypto.randomUUID().slice(0, 8)}`;
+  await createGroup(page, name);
+
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/groups?memberId=%20`);
+  const nav = page.getByRole("navigation", { name: "Skill groups" });
+  await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(page.getByText("Showing only groups")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Clear member filter" })).toHaveCount(0);
+});
+
 test("@groups the skill overview labels groups apart from discovery tags", async ({
   context,
   page,
@@ -1088,12 +1103,29 @@ test("@groups the skill overview labels groups apart from discovery tags", async
   ).skill.id;
   const overview = `${harness.origin}/${harness.workspaceSlug}/skills/${slug}`;
   const groupsLabel = page.getByText("Groups", { exact: true });
+  const groupsPanel = page.locator("section.panel").filter({ has: groupsLabel });
   const tagsPanel = page
     .locator("section.panel")
     .filter({ has: page.getByText("Tags", { exact: true }) });
+  const groupsPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/groups`;
 
   // Without groups there is no Groups panel, and the tags empty state is about tags.
-  await page.goto(overview);
+  const [emptyGroups] = await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "GET" &&
+        url.pathname === groupsPath &&
+        url.searchParams.get("skillId") === skillId
+      );
+    }),
+    page.goto(overview),
+  ]);
+  expect(emptyGroups.ok()).toBe(true);
+  expect(await emptyGroups.json()).toMatchObject({
+    data: { groups: [], nextCursor: null },
+  });
+  await expect(groupsPanel).toHaveAttribute("aria-busy", "false");
   await expect(tagsPanel.getByText("No discovery tags")).toBeVisible();
   await expect(groupsLabel).toBeHidden();
 
@@ -1105,7 +1137,6 @@ test("@groups the skill overview labels groups apart from discovery tags", async
     `/groups/${encodeURIComponent(groupId)}/skills/${encodeURIComponent(skillId)}`,
   );
   await page.goto(overview);
-  const groupsPanel = page.locator("section.panel").filter({ has: groupsLabel });
   await expect(groupsLabel).toBeVisible();
   await expect(groupsPanel.getByRole("link", { name })).toBeVisible();
   await expect(tagsPanel.getByRole("link", { name })).toHaveCount(0);

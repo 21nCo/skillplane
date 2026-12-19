@@ -28,6 +28,7 @@
   let loadingMarkdown = $state(true);
   let loadedVersionId = $state<string | null>(null);
   let hasGroups = $state(false);
+  let loadingGroups = $state(true);
 
   async function loadMarkdown() {
     if (!workspace || !detail.skill || !detail.currentVersion) return;
@@ -171,14 +172,17 @@
 
       <!-- Groups are organizational, not discovery tags, so they keep their own
            label; the panel stays hidden while the skill is in no group. -->
-      <section class="panel" hidden={!hasGroups}>
+      <section class="panel" hidden={!hasGroups} aria-busy={loadingGroups}>
         <p class="label">Groups</p>
         <div class="tags">
           <GroupBadges
             workspaceId={detail.skill.workspaceId}
             skillId={detail.skill.id}
             workspaceSlug={page.params.workspaceSlug ?? ""}
-            onContentChange={(value) => (hasGroups = value)}
+            onContentChange={(hasContent, loading) => {
+              hasGroups = hasContent;
+              loadingGroups = loading;
+            }}
           />
         </div>
       </section>

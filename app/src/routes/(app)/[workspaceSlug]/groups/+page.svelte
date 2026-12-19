@@ -22,7 +22,7 @@
     workspace?.role === "admin" || workspace?.role === "owner",
   );
   // A member link (settings › members › View groups) scopes the list to one member.
-  const memberFilter = $derived(page.url.searchParams.get("memberId") ?? "");
+  const memberFilter = $derived(page.url.searchParams.get("memberId")?.trim() ?? "");
   // The filtered member's name for the filter indicator, or null while unknown.
   let memberFilterLabel = $state<string | null>(null);
   // The filter status region is always in the page and filled only after mount,
@@ -90,7 +90,7 @@
   async function load(more = false) {
     if (!workspace) return;
     const t = token(workspace.id),
-      memberId = page.url.searchParams.get("memberId") ?? "",
+      memberId = memberFilter,
       archived = includeArchived,
       generation = ++listGeneration;
     const current = () => inNavigation(t) && generation === listGeneration;
@@ -275,15 +275,14 @@
     // Member changes can move this group into or out of a member-filtered list.
     await settleAll([
       kind === "skills" ? loadSkills() : loadMembers(),
-      ...(kind === "members" && page.url.searchParams.get("memberId") ? [load()] : []),
+      ...(kind === "members" && memberFilter ? [load()] : []),
     ]);
   }
   // Name the filtered member from the workspace roster. The lookup is best-effort:
   // without it (or for a user no longer in the workspace) the indicator uses a
   // generic label, and the filtered list itself is unaffected.
   async function labelMemberFilter(t: Token) {
-    // The list API trims identifier filters, so match the trimmed value too.
-    const memberId = (page.url.searchParams.get("memberId") ?? "").trim();
+    const memberId = memberFilter;
     if (!memberId) return;
     try {
       const r = await apiRequest<{ members: Member[] }>(
@@ -297,9 +296,7 @@
     }
   }
   $effect(() => {
-    const key = workspace
-      ? `${workspace.id}:${page.url.searchParams.get("memberId") ?? ""}`
-      : "";
+    const key = workspace ? `${workspace.id}:${memberFilter}` : "";
     if (!workspace || loaded === key) return;
     const workspaceId = workspace.id;
     // Reset and reload without subscribing this effect to the state it writes.
