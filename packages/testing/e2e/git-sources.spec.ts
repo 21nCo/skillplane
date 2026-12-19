@@ -294,6 +294,19 @@ for (const fail of [false, true] as const) {
   });
 }
 
+test("@sources reports an unavailable workspace after workspace discovery", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.goto(`${harness.origin}/test-missing-workspace/sources`);
+  await expect(
+    page.getByText("This workspace is unavailable.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Loading Git sources…", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No Git sources" })).toHaveCount(0);
+});
+
 test("@sources displays provenance only when present with the heading level for each page", async ({
   context,
   page,
@@ -307,8 +320,11 @@ test("@sources displays provenance only when present with the heading level for 
       response.url().includes(sourcePath) && response.url().endsWith("/source"),
   );
   await page.goto(skillPath);
-  expect((await manualResponse).ok()).toBe(true);
+  const response = await manualResponse;
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({ ok: true, data: { provenance: null } });
   await expect(panel).toHaveCount(0);
+  await expect(page.getByText("Source provenance could not be loaded")).toHaveCount(0);
 
   const commitSha = "a".repeat(40);
   await page.route(`**${sourcePath}*/source`, async (route) => {

@@ -281,7 +281,7 @@ export class GitSourceService {
     if (!r.rows[0]) throw new DomainError("NOT_FOUND", "Source was not found", 404);
     return r.rows[0];
   }
-  /** Pages workspace sources in ID order, with the cursor scoped to that workspace. */
+  /** Pages sources within the workspace using the last returned source ID as the cursor. */
   async list(p: Principal, cursor: string | null = null) {
     authorize(p, "skills:read");
     if (cursor && cursor.length > 200)
