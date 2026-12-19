@@ -10,6 +10,7 @@
     session,
     workspaceName,
     theme,
+    element = $bindable(),
     onOpenNavigation,
     onOpenCommands,
     onToggleTheme,
@@ -18,6 +19,7 @@
     session: BrowserSession;
     workspaceName: string;
     theme: Theme;
+    element?: HTMLElement;
     onOpenNavigation: () => void;
     onOpenCommands: () => void;
     onToggleTheme: () => void;
@@ -44,7 +46,7 @@
   ] as const satisfies readonly DropdownItem[]);
 </script>
 
-<header>
+<header bind:this={element}>
   <div class="mobile-menu">
     <IconButton label="Open navigation" onclick={onOpenNavigation}>
       <ListIcon weight="bold" />

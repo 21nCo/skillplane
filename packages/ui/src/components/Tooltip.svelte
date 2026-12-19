@@ -1,3 +1,13 @@
+<script module lang="ts">
+  import { getContext, setContext } from "svelte";
+
+  const tooltipTopBoundary = Symbol();
+
+  export function setTooltipTopBoundary(getBoundary: () => HTMLElement | undefined) {
+    setContext(tooltipTopBoundary, getBoundary);
+  }
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -12,6 +22,9 @@
     children?: Snippet;
   } = $props();
 
+  const getTopBoundary = getContext<(() => HTMLElement | undefined) | undefined>(
+    tooltipTopBoundary,
+  );
   const id = $props.id();
   let trigger: HTMLSpanElement;
   let popup: HTMLSpanElement;
@@ -25,21 +38,35 @@
 
     const element = popup;
     const triggerElement = trigger;
+    const header = getTopBoundary?.();
+    const topBoundary = header?.contains(triggerElement) ? undefined : header;
+    let intersects = false;
     const nativePopover = "showPopover" in HTMLElement.prototype;
     element.style.visibility = "hidden";
     if (nativePopover) element.showPopover();
 
     function position() {
       const anchor = triggerElement.getBoundingClientRect();
+      const viewport = document.documentElement;
+      const contentTop = Math.max(0, topBoundary?.getBoundingClientRect().bottom ?? 0);
+      const contentBottom = viewport.clientHeight;
+      const visible =
+        intersects &&
+        contentTop < contentBottom &&
+        anchor.bottom > contentTop &&
+        anchor.top < contentBottom;
+      element.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
       const { width, height } = element.getBoundingClientRect();
       const left = anchor.left + (anchor.width - width) / 2;
-      const viewport = document.documentElement;
       const rightLimit = viewport.clientWidth - width;
       element.style.left = `clamp(var(--sp-space-4), ${String(left)}px, calc(${String(rightLimit)}px - var(--sp-space-4)))`;
-      const availableBelow = viewport.clientHeight - anchor.bottom;
-      const above = anchor.top >= height || anchor.top > availableBelow;
+      const availableAbove = anchor.top - contentTop;
+      const availableBelow = contentBottom - anchor.bottom;
+      const above = availableAbove >= height || availableAbove > availableBelow;
       const preferredTop = above ? anchor.top - height : anchor.bottom;
-      const top = Math.max(0, Math.min(preferredTop, viewport.clientHeight - height));
+      const top = Math.max(contentTop, Math.min(preferredTop, contentBottom - height));
       element.style.top = `${String(top)}px`;
     }
 
@@ -51,10 +78,10 @@
     const observer = new ResizeObserver(position);
     observer.observe(triggerElement);
     observer.observe(element);
+    if (topBoundary) observer.observe(topBoundary);
     const intersection = new IntersectionObserver(([entry]) => {
-      const visible = entry?.isIntersecting === true;
-      if (visible) position();
-      element.style.visibility = visible ? "visible" : "hidden";
+      intersects = entry?.isIntersecting === true;
+      position();
     });
     intersection.observe(triggerElement);
     window.addEventListener("scroll", position, true);

@@ -8,6 +8,7 @@
     Skeleton,
     applyAppearance,
     isTheme,
+    setTooltipTopBoundary,
     type CommandItem,
     type Theme,
   } from "@skillplane/ui";
@@ -38,6 +39,9 @@
   let commandsOpen = $state(false);
   let theme = $state<Theme>("dark");
   let initialized = $state(false);
+  let topbar = $state<HTMLElement>();
+
+  setTooltipTopBoundary(() => topbar);
 
   const commands: readonly CommandItem[] = [
     {
@@ -146,6 +150,7 @@
     {/if}
     <div class="content" inert={navigationOpen ? true : undefined}>
       <Topbar
+        bind:element={topbar}
         {session}
         workspaceName={workspaces.active?.name ?? "Skillplane"}
         {theme}

@@ -289,13 +289,13 @@ test("@audit preserves date constraints and request ID focus on mobile", async (
   await authenticate(context);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${harness.origin}/${harness.workspaceSlug}/audit`);
-  await expect(page.getByText("13 audit events")).toBeVisible();
 
   const requestId = "request:browser-observability:amendment";
   const request = page
     .locator("code.request-id")
     .filter({ hasText: requestId })
     .locator("..");
+  await expect(request).toBeVisible();
   await request.focus();
   const tooltip = request.getByRole("tooltip");
   await expect(tooltip).toHaveText(requestId);
@@ -431,4 +431,44 @@ test("@audit hides a focused request ID tooltip when its row scrolls out of view
   await page.evaluate((top) => window.scrollTo(0, top), scrollTop);
   await expect(tooltip).toHaveText(requestId);
   await expect(request).toBeFocused();
+});
+
+test("@audit keeps the mobile Account header clear of a focused request tooltip", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/audit`);
+
+  const requestId = "request:browser-observability:amendment";
+  const request = page.locator(".request-id-trigger").filter({ hasText: requestId });
+  const account = page.getByRole("button", { name: "Account", exact: true });
+  const header = page.locator("header").filter({ has: account });
+  await request.focus();
+  const tooltip = request.getByRole("tooltip");
+  await expect(tooltip).toHaveText(requestId);
+
+  const headerBottom = await header.evaluate(
+    (element) => element.getBoundingClientRect().bottom,
+  );
+  await request.evaluate((element, bottom) => {
+    window.scrollBy(0, element.getBoundingClientRect().top - bottom - 1);
+  }, headerBottom);
+  await expect
+    .poll(() => tooltip.evaluate((element) => element.getBoundingClientRect().top))
+    .toBeGreaterThanOrEqual(headerBottom);
+
+  await request.evaluate((element, bottom) => {
+    const { top, height } = element.getBoundingClientRect();
+    window.scrollBy(0, top - (bottom - height) / 2);
+  }, headerBottom);
+  await expect
+    .poll(() => request.evaluate((element) => element.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(headerBottom);
+  await expect(tooltip).toBeHidden();
+  await expect(request).toBeFocused();
+
+  await account.click();
+  await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
 });
