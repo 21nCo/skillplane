@@ -18,6 +18,28 @@ describe("skill group validation and authorization", () => {
     for (const n of [0, 101, 1.5, NaN]) expect(() => groupPage(n)).toThrow();
     expect(() => groupPage(20, {})).toThrow();
   });
+  it("accepts no skill identifiers and reports the maximum for oversized requests", async () => {
+    const pool = {
+      query() {
+        throw Error("Storage touched");
+      },
+    } as unknown as Pool;
+    const groups = new SkillGroupService(pool);
+    const principal: Principal = {
+      kind: "user",
+      role: "viewer",
+      actorId: "test-user",
+      userId: "test-user",
+      sessionId: "test-session",
+      workspaceId: "test-workspace",
+    };
+    await expect(groups.skillGroups(principal, [])).resolves.toEqual({ skills: [] });
+    const tooManyIds = Array.from({ length: 101 }, (_, i) => `test-skill-${i}`);
+    await expect(groups.skillGroups(principal, tooManyIds)).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      message: "Request groups for up to 100 skill identifiers",
+    });
+  });
   it("denies writes before touching storage for viewers, editors, and service credentials", async () => {
     const pool = {
       query() {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { groupRequest, mergeGroupPages, type Group } from "./api.js";
+  import { appendGroupPage, groupRequest, type Group } from "./api.js";
   let {
     workspaceId,
     skillId,
@@ -12,14 +12,14 @@
     skillId?: string;
     userId?: string;
     workspaceSlug: string;
-    // Called with whether there are badges or a load error to show, so a caller
-    // can hide the surrounding labelled panel when there is nothing in it.
-    onContentChange?: (hasContent: boolean) => void;
+    // The surrounding panel uses these values for its visibility and busy state.
+    onContentChange?: (hasContent: boolean, loading: boolean) => void;
   } = $props();
   let groups = $state<Group[]>([]),
-    error = $state("");
+    error = $state(""),
+    loading = $state(true);
   $effect(() => {
-    onContentChange?.(groups.length > 0 || Boolean(error));
+    onContentChange?.(groups.length > 0 || Boolean(error), loading);
   });
   let generation = 0;
   $effect(() => {
@@ -27,12 +27,13 @@
       s = skillId,
       u = userId;
     const request = ++generation;
+    loading = true;
     error = "";
     groups = [];
     void (async () => {
       try {
         let cursor: string | null = null;
-        let all: Group[] = [];
+        const all = new Map<string, Group>();
         do {
           const q: URLSearchParams = new URLSearchParams({
             ...(s ? { skillId: s } : {}),
@@ -43,12 +44,14 @@
             groups: Group[];
             nextCursor: string | null;
           }>(w, `?${q}`);
-          all = mergeGroupPages(all, r.groups);
+          appendGroupPage(all, r.groups);
           cursor = r.nextCursor;
         } while (cursor);
-        if (request === generation) groups = all;
+        if (request === generation) groups = [...all.values()];
       } catch {
         if (request === generation) error = "Groups could not be loaded";
+      } finally {
+        if (request === generation) loading = false;
       }
     })();
     return () => {

@@ -196,7 +196,7 @@ export class SkillGroupService {
     if (ids.length > 100 || ids.some((id) => !id || id.length > 200))
       throw new DomainError(
         "VALIDATION_FAILED",
-        "Request groups for 1–100 skill identifiers",
+        "Request groups for up to 100 skill identifiers",
         400,
       );
     const r = ids.length

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { groupRequest, mergeGroupPages, type Group } from "$lib/groups/api.js";
+  import { appendGroupPage, groupRequest, type Group } from "$lib/groups/api.js";
   import { sourceRequest, type Source } from "$lib/sources/api.js";
   import { untrack } from "svelte";
   import { SvelteURLSearchParams } from "svelte/reactivity";
@@ -150,17 +150,17 @@
     await tracked(async () => {
       try {
         let cursor: string | null = null;
-        let all: Group[] = [];
+        const all = new Map<string, Group>();
         do {
           const r: { groups: Group[]; nextCursor: string | null } = await groupRequest<{
             groups: Group[];
             nextCursor: string | null;
           }>(workspaceId, cursor ? `?cursor=${encodeURIComponent(cursor)}` : "");
           if (generation !== optionsGeneration) return;
-          all = mergeGroupPages(all, r.groups);
+          appendGroupPage(all, r.groups);
           cursor = r.nextCursor;
         } while (cursor);
-        groups = all;
+        groups = [...all.values()];
       } catch {
         if (generation === optionsGeneration)
           groupsError = "Groups could not be loaded";
