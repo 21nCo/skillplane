@@ -8,4 +8,4 @@
 
 ## UI components
 
-Build every control in `app/src` from `@skillplane/ui` (`packages/ui`): no raw `<button>`, `<input>`, `<select>` or `<textarea>`, native `title=` tooltips, arbitrary `text-[..]` sizes or `z-[..]` values, or hand-rolled portals and overlays. `pnpm ui-kit:check` (part of `pnpm lint:design-system` and the `ui-kit-components` pull request job) blocks new ones against the merge base with `origin/dev`; `pnpm ui-kit:report` lists existing ones. Mark a genuine exception with `ui-kit-exempt: <reason>` on the line or the line above.
+Build every control in `app/src` from `@skillplane/ui` (`packages/ui`): no raw `<button>`, `<input>`, `<select>` or `<textarea>`, native `title=` tooltips, arbitrary `text-[..]` sizes or `z-[..]` values, or hand-rolled portals and overlays. `pnpm ui-kit:check` (part of `pnpm lint:design-system` and the `ui-kit-components` pull request job) blocks new ones against the merge base with `origin/dev`; `pnpm ui-kit:report` lists existing ones. Mark a genuine exception with a `ui-kit-exempt: <reason>` comment on the line, on the line above, or inside the tag; it covers that line, the next line and the whole tag.

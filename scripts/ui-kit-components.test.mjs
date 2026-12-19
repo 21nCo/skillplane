@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -100,6 +100,82 @@ test("flags raw controls and title tooltips in TSX markup", () => {
     ),
     ["2 raw-control", "2 title-tooltip"],
   );
+});
+
+test("skips element names inside attribute values, expressions and comments", () => {
+  const source = [
+    '<Button title={"Use <input> for uploads"} label="<select>" />',
+    '<p>{"<button>"} {"<textarea>"}</p>',
+    '<!-- <div class="z-[1000] fixed inset-0"></div> -->',
+    "<script>",
+    "  /**",
+    '   * document.createElement("input") and text-[13px]',
+    "   */",
+    "  // document.body.appendChild(node)",
+    "  pipWindow.document.body.append(player);",
+    "</script>",
+    "",
+  ].join("\n");
+  assert.deepEqual(scanSource(`${app}Text.svelte`, source).violations, []);
+});
+
+test("reads attributes past quoted braces and finds overlays across lines", () => {
+  const source = [
+    "<span",
+    '  data-label={"}"}',
+    '  title="Help"',
+    ">x</span>",
+    '<div class={cn("fixed", "inset-0")}></div>',
+    "<div",
+    '  class="fixed',
+    "    bg-black/40",
+    '    inset-0"',
+    "></div>",
+    "",
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(`${app}Tags.svelte`, source).violations.map(
+      ({ line, rule }) => `${line} ${rule}`,
+    ),
+    ["3 title-tooltip", "5 hand-rolled-overlay", "6 hand-rolled-overlay"],
+  );
+});
+
+test("an escape comment covers a whole tag and counts once", () => {
+  const source = [
+    "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
+    "<span",
+    '  class="truncate z-[5]"',
+    "  title={name}",
+    ">{name}</span>",
+    "<!-- ui-kit-exempt: native file picker -->",
+    '<input type="file" /><button>Send</button>',
+    "<script>",
+    '  const note = "ui-kit-exempt: not a comment"; document.createElement("button");',
+    "</script>",
+    "",
+  ].join("\n");
+  const result = scanSource(`${app}Escape.svelte`, source);
+  assert.equal(result.escapes, 2);
+  assert.deepEqual(
+    result.violations.map(({ line, rule }) => `${line} ${rule}`),
+    ["9 raw-control"],
+  );
+});
+
+test("an unstaged move keeps its existing violations", () => {
+  const { cwd, base } = repoWith({
+    [`${app}Before.svelte`]: "<button>a</button>\n<select></select>\n",
+  });
+  try {
+    renameSync(
+      path.join(cwd, `${app}Before.svelte`),
+      path.join(cwd, `${app}After.svelte`),
+    );
+    assert.deepEqual(checkNewViolations(cwd, base), []);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("an inline escape with a reason exempts its line and the next", () => {
