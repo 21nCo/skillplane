@@ -24,11 +24,13 @@
     if (!open) return;
 
     const element = popup;
+    const triggerElement = trigger;
     const nativePopover = "showPopover" in HTMLElement.prototype;
+    element.style.visibility = "hidden";
     if (nativePopover) element.showPopover();
 
     function position() {
-      const anchor = trigger.getBoundingClientRect();
+      const anchor = triggerElement.getBoundingClientRect();
       const { width, height } = element.getBoundingClientRect();
       const left = anchor.left + (anchor.width - width) / 2;
       const viewport = document.documentElement;
@@ -47,14 +49,22 @@
 
     position();
     const observer = new ResizeObserver(position);
-    observer.observe(trigger);
+    observer.observe(triggerElement);
     observer.observe(element);
+    const intersection = new IntersectionObserver(([entry]) => {
+      const visible = entry?.isIntersecting === true;
+      if (visible) position();
+      element.style.visibility = visible ? "visible" : "hidden";
+    });
+    intersection.observe(triggerElement);
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
     document.addEventListener("keydown", dismiss);
 
     return () => {
       observer.disconnect();
+      intersection.disconnect();
+      intersection.takeRecords();
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("resize", position);
       document.removeEventListener("keydown", dismiss);

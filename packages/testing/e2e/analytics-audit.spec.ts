@@ -408,3 +408,27 @@ test("@audit anchors the desktop tooltip to the request ID row", async ({
   await request.focus();
   await expect(request.getByRole("tooltip")).toHaveText(requestId);
 });
+
+test("@audit hides a focused request ID tooltip when its row scrolls out of view", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/audit`);
+
+  const requestId = "request:browser-observability:amendment";
+  const request = page.locator(".request-id-trigger").filter({ hasText: requestId });
+  await request.focus();
+  const tooltip = request.getByRole("tooltip");
+  await expect(tooltip).toHaveText(requestId);
+
+  const scrollTop = await page.evaluate(() => window.scrollY);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(tooltip).toBeHidden();
+  await expect(request).toBeFocused();
+
+  await page.evaluate((top) => window.scrollTo(0, top), scrollTop);
+  await expect(tooltip).toHaveText(requestId);
+  await expect(request).toBeFocused();
+});
