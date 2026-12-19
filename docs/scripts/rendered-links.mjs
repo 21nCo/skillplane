@@ -136,33 +136,42 @@ export async function startLocalWorker({
       if (Date.now() > killAt) signalGroup("SIGKILL");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    if (groupAlive()) signalGroup("SIGKILL");
   };
   // Until the caller has the Worker (and its own cleanUpOnSignal), an interrupt during
-  // startup stops the group here.
-  const removeStartupHandlers = cleanUpOnSignal(stop);
+  // startup stops the group here; startup then waits for the handler's exit.
+  let interrupted = false;
+  const removeStartupHandlers = cleanUpOnSignal(async () => {
+    interrupted = true;
+    await stop();
+  });
+  // Never settles: the signal handler ends the process once the Worker has stopped.
+  const waitForInterruptExit = () => new Promise((resolve) => void resolve);
+  const failStartup = async (message) => {
+    await stop();
+    if (interrupted) await waitForInterruptExit();
+    removeStartupHandlers();
+    throw new Error(`${message}:\n${output}`);
+  };
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      removeStartupHandlers();
-      await stop();
-      throw new Error(`wrangler dev exited early:\n${output}`);
-    }
+    if (interrupted) await waitForInterruptExit();
+    if (child.exitCode !== null) return failStartup("wrangler dev exited early");
     try {
       const response = await fetch(origin + readyPath, {
         redirect: "manual",
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       await response.body?.cancel();
+      if (interrupted) await waitForInterruptExit();
       removeStartupHandlers();
       return { origin, stop };
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
-  removeStartupHandlers();
-  await stop();
-  throw new Error(`wrangler dev did not answer within ${timeoutMs} ms:\n${output}`);
+  return failStartup(`wrangler dev did not answer within ${timeoutMs} ms`);
 }
 
 /**
