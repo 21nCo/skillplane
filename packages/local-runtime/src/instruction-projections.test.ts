@@ -2,7 +2,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -10,9 +9,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   InstructionProjections,
@@ -29,21 +27,15 @@ import {
   type InstructionRecord,
   type InstructionStatus,
 } from "./index.js";
+import { instructionFixtures, publish, sha } from "./instruction-test-helpers.js";
 
-const resources: { root: string; stores: LocalStore[] }[] = [];
 /** Undoes permission changes before the temporary roots are removed. */
 const restores: (() => void)[] = [];
+const createFixture = instructionFixtures("skillplane-instr-");
 afterEach(() => {
   for (const restore of restores.splice(0)) restore();
-  vi.unstubAllEnvs();
-  for (const { root, stores } of resources.splice(0)) {
-    for (const store of stores) store.close();
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
-const sha = (text: string | Uint8Array) =>
-  `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const v1 = "# Global agents\n\nUse the composio CLI when no connector exists.\n";
 const v2 = `${v1}\nTry every ACTIVE account per provider.\n`;
 const request: CreateRequest = {
@@ -64,76 +56,7 @@ function fixture(
     { adapter: "codex", artifact: "global-agents" },
   ],
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-instr-")));
-  const home = join(root, "home");
-  mkdirSync(home);
-  vi.stubEnv("HOME", home);
-  const state = join(root, "home", ".skillplane");
-  const store = new LocalStore(state);
-  const resource = { root, stores: [store] };
-  resources.push(resource);
-  const runtime = new Runtime(store);
-  const project = join(root, "project");
-  mkdirSync(project);
-  const context = runtime.setup(project, "Personal");
-  runtime.configure(project, { ...context, instructions });
-  const provider = new LocalWorkspaceProvider(store, context.primary.id);
-  const claude = join(home, ".claude", "CLAUDE.md");
-  const codex = join(home, ".codex", "AGENTS.md");
-  /** A second connection to the same state, as another Skillplane process has. */
-  const reopen = () => {
-    const other = new LocalStore(state);
-    resource.stores.push(other);
-    return other;
-  };
-  return { root, home, store, runtime, project, provider, claude, codex, reopen };
-}
-
-async function publish(
-  provider: LocalWorkspaceProvider,
-  skillId: string,
-  text: string,
-): Promise<void> {
-  const current = await provider.retrieve(skillId);
-  const amended = await provider.amend({
-    skillId,
-    baseVersionId: current.version.id,
-    proposedBump: "minor",
-    idempotencyKey: randomUUID(),
-    changes: [
-      {
-        operation: "replace",
-        path: "AGENTS.md",
-        expectedSha256: sha(requireValue(current.bundle.files.get("AGENTS.md"))).slice(
-          7,
-        ),
-        content: text,
-      },
-    ],
-    learning: {
-      summary: "Update global instructions",
-      observation: "Accounts were skipped",
-      rationale: "Try each active account",
-      confidence: "high",
-      evidence: [],
-      evidenceUnavailableReason: "Editorial update",
-      validation: [],
-      validationNotRunReason: "No executable change",
-    },
-  });
-  const rows = (await provider.candidates(skillId)) as {
-    reviewId: string;
-    expectedUpdatedAt: string;
-  }[];
-  const row = requireValue(rows.find((r) => r.reviewId === amended.versionId));
-  await provider.decide(
-    skillId,
-    amended.versionId,
-    row.expectedUpdatedAt,
-    true,
-    "Reviewed",
-    randomUUID(),
-  );
+  return createFixture(instructions);
 }
 
 const record = (store: LocalStore, path: string) =>
@@ -694,8 +617,10 @@ describe("instruction file projection", () => {
     });
 
     describe("a temp file stays named by durable state until it is unlinked", () => {
-      const cleanups = (f: ReturnType<typeof fixture>) =>
-        f.store.entries("instruction-cleanup:");
+      const cleanups = (f: ReturnType<typeof fixture>) => [
+        ...f.store.entries("instruction-cleanup:"),
+        ...f.store.entries("instruction-guarded-cleanup:"),
+      ];
       /** Stops at the unlink of a retired temp file, as a kill there would. */
       const killedAtDiscard = (f: ReturnType<typeof fixture>) =>
         new Projections(f.store, (point) => {

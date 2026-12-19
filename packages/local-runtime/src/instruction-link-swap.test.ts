@@ -3,50 +3,39 @@ import {
   linkSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  InstructionProjections,
-  LocalStore,
-  LocalWorkspaceProvider,
   Projections,
-  Runtime,
   requireValue,
   type InstructionRecord,
   type ProjectionFault,
 } from "./index.js";
 import { directoryIdentity, writeAtomic } from "./files.js";
+import {
+  approve,
+  claudeInstructionFixtures,
+  original,
+  publish,
+  sha,
+} from "./instruction-test-helpers.js";
 
 // Another program running as the same user swaps a link or a directory under
 // an instructions target while Skillplane works on it. Hard links and
 // symlinks are POSIX here; Windows targets are out of scope.
 const posix = process.platform !== "win32";
 
-const sha = (text: string | Uint8Array) =>
-  `sha256:${createHash("sha256").update(text).digest("hex")}`;
-const original = "# My agents file\n\nAlways run the tests.\n";
 const v2 = "# Global agents\n\nPrefer small commits.\n";
 const sentinelText = "sentinel: not Skillplane's file\n";
-const roots: { root: string; store: LocalStore }[] = [];
-afterEach(() => {
-  vi.unstubAllEnvs();
-  for (const { root, store } of roots.splice(0)) {
-    store.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const createFixture = claudeInstructionFixtures("skillplane-swap-");
 
 /**
  * A temporary HOME with a Claude instructions file and, outside the target's
@@ -54,27 +43,8 @@ afterEach(() => {
  * tempt a write: the files a swapped link or directory points at.
  */
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-swap-")));
-  const home = join(root, "home");
-  mkdirSync(home);
-  vi.stubEnv("HOME", home);
-  const store = new LocalStore(join(home, ".skillplane"));
-  roots.push({ root, store });
-  const runtime = new Runtime(store);
-  const project = join(root, "project");
-  mkdirSync(project);
-  const context = runtime.setup(project, "Personal");
-  runtime.configure(project, {
-    ...context,
-    instructions: [{ adapter: "claude", artifact: "global-agents" }],
-  });
-  const provider = new LocalWorkspaceProvider(store, context.primary.id);
-  const claude = join(home, ".claude", "CLAUDE.md");
-  mkdirSync(dirname(claude));
-  writeFileSync(claude, original);
-  chmodSync(claude, 0o640);
-  const id = InstructionProjections.id(claude);
-  const outside = join(root, "outside");
+  const fixture = createFixture();
+  const outside = join(fixture.root, "outside");
   mkdirSync(outside, { mode: 0o700 });
   const sentinel = join(outside, "sentinel");
   writeFileSync(sentinel, sentinelText);
@@ -82,79 +52,15 @@ function fixture() {
   const decoy = join(outside, "CLAUDE.md");
   writeFileSync(decoy, original);
   chmodSync(decoy, 0o644);
-  const generations = join(
-    dirname(claude),
-    ".skillplane-projections",
-    "instructions",
-    id,
-  );
-  return {
-    root,
-    store,
-    runtime,
-    project,
-    provider,
-    claude,
-    id,
-    outside,
-    sentinel,
-    decoy,
-    generations,
-    backup: join(generations, "backup"),
-  };
+  return { ...fixture, outside, sentinel, decoy };
 }
 type Fixture = ReturnType<typeof fixture>;
 
-async function approve(f: Fixture, skillId: string, versionId: string) {
-  const rows = (await f.provider.candidates(skillId)) as {
-    reviewId: string;
-    expectedUpdatedAt: string;
-  }[];
-  const row = requireValue(rows.find((r) => r.reviewId === versionId));
-  await f.provider.decide(
-    skillId,
-    versionId,
-    row.expectedUpdatedAt,
-    true,
-    "Ok",
-    randomUUID(),
-  );
-}
-async function publish(f: Fixture, skillId: string, text: string) {
-  const current = await f.provider.retrieve(skillId);
-  const amended = await f.provider.amend({
-    skillId,
-    baseVersionId: current.version.id,
-    proposedBump: "minor",
-    idempotencyKey: randomUUID(),
-    changes: [
-      {
-        operation: "replace",
-        path: "AGENTS.md",
-        expectedSha256: sha(requireValue(current.bundle.files.get("AGENTS.md"))).slice(
-          7,
-        ),
-        content: text,
-      },
-    ],
-    learning: {
-      summary: "Update",
-      observation: "Update",
-      rationale: "Update",
-      confidence: "high",
-      evidence: [],
-      evidenceUnavailableReason: "Editorial",
-      validation: [],
-      validationNotRunReason: "Editorial",
-    },
-  });
-  await approve(f, skillId, amended.versionId);
-}
 /** Adopts the file and syncs its published draft: managed, holding original. */
 async function managed(f: Fixture): Promise<string> {
   const adopted = await f.runtime.adoptInstructions(f.project, f.claude);
   const draft = requireValue(adopted.draft);
-  await approve(f, draft.skill.id, draft.versionId);
+  await approve(f.provider, draft.skill.id, draft.versionId);
   await f.runtime.sync(f.project);
   return draft.skill.id;
 }
@@ -244,7 +150,7 @@ describe.skipIf(!posix)("a hard link planted at an instructions target", () => {
   it("is refused by sync, which leaves the linked file alone", async () => {
     const f = fixture();
     const skillId = await managed(f);
-    await publish(f, skillId, v2);
+    await publish(f.provider, skillId, v2);
     unlinkSync(f.claude);
     linkSync(f.decoy, f.claude);
     const before = outsideState(f);
@@ -310,7 +216,7 @@ const cases: Case[] = [
       point,
       setup: async (f) => {
         const skillId = await managed(f);
-        await publish(f, skillId, v2);
+        await publish(f.provider, skillId, v2);
       },
       run: (f) => f.runtime.sync(f.project),
       before: original,
@@ -322,7 +228,7 @@ const cases: Case[] = [
     point: "before-generation",
     setup: async (f) => {
       const skillId = await managed(f);
-      await publish(f, skillId, v2);
+      await publish(f.provider, skillId, v2);
     },
     dir: (f) => f.generations,
     run: (f) => f.runtime.sync(f.project),
@@ -366,7 +272,7 @@ describe.skipIf(!posix)("a directory swapped under an instructions target", () =
         expect(readFileSync(f.claude, "utf8")).toBe(c.after);
         expect(temps(f)).toEqual([]);
         expect(f.store.entries("instruction-journal:")).toEqual([]);
-        expect(f.store.entries("instruction-cleanup:")).toEqual([]);
+        expect(f.store.entries("instruction-guarded-cleanup:")).toEqual([]);
         expect(outsideState(f)).toEqual(before);
         await doctorClean(f);
       });
@@ -399,7 +305,7 @@ describe.skipIf(!posix)("a directory swapped under an instructions target", () =
   it("refuses a sync whose target's generation tree becomes a symlink", async () => {
     const f = fixture();
     const skillId = await managed(f);
-    await publish(f, skillId, v2);
+    await publish(f.provider, skillId, v2);
     const tree = join(dirname(f.claude), ".skillplane-projections");
     const before = outsideState(f);
     let swapped: ReturnType<typeof swap> | undefined;
@@ -427,24 +333,23 @@ describe.skipIf(!posix)("a checked atomic write", () => {
     mkdirSync(dir, { mode: 0o700 });
     const identity = directoryIdentity(dir);
     let calls = 0;
-    let planted = "";
+    const planted = ".skillplane-write-test";
     expect(() =>
-      writeAtomic(join(dir, "AGENTS.md"), v2, () => {
-        calls += 1;
-        if (calls === 3) {
-          // The temp file is staged: swap the directory and plant its name.
-          planted = requireValue(
-            readdirSync(dir).find((name) => name.startsWith(".skillplane-write-")),
-          );
-          renameSync(dir, `${dir}.moved`);
-          symlinkSync(f.outside, dir, "dir");
-          writeFileSync(join(f.outside, planted), sentinelText);
-        }
-        directoryIdentity(dir, identity);
+      writeAtomic(join(dir, "AGENTS.md"), v2, {
+        temp: join(dir, planted),
+        check: () => {
+          calls += 1;
+          if (calls === 3) {
+            // The temp file is staged: swap the directory and plant its name.
+            renameSync(dir, `${dir}.moved`);
+            symlinkSync(f.outside, dir, "dir");
+            writeFileSync(join(f.outside, planted), sentinelText);
+          }
+          directoryIdentity(dir, identity);
+        },
       }),
     ).toThrow(expect.objectContaining({ code: "SYMLINK_FORBIDDEN" }));
-    // The pre-rename check refused, and the cleanup checked again.
-    expect(calls).toBe(4);
+    expect(calls).toBe(3);
     expect(readFileSync(join(f.outside, planted), "utf8")).toBe(sentinelText);
     expect(readdirSync(`${dir}.moved`)).not.toContain("AGENTS.md");
   });
@@ -452,8 +357,26 @@ describe.skipIf(!posix)("a checked atomic write", () => {
   it("creates no missing directory once checked", () => {
     const f = fixture();
     const dir = join(f.root, "missing", "kept");
-    expect(() => writeAtomic(join(dir, "AGENTS.md"), v2, () => undefined)).toThrow();
+    expect(() =>
+      writeAtomic(join(dir, "AGENTS.md"), v2, {
+        temp: join(dir, ".skillplane-write-test"),
+        check: () => undefined,
+      }),
+    ).toThrow();
     expect(() => lstatSync(join(f.root, "missing"))).toThrow();
+  });
+
+  it("propagates a refusal after making the rename durable", () => {
+    const { root } = fixture();
+    const destination = join(root, "AGENTS.md");
+    expect(() =>
+      writeAtomic(destination, v2, {
+        temp: join(root, ".skillplane-write-test"),
+        check: () => {
+          if (readdirSync(root).includes("AGENTS.md")) throw new Error("refused");
+        },
+      }),
+    ).toThrow("refused");
   });
 });
 
@@ -461,7 +384,7 @@ describe.skipIf(!posix)("a kept generation found in place", () => {
   it("is refused when it came from a swapped-in generation directory", async () => {
     const f = fixture();
     const skillId = await managed(f);
-    await publish(f, skillId, v2);
+    await publish(f.provider, skillId, v2);
     // The decoy directory already holds the exact bytes sync would keep.
     writeFileSync(join(f.outside, "AGENTS.md"), v2);
     const before = outsideState(f);

@@ -35,6 +35,7 @@ import {
   syncDirectory,
   writeAtomic,
   type DirectoryIdentity,
+  type GuardedWrite,
 } from "./files.js";
 import {
   RuntimeError,
@@ -560,11 +561,15 @@ export interface InstructionRecord {
 }
 /** A replaced generation, numbered in the order its replacements committed. */
 type InstructionHistory = InstructionRecord & { sequence?: number };
-/** A temp file of a write that will never commit, kept until it is unlinked. */
+/** A temp name kept until its file is renamed or removed. */
 interface InstructionCleanup {
   temp: string;
+  directory?: DirectoryIdentity;
+  writer?: { pid: number; startedAt: string };
 }
 const CLEANUP_PREFIX = "instruction-cleanup:";
+// Older runtimes share the store and cannot safely sweep identity-bound entries.
+const GUARDED_CLEANUP_PREFIX = "instruction-guarded-cleanup:";
 interface InstructionJournal {
   record: InstructionRecord;
   /** The eventId of the record this write replaces, or null for a first write. */
@@ -1216,9 +1221,12 @@ export class InstructionProjections {
       directoryIdentity(parent, directory);
       directoryIdentity(generations, kept);
     };
+    generationsUnchanged();
     const staged = observe(generation, true);
     if (staged.kind !== "file" || staged.digest !== digest)
-      writeAtomic(generation, bytes, generationsUnchanged);
+      this.withCopyTemp(generations, kept, (temp) =>
+        writeAtomic(generation, bytes, { temp, check: generationsUnchanged }),
+      );
     // A kept copy found already in place came from these directories too.
     else generationsUnchanged();
     const record: InstructionRecord = {
@@ -1245,6 +1253,7 @@ export class InstructionProjections {
       basis: old,
       release,
       directory,
+      checkGeneration: generationsUnchanged,
       owner,
       // Another lock holder committed first. Its result stands when it is the
       // same version; anything else needs a fresh plan.
@@ -1272,6 +1281,7 @@ export class InstructionProjections {
     release: string | null;
     /** The target's directory when it was checked; every step re-checks it. */
     directory?: DirectoryIdentity;
+    checkGeneration?: () => void;
     owner?: InstructionClaim;
     concurrent: (current: InstructionRecord) => boolean;
     guard: (current: InstructionRecord | undefined, observed: Observed) => void;
@@ -1283,7 +1293,7 @@ export class InstructionProjections {
       if (directory) directoryIdentity(parent, directory);
     };
     const journalKey = `instruction-journal:${id}:${record.eventId}`;
-    const cleanupKey = `${CLEANUP_PREFIX}${id}:${record.eventId}`;
+    const cleanupKey = `${directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX}${id}:${record.eventId}`;
     const temp = join(parent, `.skillplane-instructions-${record.eventId}`);
     // Set once the target may be replaced. Until then nothing reached the
     // target, so the journal and temp file go; after it they stay for
@@ -1322,7 +1332,7 @@ export class InstructionProjections {
               "Projection changed; run sync again",
             );
           if (owner) this.claim(id, owner);
-          this.retire(journalKey, cleanupKey, temp);
+          this.retire(journalKey, cleanupKey, temp, directory);
           return current;
         }
         const observed = observe(path, directory !== undefined);
@@ -1336,6 +1346,7 @@ export class InstructionProjections {
         // cleanup runs as for any refusal before the rename.
         try {
           unchanged();
+          input.checkGeneration?.();
         } catch (error) {
           progress.renaming = false;
           throw error;
@@ -1355,7 +1366,9 @@ export class InstructionProjections {
         // Cleanup failures never replace the original error. A journal left
         // behind is rolled back by recover(), as is a cleanup entry.
         try {
-          this.store.transaction(() => this.retire(journalKey, cleanupKey, temp));
+          this.store.transaction(() =>
+            this.retire(journalKey, cleanupKey, temp, directory),
+          );
         } catch {
           // The journal stays; the temp file is still removed below.
         }
@@ -1379,8 +1392,16 @@ export class InstructionProjections {
    * then always named by durable state until it is unlinked, and a cleanup
    * entry can never establish ownership.
    */
-  private retire(journalKey: string, cleanupKey: string, temp: string): void {
-    this.store.set(cleanupKey, { temp } satisfies InstructionCleanup);
+  private retire(
+    journalKey: string,
+    cleanupKey: string,
+    temp: string,
+    directory?: DirectoryIdentity,
+  ): void {
+    this.store.set(cleanupKey, {
+      temp,
+      ...(directory && { directory }),
+    } satisfies InstructionCleanup);
     this.store.delete(journalKey);
   }
   /** Keeps a replaced generation for rollback, inside the caller's transaction. */
@@ -1416,6 +1437,37 @@ export class InstructionProjections {
     }
     this.store.delete(cleanupKey);
   }
+  /** Reserves a temp name durably before staging a checked copy. */
+  private withCopyTemp<T>(
+    parent: string,
+    directory: DirectoryIdentity,
+    write: (temp: string) => T,
+  ): T {
+    const nonce = randomUUID();
+    const key = `${GUARDED_CLEANUP_PREFIX}${nonce}`;
+    const temp = join(parent, `.skillplane-write-${nonce}`);
+    const cleanup = { temp, directory };
+    this.store.set(key, {
+      ...cleanup,
+      writer: { pid: process.pid, startedAt: new Date().toISOString() },
+    } satisfies InstructionCleanup);
+    let completed = false;
+    try {
+      const result = write(temp);
+      completed = true;
+      return result;
+    } finally {
+      try {
+        if (completed) this.store.delete(key);
+        else {
+          this.store.set(key, cleanup);
+          this.discard(key, temp, directory);
+        }
+      } catch {
+        // Recovery retries cleanup once this writer is no longer active.
+      }
+    }
+  }
   /**
    * Copies bytes into the target's backup directory under their digest, once.
    * Called under the lock; the copy is durable before any caller records it or
@@ -1425,34 +1477,24 @@ export class InstructionProjections {
     path: string,
     id: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
-    /** The identity of path's directory when the caller checked it. */
-    parent?: DirectoryIdentity,
+    guard?: GuardedWrite,
   ): InstructionBackup {
-    if (parent) directoryIdentity(dirname(path), parent);
-    const directory = safeDirectory(backupDirectory(path, id));
-    // A swap of the target's directory or of any directory down to the
-    // backup directory changes what this path names.
-    const kept = parent ? directoryIdentity(directory) : undefined;
-    const unchanged =
-      parent && kept
-        ? () => {
-            directoryIdentity(dirname(path), parent);
-            directoryIdentity(directory, kept);
-          }
-        : undefined;
-    if (unchanged) this.fault?.("before-backup");
-    unchanged?.();
+    const directory = guard
+      ? dirname(guard.temp)
+      : safeDirectory(backupDirectory(path, id));
+    if (guard) this.fault?.("before-backup");
+    guard?.check();
     const copy = join(directory, file.digest.slice(7));
-    const existing = observe(copy, parent !== undefined);
+    const existing = observe(copy, guard !== undefined);
     if (existing.kind !== "file" || existing.digest !== file.digest)
-      writeAtomic(copy, file.bytes, unchanged);
-    // A copy found already in place came from these directories too.
-    else unchanged?.();
+      writeAtomic(copy, file.bytes, guard);
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
     for (let dir = directory; dir !== dirname(path); dir = dirname(dir))
       syncDirectory(dir);
     syncDirectory(dirname(path));
+    // Also check a copy that was already there, or a swap during durability.
+    guard?.check();
     return {
       path: copy,
       digest: file.digest,
@@ -1480,7 +1522,7 @@ export class InstructionProjections {
     const path = resolve(input.path);
     const id = InstructionProjections.id(path);
     safeDirectory(dirname(path), false);
-    return this.store.transaction(() => {
+    const prepare = () => {
       this.assertIdle(id, path);
       if (this.store.get(`instruction:${id}`))
         throw new RuntimeError(
@@ -1515,7 +1557,6 @@ export class InstructionProjections {
           "PROJECTION_CHANGED",
           `${path} changed while it was being adopted; run instructions adopt again`,
         );
-      const key = `${ADOPTION_PREFIX}${id}`;
       const prior = this.adoption(id);
       if (prior) {
         if (prior.original.digest !== file.digest)
@@ -1531,22 +1572,39 @@ export class InstructionProjections {
             "PROJECTION_COLLISION",
             `${path} was adopted for the instructions artifact ${prior.artifact}`,
           );
-        // The recorded backup stands; a copy lost since is written again.
-        this.backup(path, id, file, parent);
-        return { adoption: prior, bytes: file.bytes, created: false };
       }
-      const adoption: InstructionAdoption = {
-        formatVersion: 1,
-        id,
-        project: resolve(input.project),
-        path,
-        artifact: input.artifact,
-        nonce: randomUUID(),
-        original: this.backup(path, id, file, parent),
-      };
-      this.store.set(key, adoption);
-      return { adoption, bytes: file.bytes, created: true };
-    });
+      return { parent, file, prior };
+    };
+    const { parent } = this.store.transaction(prepare);
+    directoryIdentity(dirname(path), parent);
+    const backups = safeDirectory(backupDirectory(path, id));
+    const kept = directoryIdentity(backups);
+    const check = () => {
+      directoryIdentity(dirname(path), parent);
+      directoryIdentity(backups, kept);
+    };
+    // Reserve the temp outside the adoption transaction so a refused backup
+    // can roll back that transaction while keeping its cleanup entry.
+    return this.withCopyTemp(backups, kept, (temp) =>
+      this.store.transaction(() => {
+        check();
+        const { file, prior } = prepare();
+        const original = this.backup(path, id, file, { temp, check });
+        // The recorded backup stands; a copy lost since is written again.
+        if (prior) return { adoption: prior, bytes: file.bytes, created: false };
+        const adoption: InstructionAdoption = {
+          formatVersion: 1,
+          id,
+          project: resolve(input.project),
+          path,
+          artifact: input.artifact,
+          nonce: randomUUID(),
+          original,
+        };
+        this.store.set(`${ADOPTION_PREFIX}${id}`, adoption);
+        return { adoption, bytes: file.bytes, created: true };
+      }),
+    );
   }
   /**
    * Undoes an adoption whose draft import failed, when it is still the one
@@ -2057,10 +2115,11 @@ export class InstructionProjections {
     // Temp files of writes that will never commit, whose process stopped
     // before unlinking them, or whose unlink failed. Removal is by path and
     // never touches ownership; an entry that still cannot be removed stays.
-    for (const [key, { temp }] of this.store.entries<InstructionCleanup>(
-      CLEANUP_PREFIX,
-    ))
-      this.discard(key, temp);
+    for (const prefix of [CLEANUP_PREFIX, GUARDED_CLEANUP_PREFIX])
+      for (const [key, { temp, directory, writer }] of this.store.entries<InstructionCleanup>(
+        prefix,
+      ))
+        if (!writer || !writerAlive(writer)) this.discard(key, temp, directory);
     return recovered;
   }
   /**

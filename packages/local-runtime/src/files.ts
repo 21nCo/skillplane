@@ -131,24 +131,26 @@ export function syncDirectory(path: string): void {
     closeSync(fd);
   }
 }
-/**
- * Replaces path by a same-directory rename. check, when given, runs first,
- * again before the temp file is created and again before the rename, and
- * throws to refuse.
- */
+export interface GuardedWrite {
+  /** A same-directory temp path already registered for cleanup by the caller. */
+  temp: string;
+  check: () => void;
+}
+
+/** Replaces path by a same-directory rename and checks the guard before returning. */
 export function writeAtomic(
   path: string,
   data: string | Uint8Array,
-  check?: () => void,
+  guard?: GuardedWrite,
 ): void {
-  check?.();
+  guard?.check();
   // A checked write's callers create its directory first; creating one here
   // could put it inside a replacement swapped in since the check.
-  const parent = safeDirectory(dirname(path), check === undefined);
+  const parent = safeDirectory(dirname(path), guard === undefined);
   if (existsSync(path) && !lstatSync(path).isFile())
     throw new RuntimeError("UNSAFE_FILE");
-  const temp = join(parent, `.skillplane-write-${randomUUID()}`);
-  check?.();
+  const temp = guard?.temp ?? join(parent, `.skillplane-write-${randomUUID()}`);
+  guard?.check();
   try {
     const fd = openSync(
       temp,
@@ -161,19 +163,12 @@ export function writeAtomic(
     } finally {
       closeSync(fd);
     }
-    check?.();
+    guard?.check();
     renameSync(temp, path);
     syncDirectory(parent);
+    guard?.check();
   } finally {
-    // Once the directory is refused, temp names a file in whatever replaced
-    // it, so a staged file is left where it is rather than unlinked there.
-    let ours = true;
-    try {
-      check?.();
-    } catch {
-      ours = false;
-    }
-    if (ours) rmSync(temp, { force: true });
+    if (!guard) rmSync(temp, { force: true });
   }
 }
 export function inventory(root: string): Record<string, string> {
