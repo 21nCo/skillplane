@@ -98,7 +98,8 @@ function rejectedPropertyIsDeclared(
  * `false` schema, and an `additionalProperties` failure for a declared property
  * whose own value was invalid. Those additions are dropped, as is a combinator
  * branch's rejection of a property its sibling branch declares, so a client is
- * never told that a declared property is unknown.
+ * never told that a declared property is unknown. The remaining issues are
+ * sorted by instance path, schema path and property name for stable output.
  */
 export function normalizeMcpSchemaIssues(
   reported: readonly McpFnSchemaIssue[],
@@ -158,6 +159,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Reads the structural fields used for normalization and discards the validator's original message. */
 function schemaIssue(value: unknown): McpFnSchemaIssue | null {
   if (
     !isJsonObject(value) ||
