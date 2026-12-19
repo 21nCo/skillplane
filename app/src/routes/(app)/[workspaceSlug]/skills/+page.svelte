@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { groupRequest, type Group } from "$lib/groups/api.js";
+  import { groupRequest, mergeGroupPages, type Group } from "$lib/groups/api.js";
   import { sourceRequest, type Source } from "$lib/sources/api.js";
   import { untrack } from "svelte";
   import { SvelteURLSearchParams } from "svelte/reactivity";
@@ -150,14 +150,14 @@
     await tracked(async () => {
       try {
         let cursor: string | null = null;
-        const all: Group[] = [];
+        let all: Group[] = [];
         do {
           const r: { groups: Group[]; nextCursor: string | null } = await groupRequest<{
             groups: Group[];
             nextCursor: string | null;
           }>(workspaceId, cursor ? `?cursor=${encodeURIComponent(cursor)}` : "");
           if (generation !== optionsGeneration) return;
-          all.push(...r.groups);
+          all = mergeGroupPages(all, r.groups);
           cursor = r.nextCursor;
         } while (cursor);
         groups = all;

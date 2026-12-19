@@ -32,3 +32,13 @@ export function groupRequest<T>(
     },
   );
 }
+// Group lists page by name, so a group renamed between two page requests can come
+// back on both pages. A repeated group takes its newer position and data from the
+// later page, so keyed lists never see a duplicate and stay in name order.
+export function mergeGroupPages<T extends { id: string }>(
+  existing: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const repeated = new Set(incoming.map((group) => group.id));
+  return [...existing.filter((group) => !repeated.has(group.id)), ...incoming];
+}
