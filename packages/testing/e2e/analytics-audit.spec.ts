@@ -246,3 +246,95 @@ test("@audit filters and exports redacted history while denying viewer detail", 
   expect(await viewerResponse.text()).not.toContain("request:browser-observability");
   await viewerContext.close();
 });
+
+test("@analytics reveals chart and dimension values on focus and hover", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
+
+  const chart = page.getByRole("group", { name: /^Successful retrievals per day/ });
+  const firstDay = chart.locator(".bar-column").first();
+  await expect(firstDay).toBeVisible();
+  await page.getByRole("button", { name: "Refresh" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(firstDay).toBeFocused();
+  await expect(firstDay).toHaveAccessibleDescription(
+    /^\d{4}-\d{2}-\d{2}: \d+ retrievals$/u,
+  );
+  const chartTooltip = chart.getByRole("tooltip");
+  await expect(chartTooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chartTooltip).toBeHidden();
+  await expect(firstDay).toBeFocused();
+
+  const dimension = page
+    .locator(".dimension-value")
+    .filter({ hasText: "Codex Desktop" });
+  await dimension.hover();
+  const dimensionTooltip = dimension.getByRole("tooltip");
+  await expect(dimensionTooltip).toHaveText("Codex Desktop");
+  await dimensionTooltip.hover();
+  await expect(dimensionTooltip).toBeVisible();
+  await page.getByRole("heading", { name: "Workspace analytics" }).hover();
+  await expect(dimensionTooltip).toBeHidden();
+});
+
+test("@audit preserves date constraints and request ID focus on mobile", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/audit`);
+  await expect(page.getByText("13 audit events")).toBeVisible();
+
+  const requestId = "request:browser-observability:amendment";
+  const request = page
+    .locator("code.request-id")
+    .filter({ hasText: requestId })
+    .locator("..");
+  await request.focus();
+  const tooltip = request.getByRole("tooltip");
+  await expect(tooltip).toHaveText(requestId);
+  expect(
+    await tooltip.evaluate((element) => {
+      const { left, right } = element.getBoundingClientRect();
+      return left > 0 && right < document.documentElement.clientWidth;
+    }),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await expect(request).toBeFocused();
+
+  const from = page.getByLabel("From", { exact: true });
+  const to = page.getByLabel("To", { exact: true });
+  const initialFrom = await from.inputValue();
+  const initialTo = await to.inputValue();
+  const sameDay = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === `/api/v1/audit/workspaces/${harness.workspaceId}` &&
+      url.searchParams.get("from") === initialTo &&
+      url.searchParams.get("to") === initialTo
+    );
+  });
+  await from.fill(initialTo);
+  expect((await sameDay).ok()).toBe(true);
+
+  await to.fill(initialFrom);
+  await expect(from).toHaveAttribute("max", initialFrom);
+  await expect(to).toHaveAttribute("min", initialTo);
+  expect(
+    await from.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow),
+  ).toBe(true);
+  expect(
+    await to.evaluate((input: HTMLInputElement) => input.validity.rangeUnderflow),
+  ).toBe(true);
+  await from.fill("");
+  expect(
+    await from.evaluate((input: HTMLInputElement) => input.validity.valueMissing),
+  ).toBe(true);
+});

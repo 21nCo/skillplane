@@ -6,6 +6,7 @@
     ErrorState,
     Select,
     Skeleton,
+    Tooltip,
   } from "@skillplane/ui";
   import {
     ArrowClockwiseIcon,
@@ -223,25 +224,26 @@
       </header>
       <div
         class="chart"
-        role="img"
+        role="group"
         aria-label={`Successful retrievals per day from ${analytics.from} through ${analytics.to}`}
       >
         {#each analytics.points as point (point.day)}
-          <div
+          <Tooltip
             class="bar-column"
-            title={`${point.day}: ${String(point.retrievalCount)} retrievals`}
+            text={`${point.day}: ${String(point.retrievalCount)} retrievals`}
           >
-            <div
+            <span
               class="bar"
               style={`height: ${String(Math.max(point.retrievalCount === 0 ? 0 : 4, (point.retrievalCount / maximum) * 100))}%`}
-            ></div>
-            <span
+              aria-hidden="true"
+            ></span>
+            <span class="bar-label" aria-hidden="true"
               >{new Date(`${point.day}T00:00:00Z`).toLocaleDateString(undefined, {
                 month: "short",
                 day: "numeric",
               })}</span
             >
-          </div>
+          </Tooltip>
         {/each}
       </div>
     </section>
@@ -258,7 +260,7 @@
           <ol>
             {#each dimensions(group.type) as item (item.value)}
               <li>
-                <span title={item.value}>{item.value}</span>
+                <Tooltip class="dimension-value" text={item.value} />
                 <strong>{number(item.eventCount)}</strong>
               </li>
             {:else}
@@ -388,7 +390,7 @@
     border-bottom: 1px solid var(--sp-color-border);
     padding-top: var(--sp-space-4);
   }
-  .bar-column {
+  .chart > :global(.bar-column) {
     display: grid;
     min-width: 0;
     height: 100%;
@@ -396,13 +398,16 @@
     grid-template-rows: minmax(0, 1fr) 1.75rem;
     align-items: end;
   }
+  .chart > :global(.bar-column:focus-visible) {
+    outline-offset: -2px;
+  }
   .bar {
     width: 100%;
     min-height: 1px;
     border-radius: var(--sp-radius-sm) var(--sp-radius-sm) 0 0;
     background: var(--sp-color-accent);
   }
-  .bar-column span {
+  .bar-label {
     overflow: hidden;
     padding-top: var(--sp-space-1);
     color: var(--sp-color-text-subtle);
@@ -439,7 +444,7 @@
     padding-top: var(--sp-space-2);
     font-size: var(--sp-font-size-2);
   }
-  li span {
+  li > :global(.dimension-value) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -477,7 +482,7 @@
     .chart {
       overflow: hidden;
     }
-    .bar-column:nth-child(2n) span {
+    :global(.bar-column:nth-child(2n)) .bar-label {
       color: transparent;
     }
   }

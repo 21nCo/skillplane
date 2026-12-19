@@ -1,0 +1,111 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  let {
+    text,
+    class: className,
+    children,
+  }: { text: string; class?: string; children?: Snippet } = $props();
+
+  const id = $props.id();
+  let trigger: HTMLSpanElement;
+  let popup: HTMLSpanElement;
+  let hovered = $state(false);
+  let focused = $state(false);
+  let dismissed = $state(false);
+  const open = $derived(Boolean(text) && (hovered || focused) && !dismissed);
+
+  $effect(() => {
+    if (!open) return;
+
+    const element = popup;
+    const nativePopover = "showPopover" in HTMLElement.prototype;
+    if (nativePopover) element.showPopover();
+
+    function position() {
+      const anchor = trigger.getBoundingClientRect();
+      const { width, height } = element.getBoundingClientRect();
+      const left = anchor.left + (anchor.width - width) / 2;
+      const rightLimit = document.documentElement.clientWidth - width;
+      element.style.left = `clamp(var(--sp-space-4), ${String(left)}px, calc(${String(rightLimit)}px - var(--sp-space-4)))`;
+      const top = anchor.top >= height ? anchor.top - height : anchor.bottom;
+      element.style.top = `${String(top)}px`;
+    }
+
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissed = true;
+    }
+
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(trigger);
+    observer.observe(element);
+    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
+    document.addEventListener("keydown", dismiss, true);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
+      document.removeEventListener("keydown", dismiss, true);
+      if (nativePopover && element.matches(":popover-open")) element.hidePopover();
+    };
+  });
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (The text itself triggers the tooltip on keyboard focus.) -->
+<span
+  bind:this={trigger}
+  class={className}
+  role="group"
+  tabindex={text ? 0 : undefined}
+  aria-describedby={text ? id : undefined}
+  onpointerenter={(event) => {
+    if (event.pointerType === "touch") return;
+    hovered = true;
+    dismissed = false;
+  }}
+  onpointerleave={() => (hovered = false)}
+  onfocus={() => {
+    focused = true;
+    dismissed = false;
+  }}
+  onblur={() => (focused = false)}
+>
+  {#if children}{@render children()}{:else}{text}{/if}
+  <span
+    bind:this={popup}
+    {id}
+    role="tooltip"
+    aria-label={open ? undefined : text}
+    popover="manual"
+    hidden={!open}
+  >
+    {#if open}{text}{/if}
+  </span>
+</span>
+
+<style>
+  [role="tooltip"] {
+    position: fixed;
+    z-index: var(--sp-z-dropdown);
+    inset: 0 auto auto 0;
+    width: max-content;
+    max-width: min(24rem, calc(100% - 2 * var(--sp-space-4)));
+    box-sizing: border-box;
+    margin: 0;
+    border: 1px solid var(--sp-color-border-strong);
+    border-radius: var(--sp-radius-md);
+    padding: var(--sp-space-1) var(--sp-space-2);
+    background: var(--sp-color-surface-raised);
+    color: var(--sp-color-text);
+    font-size: var(--sp-font-size-2);
+    line-height: var(--sp-line-normal);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+</style>

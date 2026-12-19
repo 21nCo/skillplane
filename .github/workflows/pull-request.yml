@@ -200,6 +200,9 @@ jobs:
       - name: Git sources browser e2e
         run: pnpm test:e2e git-sources.spec.ts
 
+      - name: Analytics and audit browser e2e
+        run: pnpm test:e2e analytics-audit.spec.ts
+
       - name: Skill and instructions page accessibility
         run: pnpm test:a11y --filter skill-pages
 
