@@ -351,10 +351,11 @@ test("reads Svelte shorthands, dynamic elements and class directives", () => {
     "<!-- ui-kit-exempt: left over after a migration -->",
     "<script>",
     '  mount(Menu, { target: window.document.body }); mount(Sub, { target: document.body.querySelector("#root") });',
+    "  mount(Alt, { target: document.body ?? document.documentElement }); mount(Q, { 'target' : document.body });",
     '  const icon = "\u{1F3A8}"; const cls = `',
-    'text-[13px]`; document.createElement(\'BUTTON\'); CreateElement("button"); t.onCreateElement("button");',
+    "text-[13px]`; document.createElement('BUTTON'); CreateElement(\"button\"); t.onCreateElement(\"button\"); document.createElement ('select');",
     "</script>",
-    '<span aria-label="Edit {title}">x</span><img alt="Cover of {title}" src="/a.png" /><i aria-label={title}></i><b aria-label=open-{title}></b>',
+    '<span aria-label="Edit {title}">x</span><img alt="Cover of {title}" src="/a.png" /><i aria-label={title}></i><b aria-label=open-{title}></b><u aria-label={prefix}-{title}></u>',
     "<!-- ui-kit-exempt: one --><!-- ui-kit-exempt: two -->",
     "",
   ].join("\n");
@@ -368,19 +369,25 @@ test("reads Svelte shorthands, dynamic elements and class directives", () => {
       "4 raw-control",
       "5 hand-rolled-overlay",
       "10 hand-rolled-overlay",
-      "12 arbitrary-text-size",
-      "12 raw-control",
+      "11 hand-rolled-overlay",
+      "11 hand-rolled-overlay",
+      "13 arbitrary-text-size",
+      "13 raw-control",
+      "13 raw-control",
     ],
   );
 });
 
-test("skips with a warning when the default base is missing", () => {
+test("skips with a warning when the default base or Git is missing", () => {
   const { cwd } = repoWith({ [`${app}A.svelte`]: "<p>a</p>\n" });
+  const plain = mkdtempSync(path.join(tmpdir(), "ui-kit-check-plain-"));
   try {
     write(cwd, `${app}B.svelte`, "<button>b</button>\n");
     assert.equal(checkNewViolations(cwd), undefined);
+    assert.equal(checkNewViolations(plain), undefined);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
+    rmSync(plain, { recursive: true, force: true });
   }
 });
 

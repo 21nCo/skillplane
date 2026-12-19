@@ -163,6 +163,7 @@ function readTag(text, start) {
       const end = expressionEnd(text, i);
       if (!value && !bare)
         expressions.push({ text: text.slice(i, end), offset: i - start });
+      bare = value || bare;
       value = false;
       names += blank(text.slice(i, end));
       i = end - 1;
@@ -311,12 +312,12 @@ function domViolations(text, at) {
   const patterns = [
     [
       "raw-control",
-      /(?<![\w$])createElement\(\s*["'`](?:[Bb][Uu][Tt][Tt][Oo][Nn]|[Ii][Nn][Pp][Uu][Tt]|[Ss][Ee][Ll][Ee][Cc][Tt]|[Tt][Ee][Xx][Tt][Aa][Rr][Ee][Aa])["'`]/g,
+      /(?<![\w$])createElement\s*\(\s*["'`](?:[Bb][Uu][Tt][Tt][Oo][Nn]|[Ii][Nn][Pp][Uu][Tt]|[Ss][Ee][Ll][Ee][Cc][Tt]|[Tt][Ee][Xx][Tt][Aa][Rr][Ee][Aa])["'`]/g,
     ],
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g,
+      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|["']?target["']?\s*:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*(?:\.|\?\.|\[))|\buse:portal\b/g,
     ],
   ];
   return matchAll(patterns, text, at);
@@ -439,7 +440,12 @@ function gitIn(cwd) {
 /** Resolves the comparison commit: an explicit ref, else the merge base with the default branch. */
 function resolveBase(git, base) {
   if (!base) {
-    const refs = git("for-each-ref", "--format=%(refname)", config.baseRef).split("\n");
+    let refs;
+    try {
+      refs = git("for-each-ref", "--format=%(refname)", config.baseRef).split("\n");
+    } catch {
+      return undefined;
+    }
     if (!refs.includes(config.baseRef)) return undefined;
     base = git("merge-base", config.baseRef, "HEAD").trim();
   }
@@ -628,7 +634,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
     if (!violations) {
       console.warn(
-        `Skipped the UI kit component check: ${config.baseRef} is not available. Fetch it or pass --base <ref>.`,
+        `Skipped the UI kit component check: ${config.baseRef} or the Git metadata is not available. Fetch it or pass --base <ref>.`,
       );
     } else if (violations.length) {
       console.error(
