@@ -379,9 +379,9 @@ test("@instructions keeps paging, submission and archived edits consistent", asy
   await expect(page.getByLabel("AGENTS.md", { exact: true })).toHaveCount(0);
 });
 
-for (const { artifact, createPath } of [
-  { artifact: "instructions", createPath: "instructions/-/new" },
-  { artifact: "skills", createPath: "skills/new" },
+for (const { artifact, createPath, slugForLongNewName } of [
+  { artifact: "instructions", createPath: "instructions/-/new", slugForLongNewName: "new" },
+  { artifact: "skills", createPath: "skills/new", slugForLongNewName: "new-skill" },
 ]) {
   test(`@instructions publishes ${artifact} with a manually entered slug for a non-ASCII name`, async ({
     context,
@@ -394,6 +394,8 @@ for (const { artifact, createPath } of [
     const slug = page.getByLabel("Slug", { exact: true });
     await name.fill("a".repeat(130));
     await expect(slug).toHaveValue("a".repeat(120));
+    await name.fill(`New ${"a".repeat(117)}`);
+    await expect(slug).toHaveValue(slugForLongNewName);
 
     await name.fill("開発手順");
     await expect(slug).toHaveValue("");

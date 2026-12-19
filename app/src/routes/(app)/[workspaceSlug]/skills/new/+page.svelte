@@ -46,7 +46,11 @@
   let slugEdited = false;
 
   function deriveSlug() {
-    if (!slugEdited) slug = slugFromName(name);
+    if (!slugEdited) {
+      const derived = slugFromName(name);
+      // The static /skills/new route would hide a newly published skill's overview.
+      slug = derived === "new" ? "new-skill" : derived;
+    }
     changed();
   }
 
