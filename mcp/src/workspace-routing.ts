@@ -292,9 +292,9 @@ export async function resolveMcpWorkspaceBatch(
 }
 
 /**
- * Checks the principal's access to the resolved workspace. Public reads can
- * also proceed when the tool allows public access. Skill routes additionally
- * require a published public projection for the routed skill.
+ * Checks the principal's access to the resolved workspace. The public-access
+ * fallback is limited to tools that allow it. For skill and download routes,
+ * that fallback also requires a published public projection for the skill.
  */
 export async function authorizeMcpWorkspace(
   identity: McpIdentity,

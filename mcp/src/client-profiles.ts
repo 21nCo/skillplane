@@ -265,7 +265,10 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "properties",
 ]);
 
-/** Removes schema keywords recursively while preserving the names in property and definition maps. */
+/**
+ * Removes selected schema keywords recursively while preserving names in
+ * property and definition maps.
+ */
 function compactLinearInputSchema(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(compactLinearInputSchema);
   if (!isJsonObject(value)) return value;
