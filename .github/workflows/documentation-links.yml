@@ -11,17 +11,30 @@ permissions:
 jobs:
   documentation-links:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.9.0
+
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.13.0
+          cache: pnpm
+
+      # Checks this checkout, not the published branch, so a file removed here fails even
+      # while the live copy on main still answers the HTTP check below.
+      - name: Check README links into this repository
+        run: |
+          node --test --test-timeout=30000 docs/tests/repository-references.test.mjs
+          node docs/scripts/repository-references.mjs
 
       - name: Check the documentation navigation profile
         run: |
@@ -50,3 +63,25 @@ jobs:
             --max-concurrency 4 --max-retries 3 --exclude-all-private \
             --include-fragments=anchor-only --base-url "$README_PUBLIC_URL" \
             packages/local-runtime/README.md
+
+      - name: Install dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Fetch the pinned brand files
+        run: pnpm brand
+
+      - name: Build reviewed native dependencies
+        run: pnpm rebuild esbuild sharp workerd
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Check public file links against a local Worker
+        run: node --test --test-timeout=180000 docs/tests/rendered-links.test.mjs
+
+      - name: Build the docs Worker
+        working-directory: docs
+        run: pnpm exec opennextjs-cloudflare build
+
+      - name: Check rendered pages, navigation and heading links
+        run: node docs/scripts/check-rendered-links.mjs
