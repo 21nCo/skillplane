@@ -29,6 +29,7 @@
     preview = $state<Run | null>(null),
     cursor = $state<string | null>(null),
     loaded = $state("");
+  let sourceListStatus = $state<"loading" | "loaded" | "failed">("loading");
   let repositoryUrl = $state(""),
     ref = $state("HEAD"),
     refPolicy = $state("track"),
@@ -76,6 +77,7 @@
     if (!current(id, g)) return;
     sources = more ? [...sources, ...r.sources] : r.sources;
     cursor = r.nextCursor;
+    sourceListStatus = "loaded";
   }
   function form() {
     return { repositoryUrl, ref, refPolicy, singlePath, path, bindPath };
@@ -296,6 +298,7 @@
       loaded = workspace.id;
       generation += 1;
       sources = [];
+      sourceListStatus = "loading";
       selected = null;
       preview = null;
       error = "";
@@ -322,8 +325,10 @@
         g = generation;
       if (canManage) void loadInstallations(id, g);
       void load().catch((e: unknown) => {
-        if (current(id, g))
+        if (current(id, g) && sourceListStatus === "loading") {
+          sourceListStatus = "failed";
           error = e instanceof Error ? e.message : "Sources could not be loaded";
+        }
       });
     }
   });
@@ -367,7 +372,9 @@
   {#if cursor}<Button disabled={busy} onclick={() => void run(() => load(true))}
       >Load more sources</Button
     >{/if}
-  {#if !sources.length}<EmptyState
+  {#if sourceListStatus === "loading"}
+    <p role="status">Loading Git sources…</p>
+  {:else if sourceListStatus === "loaded" && !sources.length}<EmptyState
       title="No Git sources"
       description="Add a public repository containing SKILL.md files."
     />{/if}

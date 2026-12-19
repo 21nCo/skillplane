@@ -66,11 +66,6 @@
 </svelte:head>
 
 {#if detail.skill && detail.currentVersion && workspace}
-  <VersionSource
-    workspaceId={workspace.id}
-    skillId={detail.skill.id}
-    versionId={detail.currentVersion.id}
-  />
   <section class="overview-grid">
     <div class="main-column">
       <section class="panel">
@@ -108,6 +103,12 @@
           <div class="markdown-preview"><SafeMarkdown source={markdown} /></div>
         {/if}
       </section>
+      <VersionSource
+        workspaceId={workspace.id}
+        skillId={detail.skill.id}
+        versionId={detail.currentVersion.id}
+        headingLevel={2}
+      />
     </div>
 
     <aside>

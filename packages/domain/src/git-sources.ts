@@ -281,6 +281,7 @@ export class GitSourceService {
     if (!r.rows[0]) throw new DomainError("NOT_FOUND", "Source was not found", 404);
     return r.rows[0];
   }
+  /** Pages workspace sources in ID order, with the cursor scoped to that workspace. */
   async list(p: Principal, cursor: string | null = null) {
     authorize(p, "skills:read");
     if (cursor && cursor.length > 200)
@@ -294,6 +295,7 @@ export class GitSourceService {
       nextCursor: r.rows.length > 50 ? (r.rows[49]?.id ?? null) : null,
     };
   }
+  /** Returns a workspace source with its retained bindings and recent sync runs. */
   async get(p: Principal, id: string) {
     const source = record(await this.row(p, id));
     const bindings = await this.bindings(p, id, true);
@@ -318,6 +320,7 @@ export class GitSourceService {
       runs: runs.rows.map(runRecord),
     };
   }
+  /** Creates a source with immutable repository and directory scope. */
   async create(
     m: Mutation & { config: Record<string, unknown>; idempotencyKey: string },
   ) {
@@ -387,6 +390,7 @@ export class GitSourceService {
       return record(row);
     });
   }
+  /** Changes source settings only at the expected revision and with no active sync. */
   async update(
     m: Mutation & {
       sourceId: string;
@@ -438,6 +442,7 @@ export class GitSourceService {
       )
     ).rows;
   }
+  /** Maps a source directory to an existing skill at its current published base. */
   async bind(m: Mutation & { sourceId: string; path: string; skillId: string }) {
     authorize(m.principal, "workspace:update");
     const path = bindingPath(m.path);
@@ -512,6 +517,7 @@ export class GitSourceService {
       return { changed: true };
     });
   }
+  /** Retires the active mapping while retaining binding history, versions and provenance. */
   async disconnect(m: Mutation & { sourceId: string; path: string }) {
     authorize(m.principal, "workspace:update");
     const path = bindingPath(m.path);
@@ -533,6 +539,7 @@ export class GitSourceService {
       return { changed: Boolean(r.rowCount) };
     });
   }
+  /** Stores a plan tied to a source revision and resolved commit without changing skills. */
   async preview(m: Mutation & { sourceId: string }) {
     authorize(m.principal, "workspace:update");
     const source = record(await this.row(m.principal, m.sourceId));
@@ -799,6 +806,11 @@ export class GitSourceService {
       path: s.path,
     };
   }
+  /**
+   * Applies an immutable preview under a source lease. Revalidates the pinned
+   * snapshot and uses the version service for imports and review candidates.
+   * Retries recover committed versions by their provenance.
+   */
   async apply(m: Mutation & { sourceId: string; runId: string }) {
     authorize(m.principal, "workspace:update");
     const token = crypto.randomUUID();
@@ -1300,22 +1312,37 @@ export class GitSourceService {
       }).catch(() => undefined);
     }
   }
+  /** Returns workspace-scoped immutable import metadata after the caller checks version access. */
   async provenance(p: Principal, versionId: string) {
     authorize(p, "skills:read");
-    return (
-      (
-        await this.pool.query<{
-          repository_url: string;
-          commit_sha: string;
-          skill_path: string;
-          bundle_digest: string;
-          imported_at: Date;
-          source_id: string;
-        }>(
-          "SELECT * FROM skill_version_git_provenance WHERE workspace_id=$1 AND version_id=$2",
-          [p.workspaceId, versionId],
-        )
-      ).rows[0] ?? null
+    const {
+      rows: [row],
+    } = await this.pool.query<{
+      version_id: string;
+      workspace_id: string;
+      source_id: string;
+      run_id: string;
+      repository_url: string;
+      commit_sha: string;
+      skill_path: string;
+      bundle_digest: string;
+      imported_at: Date;
+    }>(
+      `SELECT version_id,workspace_id,source_id,run_id,repository_url,commit_sha,skill_path,bundle_digest,imported_at
+         FROM skill_version_git_provenance WHERE workspace_id=$1 AND version_id=$2`,
+      [p.workspaceId, versionId],
     );
+    if (!row) return null;
+    return {
+      versionId: row.version_id,
+      workspaceId: row.workspace_id,
+      sourceId: row.source_id,
+      runId: row.run_id,
+      repositoryUrl: row.repository_url,
+      commitSha: row.commit_sha,
+      skillPath: row.skill_path,
+      bundleDigest: row.bundle_digest,
+      importedAt: row.imported_at.toISOString(),
+    };
   }
 }

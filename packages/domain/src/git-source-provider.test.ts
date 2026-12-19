@@ -463,17 +463,26 @@ describe("public GitHub source provider", () => {
     );
     expect(all.skills.map((s) => s.bundle?.skill.slug)).toEqual(["deep", "review"]);
     expect(f.calls.some((c) => /[cdef]{40}$/.test(c))).toBe(false);
-    for (const extra of [
-      { path: "s/docs/~/x.md", mode: "100644", type: "blob", sha: "c".repeat(40) },
-      { path: "s/notes.txt", mode: "100644", type: "blob", sha: "c".repeat(40) },
-      { path: "s/assets/a\\b.txt", mode: "100644", type: "blob", sha: "c".repeat(40) },
-    ]) {
-      const r = await fixture(
-        { "s/SKILL.md": markdown("Scoped"), "t/SKILL.md": markdown("Other") },
-        { extra: [extra] },
-      ).provider.snapshot(gitSourceConfig({ repositoryUrl: "https://github.com/a/b" }));
-      expect(r.skills.find((s) => s.path === "s")?.error).toBeTruthy();
+    for (const [path, error] of [
+      ["docs/~/x.md", "Empty and traversing path segments are forbidden"],
+      ["notes.txt", "Bundle path uses an unsupported top-level entry"],
+      ["assets/a\\b.txt", "Bundle path is invalid"],
+    ] as const) {
+      const { provider, calls } = fixture({
+        "s/SKILL.md": markdown("Scoped"),
+        [`s/${path}`]: "A valid blob at an unsupported bundle path.",
+        "t/SKILL.md": markdown("Other"),
+      });
+      const r = await provider.snapshot(
+        gitSourceConfig({ repositoryUrl: "https://github.com/a/b" }),
+      );
+      expect(r.skills.find((s) => s.path === "s")).toMatchObject({
+        bundle: null,
+        error: `Skill file ${JSON.stringify(path)}: ${error}`,
+      });
       expect(r.skills.find((s) => s.path === "t")?.bundle?.skill.slug).toBe("other");
+      // Only the unaffected skill's SKILL.md may be fetched.
+      expect(calls.filter((url) => url.includes("/git/blobs/"))).toHaveLength(1);
     }
   });
   it("rejects submodules, oversized blobs and credential patterns in a skill", async () => {

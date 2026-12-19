@@ -269,60 +269,61 @@
         Search
       </Button>
     </form>
-    <!-- Each filter keeps its label and control together in one grid cell. -->
-    <div class="filter">
-      <Select
-        label="Git source"
-        options={[
-          { value: "", label: "All sources" },
-          ...sources.map((source) => ({
-            value: source.id,
-            label: `${source.repositoryUrl.replace("https://github.com/", "")} ${source.path ?? "(all skills)"} · ${source.refPolicy}: ${source.ref}`,
-          })),
-        ]}
-        bind:value={sourceId}
-        onchange={() => void load()}
-      />
-      {#if sourcesError}<p role="status">{sourcesError}</p>{/if}
-    </div>
-    <div class="filter">
-      <Select
-        label="Skill group"
-        options={[
-          { value: "", label: "All groups" },
-          ...groups.map((g) => ({ value: g.id, label: g.name })),
-        ]}
-        bind:value={groupId}
-        onchange={() => void load()}
-      />
-      {#if groupsError || badgesError}<p role="status">
-          {groupsError || badgesError}
-        </p>{/if}
-    </div>
-    <div class="filter">
-      <Select
-        label="Visibility"
-        options={[
-          { value: "all", label: "All visibility" },
-          { value: "private", label: "Private" },
-          { value: "workspace", label: "Workspace" },
-          { value: "public", label: "Public" },
-        ]}
-        bind:value={visibility}
-        onchange={() => void load()}
-      />
-    </div>
-    <div class="filter">
-      <Select
-        label="Lifecycle state"
-        options={[
-          { value: "active", label: "Active" },
-          { value: "archived", label: "Archived" },
-          { value: "all", label: "Active and archived" },
-        ]}
-        bind:value={archive}
-        onchange={() => void load()}
-      />
+    <div class="filter-controls">
+      <div class="filter">
+        <Select
+          label="Git source"
+          options={[
+            { value: "", label: "All sources" },
+            ...sources.map((source) => ({
+              value: source.id,
+              label: `${source.repositoryUrl.replace("https://github.com/", "")} ${source.path ?? "(all skills)"} · ${source.refPolicy}: ${source.ref}`,
+            })),
+          ]}
+          bind:value={sourceId}
+          onchange={() => void load()}
+        />
+        {#if sourcesError}<p role="status">{sourcesError}</p>{/if}
+      </div>
+      <div class="filter">
+        <Select
+          label="Skill group"
+          options={[
+            { value: "", label: "All groups" },
+            ...groups.map((g) => ({ value: g.id, label: g.name })),
+          ]}
+          bind:value={groupId}
+          onchange={() => void load()}
+        />
+        {#if groupsError || badgesError}<p role="status">
+            {groupsError || badgesError}
+          </p>{/if}
+      </div>
+      <div class="filter">
+        <Select
+          label="Visibility"
+          options={[
+            { value: "all", label: "All visibility" },
+            { value: "private", label: "Private" },
+            { value: "workspace", label: "Workspace" },
+            { value: "public", label: "Public" },
+          ]}
+          bind:value={visibility}
+          onchange={() => void load()}
+        />
+      </div>
+      <div class="filter">
+        <Select
+          label="Lifecycle state"
+          options={[
+            { value: "active", label: "Active" },
+            { value: "archived", label: "Archived" },
+            { value: "all", label: "Active and archived" },
+          ]}
+          bind:value={archive}
+          onchange={() => void load()}
+        />
+      </div>
     </div>
   </section>
 
@@ -491,15 +492,15 @@
 
   .filters {
     display: grid;
-    /* Search spans its own row so the four filters wrap instead of overflowing. */
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: var(--sp-space-3);
-    align-items: end;
     margin: var(--sp-space-6) 0 var(--sp-space-4);
   }
 
-  .filters form {
-    grid-column: 1 / -1;
+  .filter-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--sp-space-3);
+    align-items: end;
   }
 
   .filter {
@@ -614,8 +615,8 @@
       align-items: flex-start;
     }
 
-    .filters {
-      grid-template-columns: 1fr 1fr;
+    .filter-controls {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -624,12 +625,8 @@
       display: grid;
     }
 
-    .filters {
-      grid-template-columns: 1fr;
-    }
-
-    .filters form {
-      grid-column: auto;
+    .filter-controls {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .description {

@@ -39,6 +39,7 @@ export interface GitSnapshot {
   skills: GitDiscoveredSkill[];
 }
 export interface GitSourceProvider {
+  /** Reads validated skill bundles at one commit, resolving the configured ref when unpinned. */
   snapshot(config: GitSourceConfig, commitSha?: string): Promise<GitSnapshot>;
 }
 class SnapshotLimitError extends DomainError {
@@ -49,6 +50,7 @@ class SnapshotLimitError extends DomainError {
 function invalid(message: string): never {
   throw new DomainError("VALIDATION_FAILED", message, 400);
 }
+/** Validates and normalizes the GitHub repository, ref policy and optional skill directory. */
 export function gitSourceConfig(input: Record<string, unknown>): GitSourceConfig {
   if (typeof input.repositoryUrl !== "string")
     invalid("A public GitHub repository URL is required");
@@ -156,6 +158,11 @@ abstract class GitHubSnapshotProvider implements GitSourceProvider {
     deadline: number,
     stage: "resolve" | "content",
   ): Promise<never>;
+  /**
+   * Discovers skills from a bounded repository tree at a single commit. Checks
+   * each in-scope path before fetching any of that skill's blobs, then validates
+   * the assembled bundle. Invalid skills are reported alongside valid ones.
+   */
   async snapshot(input: GitSourceConfig, pinned?: string): Promise<GitSnapshot> {
     const config = gitSourceConfig({ ...input });
     if (pinned && !/^[a-f0-9]{40}$/i.test(pinned)) invalid("Invalid preview commit");

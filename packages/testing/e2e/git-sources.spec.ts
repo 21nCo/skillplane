@@ -243,6 +243,120 @@ test("@sources a scope edited while a create is in flight shows the created scop
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+for (const fail of [false, true] as const) {
+  test(`@sources shows the initial list state after a ${fail ? "failed" : "successful"} load`, async ({
+    context,
+    page,
+  }) => {
+    await authenticate(context);
+    const listPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/sources`;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**${listPath}`, async (route) => {
+      await held;
+      if (fail) {
+        await route.fulfill({
+          status: 503,
+          json: {
+            ok: false,
+            error: {
+              code: "DATABASE_UNAVAILABLE",
+              message: "Sources are temporarily unavailable.",
+              requestId: "req_sources_initial_load",
+            },
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        json: { ok: true, data: { sources: [], nextCursor: null } },
+      });
+    });
+
+    const loading = page.getByText("Loading Git sources…", { exact: true });
+    const empty = page.getByRole("heading", { name: "No Git sources" });
+    try {
+      await page.goto(`${harness.origin}/${harness.workspaceSlug}/sources`);
+      await expect(loading).toBeVisible();
+      await expect(empty).toHaveCount(0);
+    } finally {
+      release();
+    }
+    if (fail) {
+      await expect(page.getByRole("alert")).toHaveText(
+        "Sources are temporarily unavailable.",
+      );
+      await expect(empty).toHaveCount(0);
+    } else {
+      await expect(empty).toBeVisible();
+    }
+    await expect(loading).toHaveCount(0);
+  });
+}
+
+test("@sources displays provenance only when present with the heading level for each page", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const skillPath = `${harness.origin}/${harness.workspaceSlug}/skills/${harness.skillSlug}`;
+  const sourcePath = `/skills/${encodeURIComponent(harness.skillId)}/versions/`;
+  const panel = page.getByRole("region", { name: "Git provenance" });
+  const manualResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes(sourcePath) && response.url().endsWith("/source"),
+  );
+  await page.goto(skillPath);
+  expect((await manualResponse).ok()).toBe(true);
+  await expect(panel).toHaveCount(0);
+
+  const commitSha = "a".repeat(40);
+  await page.route(`**${sourcePath}*/source`, async (route) => {
+    await route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          provenance: {
+            repositoryUrl: "https://github.com/test-owner/test-repository",
+            commitSha,
+            skillPath: "skills/example",
+            bundleDigest: `sha256:${"0".repeat(64)}`,
+            importedAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+    });
+  });
+  await page.reload();
+  await expect(
+    panel.getByRole("heading", { name: "Git source", level: 2 }),
+  ).toBeVisible();
+  await expect(panel.getByRole("link")).toHaveAttribute(
+    "href",
+    `https://github.com/test-owner/test-repository/commit/${commitSha}`,
+  );
+  await page.goto(`${skillPath}/versions`);
+  await page.getByRole("link", { name: /v1\.0\.0/u }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Git source", level: 3 }),
+  ).toBeVisible();
+  await expect(panel.getByText("skills/example", { exact: true })).toBeVisible();
+  const metadata = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Immutable metadata" }),
+  });
+  await expect(metadata).toBeVisible();
+  const props = ["padding-top", "border-top", "background-color"];
+  for (const property of props) {
+    await expect(panel).toHaveCSS(
+      property,
+      await metadata.evaluate(
+        (el, name) => getComputedStyle(el).getPropertyValue(name),
+        property,
+      ),
+    );
+  }
+});
+
 for (const width of [1024, 1100] as const)
   test(`@sources the catalog filters fit without horizontal overflow at ${width}px with the sidebar shown`, async ({
     context,
@@ -263,3 +377,21 @@ for (const width of [1024, 1100] as const)
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
+
+test("@sources fills the catalog filter row at desktop widths", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/skills`);
+  const filters = page.getByRole("region", { name: "Skill filters" });
+  const lifecycle = filters.getByLabel("Lifecycle state");
+  await expect(lifecycle).toBeVisible();
+  const row = await filters.boundingBox();
+  const last = await lifecycle.boundingBox();
+  expect(row).not.toBeNull();
+  expect(last).not.toBeNull();
+  if (!row || !last) throw new Error("Filter layout was not rendered");
+  expect(Math.abs(row.x + row.width - last.x - last.width)).toBeLessThan(1);
+});

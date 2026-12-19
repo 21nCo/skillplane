@@ -323,6 +323,7 @@
       workspaceId={workspace.id}
       skillId={detail.skill.id}
       versionId={version.id}
+      headingLevel={3}
     />
     {#if version.source === "agent_amendment"}
       <section class="panel learning-panel">

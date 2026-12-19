@@ -62,6 +62,7 @@ const cellsRewound = [
   "0054_regional_artifact_kind.sql",
   "0055_regional_background_jobs.sql",
   "0056_regional_github_installations.sql",
+  "0060_regional_git_binding_status.sql",
 ];
 
 function database(label) {
@@ -171,6 +172,8 @@ async function rewind() {
         COMMIT;`);
       await pool.query(artifactKindRollback);
       await pool.query(`BEGIN;
+        DELETE FROM skillplane_schema_migrations
+         WHERE id = '0060_regional_git_binding_status.sql';
         DROP TABLE skill_version_git_provenance, skill_source_bindings,
           skill_source_runs, skill_sources;
         DROP FUNCTION skillplane_git_provenance_immutable(),

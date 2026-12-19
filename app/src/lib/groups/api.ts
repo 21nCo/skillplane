@@ -1,4 +1,4 @@
-import { apiRequest, jsonBody } from "$lib/api/client.js";
+import { workspaceResourceRequest } from "$lib/api/client.js";
 export interface Group {
   id: string;
   workspaceId: string;
@@ -18,18 +18,15 @@ export function groupRequest<T>(
   path = "",
   method = "GET",
   body?: unknown,
-  idempotencyKey = crypto.randomUUID(),
+  idempotencyKey?: string,
 ) {
-  return apiRequest<T>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/groups${path}`,
-    {
-      method,
-      headers: {
-        "x-skillplane-workspace-id": workspaceId,
-        "idempotency-key": idempotencyKey,
-      },
-      ...(body === undefined ? {} : jsonBody(body)),
-    },
+  return workspaceResourceRequest<T>(
+    workspaceId,
+    "groups",
+    path,
+    method,
+    body,
+    idempotencyKey,
   );
 }
 // Group lists page by name, so a group renamed between two page requests can come

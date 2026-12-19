@@ -1,4 +1,4 @@
-import { apiRequest, jsonBody } from "$lib/api/client.js";
+import { workspaceResourceRequest } from "$lib/api/client.js";
 export interface Source {
   id: string;
   workspaceId: string;
@@ -56,17 +56,14 @@ export function sourceRequest<T>(
   path = "",
   method = "GET",
   body?: unknown,
-  idempotencyKey = crypto.randomUUID(),
+  idempotencyKey?: string,
 ) {
-  return apiRequest<T>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/sources${path}`,
-    {
-      method,
-      headers: {
-        "x-skillplane-workspace-id": workspaceId,
-        "idempotency-key": idempotencyKey,
-      },
-      ...(body === undefined ? {} : jsonBody(body)),
-    },
+  return workspaceResourceRequest<T>(
+    workspaceId,
+    "sources",
+    path,
+    method,
+    body,
+    idempotencyKey,
   );
 }

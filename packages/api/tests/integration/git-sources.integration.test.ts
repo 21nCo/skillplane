@@ -332,18 +332,28 @@ it("serves version provenance only for the owning skill and workspace members", 
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(
       ((await response.json()) as { data: { provenance: unknown } }).data.provenance,
-    ).toMatchObject({
-      repository_url: "https://github.com/a/provenance",
-      commit_sha: "d".repeat(40),
-      skill_path: "skills/provenance",
-      bundle_digest: expect.stringMatching(/^sha256:/),
-      source_id: source.id,
+    ).toEqual({
+      repositoryUrl: "https://github.com/a/provenance",
+      commitSha: "d".repeat(40),
+      skillPath: "skills/provenance",
+      bundleDigest: expect.stringMatching(/^sha256:/),
+      sourceId: source.id,
+      importedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/u),
+      runId: preview.id,
+      workspaceId: owner.workspaceId,
+      versionId: result.versionId,
     });
   }
+  const { currentPublishedVersionId } = await services.skillService.get({
+    skillId: owner.skillId,
+    principal,
+  });
+  if (!currentPublishedVersionId)
+    throw new Error("Fixture skill has no published version");
   const manual = await get(
     owner.sessionToken,
     owner.skillId,
-    `skill-version:${fixtureSuffixes[0]}`,
+    currentPublishedVersionId,
   );
   expect(manual.status).toBe(200);
   expect(

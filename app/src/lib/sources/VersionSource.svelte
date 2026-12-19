@@ -4,13 +4,19 @@
     workspaceId,
     skillId,
     versionId,
-  }: { workspaceId: string; skillId: string; versionId: string } = $props();
+    headingLevel,
+  }: {
+    workspaceId: string;
+    skillId: string;
+    versionId: string;
+    headingLevel: 2 | 3;
+  } = $props();
   interface Provenance {
-    repository_url: string;
-    commit_sha: string;
-    skill_path: string;
-    bundle_digest: string;
-    imported_at: string;
+    repositoryUrl: string;
+    commitSha: string;
+    skillPath: string;
+    bundleDigest: string;
+    importedAt: string;
   }
   let provenance = $state<Provenance | null>(null),
     error = $state("");
@@ -37,23 +43,38 @@
   });
 </script>
 
-{#if provenance}<section aria-label="Git provenance">
-    <h3>Git source</h3>
+{#if provenance}
+  <section aria-label="Git provenance">
+    <svelte:element this={headingLevel === 2 ? "h2" : "h3"} class="source-heading"
+      >Git source</svelte:element
+    >
     <!-- eslint-disable svelte/no-navigation-without-resolve -- validated external GitHub commit URL -->
     <a
-      href={`${provenance.repository_url}/commit/${provenance.commit_sha}`}
+      href={`${provenance.repositoryUrl}/commit/${provenance.commitSha}`}
       target="_blank"
       rel="noreferrer"
-      >{provenance.repository_url} · {provenance.commit_sha.slice(0, 12)}</a
+      >{provenance.repositoryUrl} · {provenance.commitSha.slice(0, 12)}</a
     >
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
-    <p>Path: <code>{provenance.skill_path || "/"}</code></p>
-    <p>Imported: {provenance.imported_at}</p>
-    <p>Bundle: <code>{provenance.bundle_digest}</code></p>
-  </section>{/if}{#if error}<p role="status">{error}</p>{/if}
+    <p>Path: <code>{provenance.skillPath || "/"}</code></p>
+    <p>Imported: {provenance.importedAt}</p>
+    <p>Bundle: <code>{provenance.bundleDigest}</code></p>
+  </section>
+{:else if error}
+  <p role="status">{error}</p>
+{/if}
 
 <style>
   section {
+    border: 1px solid var(--sp-color-border);
+    border-radius: var(--sp-radius-lg);
+    padding: var(--sp-space-4);
+    background: var(--sp-color-surface);
     overflow-wrap: anywhere;
+  }
+
+  .source-heading {
+    margin: 0 0 var(--sp-space-2);
+    font-size: var(--sp-font-size-5);
   }
 </style>

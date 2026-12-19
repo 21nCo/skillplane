@@ -105,6 +105,10 @@ export const skillSourceBindings = pgTable(
     updatedAt: utc("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "skill_source_bindings_status_check",
+      sql`${t.status} IN ('bound', 'imported', 'pending_review', 'unchanged', 'missing', 'conflict', 'invalid', 'disconnected')`,
+    ),
     uniqueIndex("skill_source_bindings_workspace_skill_unique")
       .on(t.workspaceId, t.skillId)
       .where(sql`${t.disconnectedAt} IS NULL`),
