@@ -742,6 +742,29 @@ describe("instruction file projection", () => {
         expect(await states(f.runtime, f.project)).toEqual({ [f.claude]: "diverged" });
       });
 
+      it("retires guarded cleanup without claiming the renamed file", async () => {
+        const f = fixture([target]);
+        const { skillId } = await f.provider.create(request);
+        const snapshot = await f.provider.retrieve(skillId);
+        const stopped = new Projections(f.store, (point) => {
+          if (point === "after-rename") throw new Error("crash");
+        });
+        expect(() => stopped.instructions.sync(snapshot, target, f.project)).toThrow(
+          "crash",
+        );
+        const [[key, journal]] = f.store.entries<{ temp: string; directory: unknown }>(
+          "instruction-guarded-journal:",
+        );
+        const cleanup = key.replace("-journal:", "-cleanup:");
+        f.store.delete(key);
+        f.store.set(cleanup, { temp: journal.temp, directory: journal.directory });
+        expect(stopped.recover()).toEqual([]);
+        expect(f.store.get(cleanup)).toBeUndefined();
+        expect(record(f.store, f.claude)).toBeUndefined();
+        const id = InstructionProjections.id(f.claude);
+        expect(stopped.instructions.owners(id)).toEqual([]);
+      });
+
       // Root ignores directory permissions, so the unlink could not be denied.
       describe.skipIf(process.getuid?.() === 0)("an unlink that fails", () => {
         /** A skill-only project sharing the store, as every caller of recover() is. */
