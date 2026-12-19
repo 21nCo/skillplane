@@ -17,6 +17,7 @@ export interface InspectedSkillBundle extends EditableSkillMetadata {
   readonly fileCount: number;
 }
 
+/** Orders paths by their NFC-normalized UTF-8 bytes for a deterministic manifest. */
 function comparePaths(left: string, right: string): number {
   const leftBytes = encoder.encode(left.normalize("NFC"));
   const rightBytes = encoder.encode(right.normalize("NFC"));
@@ -28,6 +29,7 @@ function comparePaths(left: string, right: string): number {
   return leftBytes.length - rightBytes.length;
 }
 
+/** Serializes JSON-compatible data with sorted object keys and preserved array order. */
 function stableJson(value: unknown): string {
   if (
     value === null ||
@@ -80,11 +82,13 @@ function mediaTypeForPath(path: string): string {
   return extension ? (types[extension] ?? "application/octet-stream") : "text/plain";
 }
 
-const SLUG_MAX_LENGTH = 120;
+export const SLUG_MAX_LENGTH = 120;
+export const SLUG_FORMAT_HELP =
+  "Use lowercase letters (a–z), digits, and single hyphens between words. If this field is blank, enter a slug.";
 
 /**
- * Derives a valid slug from a display name: lowercase ASCII words joined by single
- * hyphens, cut at a hyphen boundary when longer than the 120-character limit.
+ * Derives a slug of at most 120 characters, preferring a whole-word boundary.
+ * Returns an empty string when the name has no usable ASCII letters or digits.
  */
 export function slugFromName(name: string): string {
   const slug = name
@@ -98,6 +102,7 @@ export function slugFromName(name: string): string {
   return boundary > 0 ? cut.slice(0, boundary) : slug.slice(0, SLUG_MAX_LENGTH);
 }
 
+/** Canonicalizes names, slugs and tags and enforces the bundle metadata limits. */
 function normalizeMetadata(metadata: EditableSkillMetadata): EditableSkillMetadata {
   const name = metadata.name.trim().replace(/\s+/gu, " ");
   const slug = metadata.slug.trim().toLocaleLowerCase();
@@ -125,6 +130,7 @@ function normalizeMetadata(metadata: EditableSkillMetadata): EditableSkillMetada
   return { name, slug, description: metadata.description, tags };
 }
 
+/** Rebuilds the manifest for the supplied files and preserves format 2 composition unless overridden. */
 export async function buildSkillBundle(options: {
   readonly metadata: EditableSkillMetadata;
   readonly files: ReadonlyMap<string, Uint8Array>;
@@ -227,6 +233,7 @@ export async function buildInstructionsBundle(options: {
   );
 }
 
+/** Archives files in canonical order with fixed ZIP metadata and a compressed size limit. */
 function zipBundle(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   const archive: Zippable = {};
   for (const [path, bytes] of [...files].sort(([left], [right]) =>

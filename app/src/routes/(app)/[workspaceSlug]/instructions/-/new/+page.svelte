@@ -9,6 +9,8 @@
   import {
     buildInstructionsBundle,
     bytesToBase64,
+    SLUG_FORMAT_HELP,
+    SLUG_MAX_LENGTH,
     slugFromName,
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
@@ -55,8 +57,7 @@
     changed();
   }
 
-  // The request is built from one snapshot taken before any await; the form is
-  // disabled until it settles, so a later edit cannot mix into it.
+  /** Publishes the initial version using a single snapshot of the form before any await. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!workspace || saving) return;
@@ -142,10 +143,10 @@
           <div>
             <Input
               label="Slug"
-              description="Unique across skills and instructions in this workspace."
+              description={`Unique across skills and instructions in this workspace. ${SLUG_FORMAT_HELP}`}
               placeholder="repository-conventions"
               required
-              maxlength={120}
+              maxlength={SLUG_MAX_LENGTH}
               pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
               bind:value={slug}
               oninput={editSlug}

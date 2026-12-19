@@ -11,6 +11,9 @@
     buildSkillBundle,
     bytesToBase64,
     markdownFiles,
+    SLUG_FORMAT_HELP,
+    SLUG_MAX_LENGTH,
+    slugFromName,
     type InspectedSkillBundle,
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
@@ -40,13 +43,15 @@
   let progress = $state<string | null>(null);
   let error = $state<string | null>(null);
   let idempotencyKey = $state(crypto.randomUUID());
+  let slugEdited = false;
 
   function deriveSlug() {
-    slug = name
-      .trim()
-      .toLocaleLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-|-$/gu, "");
+    if (!slugEdited) slug = slugFromName(name);
+    changed();
+  }
+
+  function editSlug() {
+    slugEdited = slug !== "";
     changed();
   }
 
@@ -166,13 +171,13 @@
                 />
                 <Input
                   label="Slug"
-                  description="Stable identifier used in MCP and URLs."
+                  description={`Stable identifier used in MCP and URLs. ${SLUG_FORMAT_HELP}`}
                   placeholder="pr-review"
                   required
-                  maxlength={120}
+                  maxlength={SLUG_MAX_LENGTH}
                   pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                   bind:value={slug}
-                  oninput={changed}
+                  oninput={editSlug}
                 />
               </div>
               <Textarea

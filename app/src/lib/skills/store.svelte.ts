@@ -14,7 +14,7 @@ export class SkillDetailStore {
   skill = $state<Skill | null>(null);
   versions = $state<SkillVersion[]>([]);
   loading = $state(true);
-  error = $state<string | null>(null);
+  error = $state<Error | null>(null);
   workspaceId = $state<string | null>(null);
   skillSlug = $state<string | null>(null);
   private loadRequest = 0;
@@ -33,6 +33,7 @@ export class SkillDetailStore {
     );
   }
 
+  /** Loads an artifact and its history together. Only the latest load can commit either result. */
   async load(workspaceId: string, skillSlug: string, force = false): Promise<void> {
     const key = `${workspaceId}:${skillSlug}`;
     if (!force && this.loadedKey === key && this.owner) return;
@@ -59,7 +60,7 @@ export class SkillDetailStore {
     } catch (cause) {
       if (request !== this.loadRequest) return;
       this.error =
-        cause instanceof Error ? cause.message : "The skill could not be loaded.";
+        cause instanceof Error ? cause : new Error("The skill could not be loaded.");
       this.owner = null;
       this.skill = null;
       this.versions = [];
@@ -68,8 +69,7 @@ export class SkillDetailStore {
     }
   }
 
-  // Re-reads the committed artifact. It has its own generation and never touches
-  // loading, so it cannot discard or strand a load.
+  /** Refreshes the committed artifact without changing the active route load. */
   async refresh(): Promise<void> {
     const owner = this.owner;
     if (!owner) return;
@@ -91,8 +91,7 @@ export class SkillDetailStore {
     );
   }
 
-  // A late decision may arrive after this store moved to another artifact; only the
-  // artifact it belongs to is refreshed.
+  /** Refreshes after a decision only while the store still holds that artifact. */
   async refreshIfOwner(identity: ArtifactIdentity): Promise<void> {
     if (this.owns(identity)) await this.refresh();
   }
@@ -102,7 +101,7 @@ export class SkillDetailStore {
     this.skill = skill;
   }
 
-  // A version of another artifact is ignored, so it never enters this history.
+  /** Inserts or updates a version in the current history, scoped to its workspace and artifact. */
   replaceVersion(version: SkillVersion): void {
     if (!this.owns(version)) return;
     const index = this.versions.findIndex((entry) => entry.id === version.id);

@@ -378,3 +378,53 @@ test("@instructions keeps paging, submission and archived edits consistent", asy
   ).toBeVisible();
   await expect(page.getByLabel("AGENTS.md", { exact: true })).toHaveCount(0);
 });
+
+for (const { artifact, createPath } of [
+  { artifact: "instructions", createPath: "instructions/-/new" },
+  { artifact: "skills", createPath: "skills/new" },
+]) {
+  test(`@instructions publishes ${artifact} with a manually entered slug for a non-ASCII name`, async ({
+    context,
+    page,
+  }) => {
+    await authenticate(context);
+    const workspacePath = `${harness.origin}/${harness.workspaceSlug}`;
+    await page.goto(`${workspacePath}/${createPath}`);
+    const name = page.getByLabel("Name", { exact: true });
+    const slug = page.getByLabel("Slug", { exact: true });
+    await name.fill("a".repeat(130));
+    await expect(slug).toHaveValue("a".repeat(120));
+
+    await name.fill("開発手順");
+    await expect(slug).toHaveValue("");
+    await expect(slug).toHaveAccessibleDescription(/lowercase letters.*enter a slug/u);
+    const manualSlug = `manual-${artifact}`;
+    await slug.fill(manualSlug);
+    await name.fill("作業手順");
+    await expect(slug).toHaveValue(manualSlug);
+
+    await page.getByRole("button", { name: "Publish version 1.0.0" }).click();
+    await expect(page).toHaveURL(
+      `${workspacePath}/${artifact}/${manualSlug}?created=true`,
+    );
+    await expect(
+      page.getByRole("heading", { name: "作業手順", exact: true }),
+    ).toBeVisible();
+  });
+}
+
+test("@instructions uses instructions copy for a missing document", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.goto(
+    `${harness.origin}/${harness.workspaceSlug}/instructions/missing-document`,
+  );
+  await expect(
+    page.getByRole("heading", { name: "Instructions could not be loaded" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("The instructions do not exist or access was removed."),
+  ).toBeVisible();
+});

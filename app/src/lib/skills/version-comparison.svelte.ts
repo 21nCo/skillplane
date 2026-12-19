@@ -43,6 +43,7 @@ export class VersionComparison {
     this.loading = false;
   }
 
+  /** Fetches the requested version diff and discards the result after a newer request or reset. */
   async compare(options: {
     readonly workspaceId: string;
     readonly skillId: string;
