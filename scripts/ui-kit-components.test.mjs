@@ -202,7 +202,7 @@ test("reads class and type values per attribute and tags by offset", () => {
   );
 });
 
-test("checks style tokens only in classes and scripts, and portals after keywords", () => {
+test("checks style tokens outside prose attributes, and portals after keywords", () => {
   const source = [
     '<Button title="Use text-[13px] for this example" />',
     '<div class="fixed {open ? "inset-0" : "bottom-0"} z-[5]"></div>',
@@ -214,6 +214,10 @@ test("checks style tokens only in classes and scripts, and portals after keyword
     "  await document.body.append(el);",
     "  other.document.body.append(el);",
     "</script>",
+    '<Popover contentClass="z-[60]" />',
+    '<svelte:element this={"div"} class="text-[13px]" />',
+    '<div class="fixed {label === "a > b" ? "inset-0" : "x"}" title="Hint"></div>',
+    "<style>.a { @apply z-[60]; }</style>",
     "",
   ].join("\n");
   assert.deepEqual(
@@ -226,6 +230,11 @@ test("checks style tokens only in classes and scripts, and portals after keyword
       "3 arbitrary-text-size",
       "6 hand-rolled-overlay",
       "8 hand-rolled-overlay",
+      "11 arbitrary-z-index",
+      "12 arbitrary-text-size",
+      "13 hand-rolled-overlay",
+      "13 title-tooltip",
+      "14 arbitrary-z-index",
     ],
   );
 });
@@ -325,6 +334,73 @@ test("blocks only violations a change adds", () => {
       added.some(({ file }) => file.startsWith(kit)),
       false,
     );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("reads Svelte shorthands, dynamic elements and class directives", () => {
+  const source = [
+    "<span {title}>Help</span>",
+    '<svelte:element this={"button"}>Save</svelte:element>',
+    '<svelte:element this="section">ok</svelte:element>',
+    '<div class="fixed" class:inset-0={open}></div>',
+    '<input type="HIDDEN" name="id" />',
+    "<p>Use text-[13px] or z-[5] as an example</p>",
+    "<!-- ui-kit-exempt: left over after a migration -->",
+    "<script>",
+    "  mount(Menu, { target: window.document.body });",
+    "</script>",
+    "",
+  ].join("\n");
+  const result = scanSource(`${app}Shorthand.svelte`, source);
+  assert.equal(result.escapes, 1);
+  assert.deepEqual(
+    result.violations.map(({ line, rule }) => `${line} ${rule}`),
+    [
+      "1 title-tooltip",
+      "2 raw-control",
+      "4 hand-rolled-overlay",
+      "9 hand-rolled-overlay",
+    ],
+  );
+});
+
+test("skips with a warning when the default base is missing", () => {
+  const { cwd } = repoWith({ [`${app}A.svelte`]: "<p>a</p>\n" });
+  try {
+    write(cwd, `${app}B.svelte`, "<button>b</button>\n");
+    assert.equal(checkNewViolations(cwd), undefined);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a proposal style built inside the kit passes when features use it through the component", () => {
+  const { cwd, base } = repoWith({
+    [`${kit}Button.svelte`]: '<button class="btn">{label}</button>\n',
+    [`${app}Toolbar.svelte`]: '<Button label="Save" />\n',
+  });
+  try {
+    write(
+      cwd,
+      `${kit}Button.svelte`,
+      [
+        "<script>",
+        '  let { label, style = "standard" } = $props();',
+        "</script>",
+        '<button class={style === "proposal-soft" ? "btn btn-proposal-soft text-[13px] z-[1]" : "btn"} title={label}>',
+        "  {label}",
+        "</button>",
+        "",
+      ].join("\n"),
+    );
+    write(
+      cwd,
+      `${app}Toolbar.svelte`,
+      '<Button label="Save" style="proposal-soft" />\n',
+    );
+    assert.deepEqual(checkNewViolations(cwd, base), []);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
