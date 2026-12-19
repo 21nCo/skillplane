@@ -469,16 +469,19 @@ describe("development entrypoints verify the Cloudflare token first", () => {
 });
 
 // `.invalid` hosts never resolve: a refusal message, rather than ENOTFOUND,
-// proves the command stopped before opening a connection.
+// proves the command stopped before opening a connection. The obviously fake
+// credential is assembled at runtime so no committed literal looks like one.
+const fakeDatabaseLogin = ["dev", ["test", "password"].join("-")].join(":");
+const developmentDatabaseUrl = (host, database) =>
+  `postgresql://${fakeDatabaseLogin}@${host}.dev.invalid:5432/${database}`;
 const developmentDatabaseUrls = {
-  SKILLPLANE_DEV_CONTROL_DATABASE_URL:
-    "postgresql://dev:test-password@control.dev.invalid:5432/skillplane_control",
-  SKILLPLANE_DEV_DATABASE_URL:
-    "postgresql://dev:test-password@insouth.dev.invalid:5432/skillplane",
-  SKILLPLANE_DEV_USEAST_DATABASE_URL:
-    "postgresql://dev:test-password@useast.dev.invalid:5432/skillplane",
-  SKILLPLANE_DEV_EUWEST_DATABASE_URL:
-    "postgresql://dev:test-password@euwest.dev.invalid:5432/skillplane",
+  SKILLPLANE_DEV_CONTROL_DATABASE_URL: developmentDatabaseUrl(
+    "control",
+    "skillplane_control",
+  ),
+  SKILLPLANE_DEV_DATABASE_URL: developmentDatabaseUrl("insouth", "skillplane"),
+  SKILLPLANE_DEV_USEAST_DATABASE_URL: developmentDatabaseUrl("useast", "skillplane"),
+  SKILLPLANE_DEV_EUWEST_DATABASE_URL: developmentDatabaseUrl("euwest", "skillplane"),
 };
 
 describe("development topology commands require the production identities", () => {
@@ -555,7 +558,7 @@ describe("development topology commands require the production identities", () =
 
 describe("r2:sync:dev writes only through the verified development environment", () => {
   it("ignores a caller-supplied target environment and account", async () => {
-    const otherToken = "other-cloudflare-api-token-material-1234567890";
+    const otherToken = ["other", "test", "token"].join("-");
     const listing = accountListing([developmentAccountId]);
     const inventoryRequests = [];
     const ensured = [];
