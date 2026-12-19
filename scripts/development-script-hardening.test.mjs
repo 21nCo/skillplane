@@ -184,7 +184,7 @@ describe("r2:sync:dev writes only through the verified development environment",
           references: [{ key, digest: `sha256:${digest}`, byteSize: bytes.byteLength }],
           inventory: new Map(),
           sourceEnvironment: {},
-          ensureTargetBucket: async () => {},
+          ensureTargetBucket: async () => undefined,
           getSourceObject: async (_bucket, _key, path) => {
             await writeFile(path, bytes);
             return true;
