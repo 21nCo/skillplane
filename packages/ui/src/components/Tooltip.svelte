@@ -5,7 +5,12 @@
     text,
     class: className,
     children,
-  }: { text: string; class?: string; children?: Snippet } = $props();
+  }: {
+    text: string;
+    class?: string;
+    /** The noninteractive content of the focusable trigger. */
+    children?: Snippet;
+  } = $props();
 
   const id = $props.id();
   let trigger: HTMLSpanElement;
@@ -26,17 +31,18 @@
       const anchor = trigger.getBoundingClientRect();
       const { width, height } = element.getBoundingClientRect();
       const left = anchor.left + (anchor.width - width) / 2;
-      const rightLimit = document.documentElement.clientWidth - width;
+      const viewport = document.documentElement;
+      const rightLimit = viewport.clientWidth - width;
       element.style.left = `clamp(var(--sp-space-4), ${String(left)}px, calc(${String(rightLimit)}px - var(--sp-space-4)))`;
-      const top = anchor.top >= height ? anchor.top - height : anchor.bottom;
+      const availableBelow = viewport.clientHeight - anchor.bottom;
+      const above = anchor.top >= height || anchor.top > availableBelow;
+      const preferredTop = above ? anchor.top - height : anchor.bottom;
+      const top = Math.max(0, Math.min(preferredTop, viewport.clientHeight - height));
       element.style.top = `${String(top)}px`;
     }
 
     function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      dismissed = true;
+      if (event.key === "Escape") dismissed = true;
     }
 
     position();
@@ -45,13 +51,13 @@
     observer.observe(element);
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
-    document.addEventListener("keydown", dismiss, true);
+    document.addEventListener("keydown", dismiss);
 
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("resize", position);
-      document.removeEventListener("keydown", dismiss, true);
+      document.removeEventListener("keydown", dismiss);
       if (nativePopover && element.matches(":popover-open")) element.hidePopover();
     };
   });

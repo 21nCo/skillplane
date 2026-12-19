@@ -338,3 +338,73 @@ test("@audit preserves date constraints and request ID focus on mobile", async (
     await from.evaluate((input: HTMLInputElement) => input.validity.valueMissing),
   ).toBe(true);
 });
+
+test("@analytics Escape dismisses visible tooltips and remains available to the account menu", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
+
+  const chart = page.getByRole("group", { name: /^Successful retrievals per day/ });
+  const bars = chart.locator(".bar-column");
+  await bars.first().focus();
+  await bars.nth(1).hover();
+  await expect(chart.getByRole("tooltip")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(chart.getByRole("tooltip")).toHaveCount(0);
+  await expect(bars.first()).toBeFocused();
+
+  const account = page.getByRole("button", { name: "Account", exact: true });
+  await account.focus();
+  await page.keyboard.press("Enter");
+  const accountMenu = page.getByRole("menu", { name: "Account" });
+  await expect(accountMenu).toBeVisible();
+  await bars.first().hover();
+  await expect(chart.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(accountMenu).toBeHidden();
+  await expect(chart.getByRole("tooltip")).toBeHidden();
+  await expect(account).toBeFocused();
+});
+
+test("@analytics keeps the chart tooltip visible in a short viewport", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 390, height: 160 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/analytics`);
+
+  const bar = page.locator(".bar-column").first();
+  await bar.focus();
+  await bar.evaluate((element) =>
+    window.scrollBy(0, element.getBoundingClientRect().top - 8),
+  );
+  const tooltip = bar.getByRole("tooltip");
+  await expect(tooltip).toBeVisible();
+  await expect
+    .poll(() =>
+      tooltip.evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return top >= 0 && bottom <= document.documentElement.clientHeight;
+      }),
+    )
+    .toBe(true);
+});
+
+test("@audit anchors the desktop tooltip to the request ID row", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${harness.origin}/${harness.workspaceSlug}/audit`);
+
+  const requestId = "request:browser-observability:amendment";
+  const request = page.locator(".request-id-trigger").filter({ hasText: requestId });
+  await expect(request).toHaveCSS("display", "block");
+  await request.focus();
+  await expect(request.getByRole("tooltip")).toHaveText(requestId);
+});

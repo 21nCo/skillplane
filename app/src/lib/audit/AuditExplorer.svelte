@@ -339,7 +339,7 @@
                       ? "—"
                       : `${event.latencyMs.toFixed(1)} ms`}</strong
                   >
-                  <Tooltip text={event.requestId}>
+                  <Tooltip class="request-id-trigger" text={event.requestId}>
                     <code class="request-id">{event.requestId}</code>
                   </Tooltip>
                 </td>
@@ -475,7 +475,8 @@
   td {
     max-width: 22rem;
   }
-  td > * {
+  td > *,
+  td > :global(.request-id-trigger) {
     display: block;
     margin-top: var(--sp-space-1);
   }
