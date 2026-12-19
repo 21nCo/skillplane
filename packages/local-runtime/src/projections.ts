@@ -571,6 +571,9 @@ interface InstructionCleanup {
 const CLEANUP_PREFIX = "instruction-cleanup:";
 // Older runtimes share the store and cannot safely sweep identity-bound entries.
 const GUARDED_CLEANUP_PREFIX = "instruction-guarded-cleanup:";
+const JOURNAL_PREFIX = "instruction-journal:";
+// Older runtimes must not finalize a write without checking its directories.
+const GUARDED_JOURNAL_PREFIX = "instruction-guarded-journal:";
 interface InstructionJournal {
   record: InstructionRecord;
   /** The eventId of the record this write replaces, or null for a first write. */
@@ -863,6 +866,11 @@ function generationDirectory(path: string, id: string, versionId: string): strin
     encodeURIComponent(versionId),
   );
 }
+/** Makes every directory entry below the target directory durable. */
+function syncDirectoryChain(directory: string, parent: string): void {
+  for (let dir = directory; dir !== parent; dir = dirname(dir)) syncDirectory(dir);
+  syncDirectory(parent);
+}
 /**
  * Makes a rename or unlink in path's directory durable. A directory that no
  * longer exists holds nothing to lose.
@@ -1141,11 +1149,15 @@ export class InstructionProjections {
   private releaseMark(id: string): string | null {
     return this.store.get<string>(`${RELEASE_PREFIX}${id}`) ?? null;
   }
+  private journals(id?: string): [string, InstructionJournal][] {
+    const suffix = id === undefined ? "" : `${id}:`;
+    return [JOURNAL_PREFIX, GUARDED_JOURNAL_PREFIX].flatMap((prefix) =>
+      this.store.entries<InstructionJournal>(`${prefix}${suffix}`),
+    );
+  }
   /** Whether a dead writer's journal for this target is still unrecovered. */
   private recoveryPending(id: string): boolean {
-    return this.store
-      .entries<InstructionJournal>(`instruction-journal:${id}:`)
-      .some(([, journal]) => !writerAlive(journal));
+    return this.journals(id).some(([, journal]) => !writerAlive(journal));
   }
   /**
    * Refuses while any write to the target may still land: a live writer's
@@ -1154,12 +1166,13 @@ export class InstructionProjections {
    * target such a write could then establish again.
    */
   private assertUnwritten(id: string, path: string): void {
-    if (this.recoveryPending(id))
+    const journals = this.journals(id);
+    if (journals.some(([, journal]) => !writerAlive(journal)))
       throw new RuntimeError(
         "RECOVERY_PENDING",
         `An interrupted write to ${path} could not be recovered yet; the next run retries it`,
       );
-    if (this.store.entries(`instruction-journal:${id}:`).length > 0)
+    if (journals.length > 0)
       throw new RuntimeError(
         "PROJECTION_BUSY",
         `A write to ${path} is in progress or awaits recovery once its process stops; try again then`,
@@ -1243,8 +1256,10 @@ export class InstructionProjections {
       this.withCopyTemp(generations, kept, (temp) =>
         writeAtomic(generation, bytes, { temp, check: generationsUnchanged }),
       );
-    // A kept copy found already in place came from these directories too.
-    else generationsUnchanged();
+    // A previous attempt may have staged the copy without syncing its ancestors.
+    generationsUnchanged();
+    syncDirectoryChain(generations, parent);
+    generationsUnchanged();
     const record: InstructionRecord = {
       formatVersion: 1,
       kind: "instructions",
@@ -1312,7 +1327,8 @@ export class InstructionProjections {
       if (generationDirectory)
         directoryIdentity(dirname(record.generation), generationDirectory);
     };
-    const journalKey = `instruction-journal:${id}:${record.eventId}`;
+    const journalPrefix = directory ? GUARDED_JOURNAL_PREFIX : JOURNAL_PREFIX;
+    const journalKey = `${journalPrefix}${id}:${record.eventId}`;
     const cleanupKey = `${directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX}${id}:${record.eventId}`;
     const temp = join(parent, `.skillplane-instructions-${record.eventId}`);
     // Set once the target may be replaced. Until then nothing reached the
@@ -1511,9 +1527,7 @@ export class InstructionProjections {
       writeAtomic(copy, file.bytes, guard);
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
-    for (let dir = directory; dir !== dirname(path); dir = dirname(dir))
-      syncDirectory(dir);
-    syncDirectory(dirname(path));
+    syncDirectoryChain(directory, dirname(path));
     // Also check a copy that was already there, or a swap during durability.
     guard?.check();
     return {
@@ -2093,13 +2107,11 @@ export class InstructionProjections {
    */
   recover(): string[] {
     const recovered: string[] = this.recoverUninstalls();
-    for (const [key, journal] of this.store.entries<InstructionJournal>(
-      "instruction-journal:",
-    )) {
+    for (const [key, journal] of this.journals()) {
       if (writerAlive(journal)) continue;
       const { record, directory, generationDirectory } = journal;
       const cleanupPrefix = directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX;
-      const cleanupKey = `${cleanupPrefix}${key.slice("instruction-journal:".length)}`;
+      const cleanupKey = `${cleanupPrefix}${record.id}:${record.eventId}`;
       let outcome: "gone" | "committed" | "retired";
       try {
         outcome = this.store.transaction(() => {
@@ -2280,9 +2292,7 @@ export class InstructionProjections {
         );
       }
       // An interrupted first write that recovery could not finish yet.
-      for (const [, journal] of this.store.entries<InstructionJournal>(
-        "instruction-journal:",
-      )) {
+      for (const [, journal] of this.journals()) {
         const { record } = journal;
         if (writerAlive(journal) || rows.some((row) => row.id === record.id)) continue;
         rows.push({

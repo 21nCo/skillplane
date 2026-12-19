@@ -89,6 +89,21 @@ function syncedBefore(directories: string[], event: string): void {
     expect(events.slice(0, at)).toContain(`fsync ${directory}`);
 }
 
+it("syncs the generation directory chain before replacing the target", async () => {
+  const f = fixture();
+  const adopted = await f.runtime.adoptInstructions(f.project, f.claude);
+  const draft = requireValue(adopted.draft);
+  await approve(f.provider, draft.skill.id, draft.versionId);
+  await f.runtime.sync(f.project);
+  await publish(f.provider, draft.skill.id, v2);
+  const { version } = await f.provider.retrieve(draft.skill.id);
+  const generation = join(f.generations, encodeURIComponent(version.id));
+
+  events.length = 0;
+  await f.runtime.sync(f.project);
+  syncedBefore([...f.chain.slice(0, -1), generation], `rename ${f.claude}`);
+});
+
 describe("a backup is durable before anything relies on it", () => {
   it("syncs the whole new backup chain before an adoption commits", async () => {
     const f = fixture();

@@ -146,6 +146,29 @@ async function doctorClean(f: Fixture): Promise<void> {
 }
 const record = (f: Fixture) => f.store.get<InstructionRecord>(`instruction:${f.id}`);
 
+it("keeps an interrupted guarded sync out of legacy recovery", async () => {
+  const f = fixture();
+  const skillId = await managed(f);
+  await publish(f.provider, skillId, v2);
+  const snapshot = await f.provider.retrieve(skillId);
+  const target = { adapter: "claude", artifact: "global-agents" } as const;
+  const crashing = new Projections(f.store, (point) => {
+    if (point === "after-rename") throw new Error("process stopped");
+  });
+  expect(() => crashing.instructions.sync(snapshot, target, f.project)).toThrow(
+    "process stopped",
+  );
+
+  expect(f.store.entries("instruction-journal:")).toEqual([]);
+  expect(f.store.entries(`instruction-guarded-journal:${f.id}:`)).toHaveLength(1);
+  expect(() => f.runtime.projections.instructions.uninstall(f.id)).toThrow(
+    expect.objectContaining({ code: "RECOVERY_PENDING" }),
+  );
+  expect(f.runtime.projections.recover()).toEqual([f.id]);
+  expect(f.store.entries("instruction-guarded-journal:")).toEqual([]);
+  expect(record(f)?.digest).toBe(sha(v2));
+});
+
 describe.skipIf(!posix)("a hard link planted at an instructions target", () => {
   it("is refused by sync, which leaves the linked file alone", async () => {
     const f = fixture();
@@ -274,7 +297,7 @@ describe.skipIf(!posix)("a directory swapped under an instructions target", () =
         await c.run(f);
         expect(readFileSync(f.claude, "utf8")).toBe(c.after);
         expect(temps(f)).toEqual([]);
-        expect(f.store.entries("instruction-journal:")).toEqual([]);
+        expect(f.store.entries("instruction-guarded-journal:")).toEqual([]);
         expect(f.store.entries("instruction-guarded-cleanup:")).toEqual([]);
         expect(outsideState(f)).toEqual(before);
         await doctorClean(f);

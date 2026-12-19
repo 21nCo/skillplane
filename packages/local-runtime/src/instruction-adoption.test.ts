@@ -1081,7 +1081,7 @@ describe("ownership is checked in the commit that changes the target", () => {
 describe("an uninstall never races a write that may still land", () => {
   const setWriter = (f: Fixture, pid: number) => {
     for (const [key, journal] of f.store.entries<{ pid: number }>(
-      `instruction-journal:${f.id}:`,
+      `instruction-guarded-journal:${f.id}:`,
     ))
       f.store.set(key, { ...journal, pid });
   };
@@ -1102,7 +1102,7 @@ describe("an uninstall never races a write that may still land", () => {
     ).toThrow("commit failed");
     // The writer's process is still running elsewhere, so its journal stays.
     setWriter(f, process.ppid);
-    expect(f.store.entries(`instruction-journal:${f.id}:`)).toHaveLength(1);
+    expect(f.store.entries(`instruction-guarded-journal:${f.id}:`)).toHaveLength(1);
     expect(record(f)).toBeUndefined();
     expect(readFileSync(f.claude)).toEqual(Buffer.from(original));
   }
@@ -1144,7 +1144,7 @@ describe("an uninstall never races a write that may still land", () => {
     // A release the journal did not see, as an uninstall would leave.
     f.store.set(`instruction-release:${f.id}`, "released-since");
     expect(f.runtime.projections.recover()).toEqual([]);
-    expect(f.store.entries(`instruction-journal:${f.id}:`)).toEqual([]);
+    expect(f.store.entries(`instruction-guarded-journal:${f.id}:`)).toEqual([]);
     expect(record(f)).toBeUndefined();
     expect(f.runtime.projections.instructions.owners(f.id)).toEqual([]);
     expect(readFileSync(f.claude)).toEqual(Buffer.from(original));
