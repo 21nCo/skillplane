@@ -11,11 +11,18 @@
     buildSkillBundle,
     bytesToBase64,
     markdownFiles,
+    SLUG_FORMAT_HELP,
+    SLUG_MAX_LENGTH,
+    slugFromName,
     type InspectedSkillBundle,
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import { ArrowLeftIcon, CheckCircleIcon, WarningCircleIcon } from "phosphor-svelte";
+
+  // The static creation route would hide the overview of a skill with this slug.
+  const CREATE_ROUTE_SLUG = "new";
+  const slugPattern = `(?!${CREATE_ROUTE_SLUG}$)[a-z0-9]+(?:-[a-z0-9]+)*`;
 
   const workspaces = useWorkspaceStore();
   const workspace = $derived(
@@ -40,13 +47,18 @@
   let progress = $state<string | null>(null);
   let error = $state<string | null>(null);
   let idempotencyKey = $state(crypto.randomUUID());
+  let slugEdited = false;
 
   function deriveSlug() {
-    slug = name
-      .trim()
-      .toLocaleLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-|-$/gu, "");
+    if (!slugEdited) {
+      const derived = slugFromName(name);
+      slug = derived === CREATE_ROUTE_SLUG ? "new-skill" : derived;
+    }
+    changed();
+  }
+
+  function editSlug() {
+    slugEdited = slug !== "";
     changed();
   }
 
@@ -156,24 +168,31 @@
           {#if active === "markdown"}
             <section class="panel">
               <div class="two-column">
-                <Input
-                  label="Name"
-                  placeholder="PR review"
-                  required
-                  maxlength={160}
-                  bind:value={name}
-                  oninput={deriveSlug}
-                />
-                <Input
-                  label="Slug"
-                  description="Stable identifier used in MCP and URLs."
-                  placeholder="pr-review"
-                  required
-                  maxlength={120}
-                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-                  bind:value={slug}
-                  oninput={changed}
-                />
+                <div>
+                  <Input
+                    label="Name"
+                    placeholder="PR review"
+                    required
+                    maxlength={160}
+                    bind:value={name}
+                    oninput={deriveSlug}
+                  />
+                </div>
+                <div>
+                  <Input
+                    label="Slug"
+                    description={`Stable identifier used in MCP and URLs. ${SLUG_FORMAT_HELP}`}
+                    placeholder="pr-review"
+                    required
+                    maxlength={SLUG_MAX_LENGTH}
+                    pattern={slugPattern}
+                    error={slug === CREATE_ROUTE_SLUG
+                      ? 'Choose a different slug. “new” opens the skill creation page.'
+                      : undefined}
+                    bind:value={slug}
+                    oninput={editSlug}
+                  />
+                </div>
               </div>
               <Textarea
                 label="Description"

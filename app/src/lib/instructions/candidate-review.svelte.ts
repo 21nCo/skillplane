@@ -25,6 +25,7 @@ export type CandidateControl =
   | { readonly kind: "agent"; readonly review: AmendmentReview }
   | { readonly kind: "agent_review_missing" };
 
+/** Selects the controls allowed by the candidate's source, review status and linked review. */
 export function candidateControl(
   version: SkillVersion,
   review: AmendmentReview | null,
@@ -38,8 +39,7 @@ export function candidateControl(
   return version.status === "pending_review" ? { kind: "human" } : { kind: "none" };
 }
 
-// The review is looked up by its proposed version rather than searched in the
-// newest-first history, which the API truncates.
+/** Looks up the review by proposed version so it can find entries outside the recent history. */
 async function findAgentReview(
   target: CandidateTarget,
   version: SkillVersion,
@@ -82,7 +82,7 @@ export class CandidateReviewController {
       : { kind: "none" };
   }
 
-  // Only the latest load owns the page; a superseded response is dropped.
+  /** Loads the candidate, base diff and agent review for the latest selected version. */
   async load(target: CandidateTarget): Promise<void> {
     const request = ++this.request;
     this.target = target;
@@ -128,16 +128,14 @@ export class CandidateReviewController {
     if (this.target) void this.load(this.target);
   }
 
-  // Called when the page is destroyed: pending loads and decisions stop changing
-  // this view, while saved decisions still reach ondecided.
+  /** Invalidates pending view updates when the page is destroyed and preserves saved decision callbacks. */
   dispose(): void {
     this.request += 1;
     this.target = null;
     this.decisionKey = null;
   }
 
-  // Retries only the refresh (and a missing agent review) after a saved decision;
-  // the decision is not repeated.
+  /** Retries reading a saved decision's result without sending the decision again. */
   async refresh(): Promise<void> {
     const request = this.request;
     const target = this.target;
@@ -198,8 +196,7 @@ export class CandidateReviewController {
     });
   }
 
-  // One key per candidate decision, so a retry after a lost response replays the
-  // saved decision instead of failing; a changed decision or reason starts anew.
+  /** Reuses an idempotency key for retries of the same candidate, decision and reason. */
   private keyFor(target: CandidateTarget, scope: readonly string[]): string {
     const serialized = JSON.stringify([target.versionId, ...scope]);
     if (this.decisionKey?.scope !== serialized) {
@@ -208,9 +205,7 @@ export class CandidateReviewController {
     return this.decisionKey.key;
   }
 
-  // A failed request may still have committed. A candidate that left review is
-  // returned as decided even when its review cannot be read; the review failure is
-  // reported separately instead of hiding the saved decision.
+  /** Checks for a committed decision after a failed request and reports review read failures separately. */
   private async reconcile(target: CandidateTarget): Promise<{
     readonly version: SkillVersion;
     readonly review: AmendmentReview | null;
@@ -242,9 +237,7 @@ export class CandidateReviewController {
     }
   }
 
-  // A saved decision is always passed to ondecided, which owns the artifact's shared
-  // history. Only the request that made it may change this controller's view state;
-  // a later load or dispose() keeps the newer view.
+  /** Applies a decision for the active candidate and notifies shared history even after navigation. */
   private async settle(
     kind: "human" | "agent",
     scope: readonly string[],

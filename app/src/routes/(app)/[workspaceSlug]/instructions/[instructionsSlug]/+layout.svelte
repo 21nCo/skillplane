@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { Badge } from "@skillplane/ui";
+  import { SkillplaneApiError } from "$lib/api/client.js";
   import KindBadge from "$lib/skills/KindBadge.svelte";
   import SkillState from "$lib/skills/SkillState.svelte";
   import { provideSkillDetailStore } from "$lib/skills/store.svelte.js";
@@ -21,6 +22,11 @@
   const slug = $derived(page.params.instructionsSlug ?? "");
   // A skill opened here belongs on its skill pages, which read SKILL.md.
   const isSkill = $derived(detail.skill?.kind === "skill");
+  const loadError = $derived(
+    detail.error instanceof SkillplaneApiError && detail.error.code === "SKILL_NOT_FOUND"
+      ? null
+      : detail.error?.message,
+  );
   const navigation = $derived(
     workspace
       ? [
@@ -88,7 +94,7 @@
     <SkillState
       kind="error"
       title="Instructions could not be loaded"
-      message={detail.error ?? "The instructions do not exist or access was removed."}
+      message={loadError ?? "The instructions do not exist or access was removed."}
       retry={() => workspace && slug && void detail.load(workspace.id, slug, true)}
     />
   </main>
