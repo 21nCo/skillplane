@@ -34,7 +34,7 @@
   {...rest}
   id={controlId}
   bind:value
-  aria-invalid={error ? "true" : undefined}
+  aria-invalid={error ? "true" : rest["aria-invalid"]}
   aria-describedby={describedBy}
 />
 {#if error}<p id={errorId} class="error" role="alert">{error}</p>{/if}

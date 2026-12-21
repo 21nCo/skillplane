@@ -1,7 +1,7 @@
 <script lang="ts">
   import { env } from "$env/dynamic/public";
   import { resolve } from "$app/paths";
-  import { BrandMark } from "@skillplane/ui";
+  import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
   import {
     AuthClientError,
     clearOtpContext,
@@ -213,18 +213,17 @@
       <BrandMark />
       <span>Skillplane</span>
     </a>
-    <button
-      class="theme-toggle"
-      type="button"
-      aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+    <IconButton
+      label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+      variant="secondary"
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={17} weight="bold" aria-hidden="true" />
+        <Sun size={17} weight="bold" />
       {:else}
-        <Moon size={17} weight="bold" aria-hidden="true" />
+        <Moon size={17} weight="bold" />
       {/if}
-    </button>
+    </IconButton>
   </header>
 
   <section class="verify-layout" aria-labelledby="verify-title">
@@ -243,9 +242,12 @@
           This verification link has no active request. Return to sign in and ask for a
           new code.
         </p>
-        <a class="primary" href={resolve("/sign-in")}>
-          Back to sign in <ArrowRight size={17} weight="bold" aria-hidden="true" />
-        </a>
+        <div class="recovery-action">
+          <Button variant="primary" href={resolve("/sign-in")}>
+            Back to sign in
+            {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+          </Button>
+        </div>
       </div>
     {:else}
       <div class="verify-card">
@@ -263,24 +265,25 @@
         </p>
 
         <form onsubmit={verify}>
-          <label for="code">Verification code</label>
-          <input
-            id="code"
-            name="code"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength="6"
-            placeholder="000000"
-            value={code}
-            oninput={(event) => normalizeCode(event.currentTarget.value)}
-            aria-invalid={verifyState.kind === "invalid"}
-            aria-describedby={["invalid", "expired", "rate", "error"].includes(
-              verifyState.kind,
-            )
-              ? "verify-error"
-              : "countdown"}
-          />
+          <div class="code-field">
+            <Input
+              id="code"
+              name="code"
+              label="Verification code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength={6}
+              placeholder="000000"
+              bind:value={() => code, normalizeCode}
+              aria-invalid={verifyState.kind === "invalid"}
+              aria-describedby={["invalid", "expired", "rate", "error"].includes(
+                verifyState.kind,
+              )
+                ? "verify-error"
+                : "countdown"}
+            />
+          </div>
 
           <div class="countdown" id="countdown">
             <ClockCountdown size={16} weight="duotone" aria-hidden="true" />
@@ -312,27 +315,28 @@
             </div>
           {/if}
 
-          <button
-            class="primary"
+          <Button
+            variant="primary"
             type="submit"
             disabled={code.length !== 6 ||
               ["verifying", "success", "expired"].includes(verifyState.kind)}
           >
             {verifyState.kind === "verifying" ? "Verifying…" : "Verify and continue"}
-            <ArrowRight size={17} weight="bold" aria-hidden="true" />
-          </button>
+            {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+          </Button>
         </form>
 
         <div class="resend">
           <div class="risk-check" bind:this={turnstileContainer}></div>
           <p>Didn’t receive it?</p>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onclick={() => void resend()}
             disabled={!riskToken || verifyState.kind === "resending"}
           >
             {verifyState.kind === "resending" ? "Sending…" : "Send a new code"}
-          </button>
+          </Button>
         </div>
       </div>
     {/if}
@@ -362,18 +366,6 @@
     font-size: 0.9rem;
     font-weight: 680;
     text-decoration: none;
-  }
-
-  .theme-toggle {
-    display: grid;
-    width: 2.25rem;
-    height: 2.25rem;
-    place-items: center;
-    border: 1px solid var(--border);
-    border-radius: 0.55rem;
-    background: var(--surface);
-    color: var(--text-secondary);
-    cursor: pointer;
   }
 
   .verify-layout {
@@ -460,40 +452,14 @@
     gap: 0.75rem;
   }
 
-  label {
-    color: var(--text);
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  input {
-    width: 100%;
+  .code-field :global(input) {
     height: 3.4rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 0.6rem;
     padding: 0 1rem;
-    background: var(--surface);
-    color: var(--text);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 1.45rem;
     font-weight: 650;
     letter-spacing: 0.3em;
-    outline: none;
     text-align: center;
-  }
-
-  input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
-  }
-
-  input[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-
-  input::placeholder {
-    color: var(--text-tertiary);
-    opacity: 0.55;
   }
 
   .countdown {
@@ -538,32 +504,8 @@
     font-size: 0.78rem;
   }
 
-  .primary {
-    display: flex;
-    gap: 0.55rem;
-    align-items: center;
-    justify-content: center;
-    min-height: 2.8rem;
-    border: 0;
-    border-radius: 0.55rem;
-    background: var(--accent);
-    color: var(--sp-color-surface);
-    font-size: 0.84rem;
-    font-weight: 650;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-
-  .primary:disabled {
-    opacity: 0.46;
-    cursor: not-allowed;
-  }
-
-  .recovery .primary {
+  .recovery-action {
+    display: grid;
     margin-top: 1.6rem;
   }
 
@@ -583,21 +525,6 @@
     margin: 0;
     color: var(--text-tertiary);
     font-size: 0.72rem;
-  }
-
-  .resend button {
-    border: 0;
-    padding: 0.25rem;
-    background: transparent;
-    color: var(--accent-text);
-    font-size: 0.72rem;
-    font-weight: 620;
-    cursor: pointer;
-  }
-
-  .resend button:disabled {
-    color: var(--text-tertiary);
-    cursor: not-allowed;
   }
 
   .loading {
