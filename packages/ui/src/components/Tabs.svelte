@@ -6,6 +6,7 @@
     readonly label: string;
     readonly badge?: string;
     readonly disabled?: boolean;
+    readonly testId?: string;
   }
 
   interface Props {
@@ -61,6 +62,7 @@
       aria-controls={`${tab.id}-panel`}
       tabindex={value === tab.id ? 0 : -1}
       disabled={tab.disabled}
+      data-testid={tab.testId}
       onclick={() => select(tab)}
     >
       {tab.label}

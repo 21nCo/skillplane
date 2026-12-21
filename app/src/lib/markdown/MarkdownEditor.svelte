@@ -1,6 +1,6 @@
 <script lang="ts">
   import { browser } from "$app/environment";
-  import { SafeMarkdown, Textarea } from "@skillplane/ui";
+  import { SafeMarkdown, Tabs, Textarea, type TabItem } from "@skillplane/ui";
   import { WarningCircleIcon } from "phosphor-svelte";
   import {
     encodedByteLength,
@@ -60,8 +60,22 @@
   let VisualEditor = $state<Component<SkillplaneVisualEditorProps> | null>(null);
   let controller = $state<SkillplaneEditorController | null>(null);
   let diagnostics = $state<readonly MarkdownDiagnostic[]>([]);
-  let constraintControl = $state<HTMLTextAreaElement>();
+  let constraintHost = $state<HTMLElement>();
 
+  const modeLabels: Record<MarkdownEditorMode, string> = {
+    source: "Source",
+    visual: "Visual",
+    split: "Split",
+    preview: "Preview",
+  };
+  const modeTabs = $derived<readonly TabItem[]>(
+    (["source", "visual", "split", "preview"] as const).map((id) => ({
+      id: `${surface}-mode-${id}`,
+      label: modeLabels[id],
+      disabled,
+      testId: `markdown-mode-${id}`,
+    })),
+  );
   const dirty = $derived(value !== initialValue);
   const byteLength = $derived(encodedByteLength(value));
   const overBytes = $derived(
@@ -113,7 +127,9 @@
   });
 
   $effect(() => {
-    constraintControl?.setCustomValidity(visualReadOnly ? "" : constraintMessage);
+    constraintHost
+      ?.querySelector("textarea")
+      ?.setCustomValidity(visualReadOnly ? "" : constraintMessage);
   });
 
   $effect(() => {
@@ -167,132 +183,133 @@
   data-mode={mode}
   data-load-state={loadState}
 >
-  <div class="toolbar">
-    <div class="modes" role="tablist" aria-label={`${label} editor mode`}>
-      {#each [{ id: "source", label: "Source" }, { id: "visual", label: "Visual" }, { id: "split", label: "Split" }, { id: "preview", label: "Preview" }] as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === tab.id}
-          data-testid={`markdown-mode-${tab.id}`}
-          {disabled}
-          onclick={() => selectMode(tab.id as MarkdownEditorMode)}
-        >
-          {tab.label}
-        </button>
-      {/each}
+  <Tabs
+    label={`${label} editor mode`}
+    tabs={modeTabs}
+    value={`${surface}-mode-${mode}`}
+    onChange={(id) =>
+      selectMode(id.slice(`${surface}-mode-`.length) as MarkdownEditorMode)}
+  >
+    <div class="editor-body">
+      <div class="toolbar">
+        <p class="meta" data-testid="markdown-editor-size">
+          {value.length.toLocaleString()} characters
+          {#if typeof maxCharacters === "number"}
+            / {maxCharacters.toLocaleString()}
+          {/if}
+          · {byteLength.toLocaleString()} bytes
+          {#if typeof maxBytes === "number"}
+            / {maxBytes.toLocaleString()}
+          {/if}
+          {#if dirty}
+            · unsaved
+          {/if}
+        </p>
+      </div>
+
+      <div class="surfaces" class:split={showsLabeledSource && showsPreview}>
+        {#if showsLabeledSource}
+          <Textarea
+            {label}
+            {description}
+            {rows}
+            {required}
+            {disabled}
+            readonly={visualReadOnly}
+            maxlength={maxCharacters}
+            bind:value
+            oninput={sourceInput}
+            data-testid="markdown-editor-source"
+          />
+        {/if}
+
+        {#if required || maxBytes !== undefined || maxCharacters !== undefined}
+          <div class="constraint-control" bind:this={constraintHost}>
+            <Textarea
+              id={`${surface}-markdown-constraint`}
+              label={`${label} validation`}
+              {value}
+              {required}
+              {disabled}
+              readonly={readOnly}
+              tabindex={-1}
+              data-testid="markdown-editor-constraint"
+            />
+          </div>
+        {/if}
+
+        {#if showsVisual && VisualEditor && controller}
+          <div class="visual">
+            <span class="visual-label">{label}</span>
+            {#if description}
+              <p class="visual-description">{description}</p>
+            {/if}
+            <VisualEditor
+              {controller}
+              mode="visual"
+              readOnly={visualReadOnly}
+              ariaLabel={label}
+              onLoadError={(error) => {
+                loadState = "failed";
+                loadError = error.message;
+              }}
+            />
+          </div>
+        {/if}
+
+        {#if showsPreview}
+          <section class="preview" aria-label={`${label} preview`}>
+            <span>Sanitized preview</span>
+            {#if value.trim()}
+              <SafeMarkdown source={value} />
+            {:else}
+              <p>Start writing to preview this Markdown.</p>
+            {/if}
+          </section>
+        {/if}
+      </div>
+
+      {#if loadState === "failed" && loadError}
+        <p class="notice" role="status">
+          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          Visual editing is unavailable. Source is preserved. {loadError}
+        </p>
+      {/if}
+
+      {#if overBytes || overCharacters}
+        <p class="notice warning" role="alert">
+          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          {#if overBytes}
+            This source exceeds the {maxBytes?.toLocaleString()} byte limit.
+          {:else}
+            This source exceeds the {maxCharacters?.toLocaleString()} character limit.
+          {/if}
+          Shorten this source before saving.
+        </p>
+      {/if}
+
+      {#if diagnostics.length > 0}
+        <ul class="diagnostics" aria-label={`${label} diagnostics`}>
+          {#each diagnostics as diagnostic, index (diagnostic.code + String(index))}
+            <li data-severity={diagnostic.severity}>
+              <strong>{diagnostic.code}</strong>
+              {diagnostic.message}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
-    <p class="meta" data-testid="markdown-editor-size">
-      {value.length.toLocaleString()} characters
-      {#if typeof maxCharacters === "number"}
-        / {maxCharacters.toLocaleString()}
-      {/if}
-      · {byteLength.toLocaleString()} bytes
-      {#if typeof maxBytes === "number"}
-        / {maxBytes.toLocaleString()}
-      {/if}
-      {#if dirty}
-        · unsaved
-      {/if}
-    </p>
-  </div>
-
-  <div class="surfaces" class:split={showsLabeledSource && showsPreview}>
-    {#if showsLabeledSource}
-      <Textarea
-        {label}
-        {description}
-        {rows}
-        {required}
-        {disabled}
-        readonly={visualReadOnly}
-        maxlength={maxCharacters}
-        bind:value
-        oninput={sourceInput}
-        data-testid="markdown-editor-source"
-      />
-    {/if}
-
-    {#if required || maxBytes !== undefined || maxCharacters !== undefined}
-      <div class="constraint-control">
-        <label for={`${surface}-markdown-constraint`}>{label} validation</label>
-        <textarea
-          id={`${surface}-markdown-constraint`}
-          {value}
-          {required}
-          {disabled}
-          readonly={readOnly}
-          tabindex={-1}
-          bind:this={constraintControl}
-          data-testid="markdown-editor-constraint"></textarea>
-      </div>
-    {/if}
-
-    {#if showsVisual && VisualEditor && controller}
-      <div class="visual">
-        <span class="visual-label">{label}</span>
-        {#if description}
-          <p class="visual-description">{description}</p>
-        {/if}
-        <VisualEditor
-          {controller}
-          mode="visual"
-          readOnly={visualReadOnly}
-          ariaLabel={label}
-          onLoadError={(error) => {
-            loadState = "failed";
-            loadError = error.message;
-          }}
-        />
-      </div>
-    {/if}
-
-    {#if showsPreview}
-      <section class="preview" aria-label={`${label} preview`}>
-        <span>Sanitized preview</span>
-        {#if value.trim()}
-          <SafeMarkdown source={value} />
-        {:else}
-          <p>Start writing to preview this Markdown.</p>
-        {/if}
-      </section>
-    {/if}
-  </div>
-
-  {#if loadState === "failed" && loadError}
-    <p class="notice" role="status">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
-      Visual editing is unavailable. Source is preserved. {loadError}
-    </p>
-  {/if}
-
-  {#if overBytes || overCharacters}
-    <p class="notice warning" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
-      {#if overBytes}
-        This source exceeds the {maxBytes?.toLocaleString()} byte limit.
-      {:else}
-        This source exceeds the {maxCharacters?.toLocaleString()} character limit.
-      {/if}
-      Shorten this source before saving.
-    </p>
-  {/if}
-
-  {#if diagnostics.length > 0}
-    <ul class="diagnostics" aria-label={`${label} diagnostics`}>
-      {#each diagnostics as diagnostic, index (diagnostic.code + String(index))}
-        <li data-severity={diagnostic.severity}>
-          <strong>{diagnostic.code}</strong>
-          {diagnostic.message}
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  </Tabs>
 </div>
 
 <style>
   .markdown-editor {
     position: relative;
+    display: grid;
+    gap: var(--sp-space-3);
+  }
+
+  .editor-body {
     display: grid;
     gap: var(--sp-space-3);
   }
@@ -303,37 +320,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-space-3);
-  }
-
-  .modes {
-    display: flex;
-    overflow: auto;
-    gap: var(--sp-space-1);
-    border: 1px solid var(--sp-color-border);
-    border-radius: var(--sp-radius-md);
-    padding: 2px;
-    background: var(--sp-color-surface-muted);
-  }
-
-  .modes button {
-    min-height: 1.75rem;
-    border: 0;
-    border-radius: var(--sp-radius-sm);
-    padding: 0 var(--sp-space-2);
-    background: transparent;
-    color: var(--sp-color-text-muted);
-    cursor: pointer;
-    font-size: var(--sp-font-size-2);
-  }
-
-  .modes button[aria-selected="true"] {
-    background: var(--sp-color-surface);
-    color: var(--sp-color-text);
-  }
-
-  .modes button:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
   }
 
   .meta {
