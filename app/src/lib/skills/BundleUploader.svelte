@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge } from "@skillplane/ui";
+  import { Badge, FileInput } from "@skillplane/ui";
   import { FileZipIcon, UploadSimpleIcon } from "phosphor-svelte";
   import { inspectSkillBundle, type InspectedSkillBundle } from "./bundle.js";
 
@@ -43,7 +43,13 @@
 </script>
 
 <div class="uploader">
-  <label class:disabled>
+  <FileInput
+    class="dropzone"
+    accept=".zip,application/zip"
+    {disabled}
+    onchange={selectBundle}
+    aria-describedby={error ? "bundle-error" : undefined}
+  >
     <span class="upload-icon" aria-hidden="true">
       <UploadSimpleIcon weight="bold" />
     </span>
@@ -51,14 +57,7 @@
       <strong>Choose a ZIP skill bundle</strong>
       <small>Maximum 10 MiB · SKILL.md and skill.json required</small>
     </span>
-    <input
-      type="file"
-      accept=".zip,application/zip"
-      {disabled}
-      onchange={selectBundle}
-      aria-describedby={error ? "bundle-error" : undefined}
-    />
-  </label>
+  </FileInput>
 
   {#if summary}
     <div class="summary" role="status">
@@ -81,37 +80,6 @@
   .uploader {
     display: grid;
     gap: var(--sp-space-3);
-  }
-
-  label {
-    position: relative;
-    display: grid;
-    min-height: 7rem;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--sp-space-3);
-    align-items: center;
-    border: 1px dashed var(--sp-color-border-strong);
-    border-radius: var(--sp-radius-lg);
-    padding: var(--sp-space-5);
-    background: var(--sp-color-surface);
-    cursor: pointer;
-  }
-
-  label:hover {
-    border-color: var(--sp-color-accent);
-    background: var(--sp-color-surface-hover);
-  }
-
-  label.disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
   }
 
   .upload-icon {

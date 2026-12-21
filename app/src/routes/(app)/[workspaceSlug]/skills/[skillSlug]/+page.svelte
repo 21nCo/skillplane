@@ -3,7 +3,7 @@
   import VersionSource from "$lib/sources/VersionSource.svelte";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { Badge, Button } from "@skillplane/ui";
+  import { Badge, Button, Tooltip } from "@skillplane/ui";
   import { SafeMarkdown } from "@skillplane/ui";
   import SkillState from "$lib/skills/SkillState.svelte";
   import { getSkillFile } from "$lib/skills/api.js";
@@ -125,8 +125,10 @@
           </div>
           <div>
             <dt>Bundle digest</dt>
-            <dd title={detail.currentVersion.digest}>
-              {detail.currentVersion.digest.slice(0, 19)}…
+            <dd>
+              <Tooltip text={detail.currentVersion.digest}>
+                {detail.currentVersion.digest.slice(0, 19)}…
+              </Tooltip>
             </dd>
           </div>
           <div>

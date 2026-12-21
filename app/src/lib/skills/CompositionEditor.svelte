@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SvelteURLSearchParams } from "svelte/reactivity";
   import { apiRequest } from "$lib/api/client.js";
-  import { Button, Input, Select, Textarea } from "@skillplane/ui";
+  import { Button, Checkbox, Input, Select, Textarea } from "@skillplane/ui";
   import KindBadge from "./KindBadge.svelte";
   import type { SkillKind } from "./types.js";
   export interface Dependency {
@@ -166,10 +166,11 @@
           bind:value={dependency.mode}
           {onchange}
         />
-        <label
-          ><input type="checkbox" bind:checked={dependency.required} {onchange} /> Required
-          dependency</label
-        >
+        <Checkbox
+          label="Required dependency"
+          bind:checked={dependency.required}
+          {onchange}
+        />
       </div>
       <Button
         type="button"
@@ -199,9 +200,7 @@
       onchange();
     }}>Add dependency</Button
   >
-  <label
-    ><input type="checkbox" bind:checked={verify} {onchange} /> Add verification module</label
-  >
+  <Checkbox label="Add verification module" bind:checked={verify} {onchange} />
   {#if verify}
     <Textarea
       label="Verifier instructions"

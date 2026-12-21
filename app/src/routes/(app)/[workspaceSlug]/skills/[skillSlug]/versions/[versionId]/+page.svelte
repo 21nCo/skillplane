@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { Badge, Button, Dialog, Input } from "@skillplane/ui";
+  import { Badge, Button, Dialog, Input, Tooltip } from "@skillplane/ui";
   import SkillState from "$lib/skills/SkillState.svelte";
   import LearningMetadata from "$lib/skills/LearningMetadata.svelte";
   import CompositionPanel from "$lib/skills/CompositionPanel.svelte";
@@ -351,13 +351,19 @@
             {#each version.manifest.files as file (file.path)}
               <tr>
                 <td>
-                  <button type="button" onclick={() => void openFile(file.path)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onclick={() => void openFile(file.path)}
+                  >
                     {file.path}
-                  </button>
+                  </Button>
                 </td>
                 <td>{file.mediaType}</td>
                 <td>{file.byteSize.toLocaleString()}</td>
-                <td title={file.sha256}>{file.sha256.slice(0, 16)}…</td>
+                <td
+                  ><Tooltip text={file.sha256}>{file.sha256.slice(0, 16)}…</Tooltip></td
+                >
               </tr>
             {/each}
           </tbody>
@@ -576,12 +582,8 @@
     text-transform: uppercase;
   }
 
-  td button {
-    border: 0;
-    padding: 0;
-    background: transparent;
+  td :global(button) {
     color: var(--sp-color-accent-text);
-    cursor: pointer;
     font-family: var(--sp-font-mono);
   }
 
