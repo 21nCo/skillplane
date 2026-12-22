@@ -37,3 +37,23 @@ export function explicitProductAnalyticsConfig(
     },
   };
 }
+
+/** Keeps the raw landing `entry_from` value out of every URL the SDK sends or stores. */
+export function maskEntryFrom(config: Partial<PostHogConfig>): Partial<PostHogConfig> {
+  return {
+    ...config,
+    // This option also masks the SDK's built-in list of ad click identifiers.
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: ["entry_from"],
+    session_recording: {
+      ...config.session_recording,
+      // Recorded network entries include the page URL and skip the options above.
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        ...(request.name
+          ? { name: request.name.replace(/([?&]entry_from=)[^&#]*/gu, "$1<masked>") }
+          : {}),
+      }),
+    },
+  };
+}

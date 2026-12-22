@@ -185,29 +185,9 @@ describe("signup attribution", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(storage.has(key)).toBe(false);
   });
-});
 
-describe("entry attribution", () => {
-  const signupKey = "skillplane.auth.signup-from";
   const entryKey = "skillplane.auth.entry-from";
-  const otp = { email: "test-user@example.test", code: "000001" };
-  const storage = new Map<string, string>();
-  const fetch = vi.fn<typeof globalThis.fetch>();
   const sentHeaders = () => new Headers(fetch.mock.calls[0]?.[1]?.headers);
-
-  beforeEach(() => {
-    storage.clear();
-    vi.stubGlobal("sessionStorage", {
-      getItem: (name: string) => storage.get(name) ?? null,
-      setItem: (name: string, value: string) => storage.set(name, value),
-      removeItem: (name: string) => storage.delete(name),
-    });
-    fetch
-      .mockReset()
-      .mockImplementation(async () => new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetch);
-    authfn.verifyOtp.mockResolvedValue({ ok: true });
-  });
 
   it("delivers both values separately in one request, then clears them", async () => {
     saveSignupFrom(["hero-b"]);
@@ -250,7 +230,7 @@ describe("entry attribution", () => {
     saveSignupFrom(["hero-b"]);
     saveEntryFrom(["chatgpt-ad-b"]);
     vi.spyOn(sessionStorage, "setItem").mockImplementation((name, data) => {
-      if (storage.has(signupKey) || storage.has(entryKey))
+      if (storage.has(key) || storage.has(entryKey))
         throw new DOMException("Test storage full", "QuotaExceededError");
       storage.set(name, data);
     });

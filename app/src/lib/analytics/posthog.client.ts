@@ -7,6 +7,7 @@ import type {
 } from "posthog-js/dist/module.full.no-external";
 import {
   explicitProductAnalyticsConfig,
+  maskEntryFrom,
   routePostHogRequests,
 } from "./posthog.config.js";
 
@@ -30,7 +31,10 @@ export function initializePostHog(): Promise<PostHog | undefined> {
   initialization ??= import("posthog-js/dist/module.full.no-external")
     .then(({ default: posthog }) => {
       routePostHogRequests(posthog.requestRouter);
-      posthog.init(projectKey, explicitProductAnalyticsConfig(env.PUBLIC_POSTHOG_HOST));
+      posthog.init(
+        projectKey,
+        maskEntryFrom(explicitProductAnalyticsConfig(env.PUBLIC_POSTHOG_HOST)),
+      );
       return posthog;
     })
     .catch((cause: unknown) => {
