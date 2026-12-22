@@ -305,8 +305,8 @@ test("@amendments @amendment-review reviews, persists, role-gates, and configure
   await expect(page.getByText("Amendment policy saved.")).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("button", { name: /Trusted auto-publish.*Active/u }),
-  ).toBeVisible();
+    page.getByRole("button", { name: /Trusted auto-publish/u }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Trusted credential")).toHaveValue(
     /service-principal:/u,
   );

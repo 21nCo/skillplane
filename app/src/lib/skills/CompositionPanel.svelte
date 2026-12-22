@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from "@skillplane/ui";
+  import { Button, Input } from "@skillplane/ui";
   import { apiRequest, jsonBody, SkillplaneApiError } from "$lib/api/client.js";
   import KindBadge from "./KindBadge.svelte";
   import type { SkillVersion } from "./types.js";
@@ -278,7 +278,7 @@
           void getRun();
         }}
       >
-        <label>Verification run ID <input required bind:value={runId} /></label><Button
+        <Input label="Verification run ID" required bind:value={runId} /><Button
           type="submit">View verification result</Button
         >
       </form>

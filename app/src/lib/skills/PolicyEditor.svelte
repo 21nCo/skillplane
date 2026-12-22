@@ -3,7 +3,7 @@
   import { apiRequest } from "$lib/api/client.js";
   import { listContexts } from "$lib/contexts/api.js";
   import type { SkillContext } from "$lib/contexts/types.js";
-  import { Badge, Button, Input, Select } from "@skillplane/ui";
+  import { Badge, Button, Checkbox, Input, OptionCard, Select } from "@skillplane/ui";
   import { getAmendmentPolicy, updateAmendmentPolicy } from "./api.js";
   import type {
     AmendmentPolicy,
@@ -171,25 +171,25 @@
     <p class="muted">Loading the active amendment policy…</p>
   {:else}
     <div class="mode-grid">
-      <button
-        type="button"
-        class:selected={mode === "review_required"}
+      <OptionCard
+        selected={mode === "review_required"}
         disabled={!canManage}
         onclick={() => {
           mode = "review_required";
           saved = false;
         }}
       >
-        <ShieldCheckIcon weight="duotone" aria-hidden="true" />
-        <span>
-          <strong>Review required</strong>
-          <small>Every amendment waits for an admin or owner.</small>
-        </span>
-        {#if mode === "review_required"}<Badge tone="info">Active</Badge>{/if}
-      </button>
-      <button
-        type="button"
-        class:selected={mode === "trusted_auto_publish"}
+        {#snippet leading()}<ShieldCheckIcon weight="duotone" />{/snippet}
+        <strong>Review required</strong>
+        <small>Every amendment waits for an admin or owner.</small>
+        {#snippet trailing()}
+          {#if mode === "review_required"}
+            <span aria-hidden="true"><Badge tone="info">Active</Badge></span>
+          {/if}
+        {/snippet}
+      </OptionCard>
+      <OptionCard
+        selected={mode === "trusted_auto_publish"}
         disabled={!canManage}
         onclick={() => {
           mode = "trusted_auto_publish";
@@ -197,13 +197,15 @@
           saved = false;
         }}
       >
-        <WarningIcon weight="duotone" aria-hidden="true" />
-        <span>
-          <strong>Trusted auto-publish</strong>
-          <small>Only matching credentials, scopes, bumps, contexts, and limits.</small>
-        </span>
-        {#if mode === "trusted_auto_publish"}<Badge tone="warning">Active</Badge>{/if}
-      </button>
+        {#snippet leading()}<WarningIcon weight="duotone" />{/snippet}
+        <strong>Trusted auto-publish</strong>
+        <small>Only matching credentials, scopes, bumps, contexts, and limits.</small>
+        {#snippet trailing()}
+          {#if mode === "trusted_auto_publish"}
+            <span aria-hidden="true"><Badge tone="warning">Active</Badge></span>
+          {/if}
+        {/snippet}
+      </OptionCard>
     </div>
 
     {#if mode === "trusted_auto_publish"}
@@ -301,16 +303,14 @@
               <p>No selection allows amendments with or without any context.</p>
               <div class="context-options">
                 {#each contexts as context (context.id)}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={rule.allowedContextIds.includes(context.id)}
-                      onchange={(event) =>
-                        toggleContext(index, context.id, event.currentTarget.checked)}
-                    />
-                    <span>{context.name}</span>
+                  <Checkbox
+                    label={context.name}
+                    checked={rule.allowedContextIds.includes(context.id)}
+                    onchange={(event: Event & { currentTarget: HTMLInputElement }) =>
+                      toggleContext(index, context.id, event.currentTarget.checked)}
+                  >
                     <code>{context.slug}</code>
-                  </label>
+                  </Checkbox>
                 {/each}
                 {#if contexts.length === 0}
                   <span class="muted">This skill has no active contexts.</span>
@@ -363,35 +363,7 @@
     gap: var(--sp-space-3);
   }
 
-  .mode-grid > button {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: var(--sp-space-3);
-    align-items: start;
-    border: 1px solid var(--sp-color-border);
-    border-radius: var(--sp-radius-md);
-    padding: var(--sp-space-3);
-    background: var(--sp-color-surface-raised);
-    color: var(--sp-color-text);
-    text-align: left;
-  }
-
-  .mode-grid > button:not(:disabled) {
-    cursor: pointer;
-  }
-
-  .mode-grid > button.selected {
-    border-color: var(--sp-color-accent);
-    box-shadow: 0 0 0 1px var(--sp-color-accent);
-  }
-
-  .mode-grid :global(svg) {
-    width: 1.4rem;
-    height: 1.4rem;
-    color: var(--sp-color-accent-text);
-  }
-
-  .mode-grid span,
+  .mode-grid strong,
   .mode-grid small {
     display: block;
   }
@@ -463,7 +435,7 @@
     margin-top: var(--sp-space-2);
   }
 
-  .context-options label {
+  .context-options :global(label) {
     display: flex;
     gap: var(--sp-space-2);
     align-items: center;

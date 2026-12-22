@@ -2,7 +2,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { Badge, Button, Select } from "@skillplane/ui";
+  import { Badge, Button, OptionCard, Select, Tooltip } from "@skillplane/ui";
   import { SafeMarkdown } from "@skillplane/ui";
   import SkillEditor from "$lib/skills/SkillEditor.svelte";
   import SkillState from "$lib/skills/SkillState.svelte";
@@ -220,22 +220,21 @@
         </header>
         <nav>
           {#each selectedVersion.manifest.files as file (file.path)}
-            <button
-              type="button"
-              class:active={file.path === selectedFile?.path}
-              aria-pressed={file.path === selectedFile?.path}
+            <OptionCard
+              variant="row"
+              selected={file.path === selectedFile?.path}
               onclick={() => void chooseFile(file.path)}
             >
-              {#if isText(file)}
-                <FileCodeIcon weight="duotone" aria-hidden="true" />
-              {:else}
-                <FileIcon weight="duotone" aria-hidden="true" />
-              {/if}
-              <span>
-                <strong>{file.path}</strong>
-                <small>{(file.byteSize / 1024).toFixed(1)} KiB</small>
-              </span>
-            </button>
+              {#snippet leading()}
+                {#if isText(file)}
+                  <FileCodeIcon weight="duotone" />
+                {:else}
+                  <FileIcon weight="duotone" />
+                {/if}
+              {/snippet}
+              <strong>{file.path}</strong>
+              <small>{(file.byteSize / 1024).toFixed(1)} KiB</small>
+            </OptionCard>
           {/each}
         </nav>
       </aside>
@@ -245,9 +244,9 @@
           <header>
             <div>
               <code>{selectedFile.path}</code>
-              <span title={selectedFile.sha256}>
+              <Tooltip class="sha-trigger" text={selectedFile.sha256}>
                 sha256:{selectedFile.sha256.slice(0, 12)}…
-              </span>
+              </Tooltip>
             </div>
             <div class="viewer-actions">
               {#if selectedFile.path === "SKILL.md" && fileText !== null}
@@ -395,27 +394,6 @@
     padding: var(--sp-space-2);
   }
 
-  .browser nav button {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--sp-space-2);
-    align-items: center;
-    border: 0;
-    border-radius: var(--sp-radius-md);
-    padding: var(--sp-space-2);
-    background: transparent;
-    color: var(--sp-color-text-muted);
-    cursor: pointer;
-    text-align: left;
-  }
-
-  .browser nav button:hover,
-  .browser nav button.active {
-    background: var(--sp-color-surface-hover);
-    color: var(--sp-color-text);
-  }
-
   .browser nav strong,
   .browser nav small {
     display: block;
@@ -445,7 +423,7 @@
   }
 
   .viewer > header code,
-  .viewer > header span {
+  .viewer > header :global(.sha-trigger) {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -456,7 +434,7 @@
     font-size: var(--sp-font-size-3);
   }
 
-  .viewer > header span {
+  .viewer > header :global(.sha-trigger) {
     margin-top: 2px;
     color: var(--sp-color-text-subtle);
     font-family: var(--sp-font-mono);

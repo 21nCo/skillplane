@@ -85,6 +85,8 @@ test("@analytics renders database-backed workspace and skill metrics with role-s
   context,
   page,
 }) => {
+  // The first page load compiles the app, which can take most of the default budget.
+  test.setTimeout(120_000);
   await authenticate(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   const legacyReads: string[] = [];
