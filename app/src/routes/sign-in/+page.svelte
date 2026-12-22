@@ -9,6 +9,7 @@
     AuthClientError,
     saveOtpContext,
     saveReturnTo,
+    saveEntryFrom,
     saveSignupFrom,
     sendOtp,
   } from "$lib/auth/client.js";
@@ -91,6 +92,7 @@
   onMount(() => {
     saveReturnTo(page.url.searchParams.get("next"));
     saveSignupFrom(page.url.searchParams.getAll("from"));
+    saveEntryFrom(page.url.searchParams.getAll("entry_from"));
     const preferred =
       localStorage.getItem("skillplane.theme") === "light" ? "light" : "dark";
     applyTheme(preferred);

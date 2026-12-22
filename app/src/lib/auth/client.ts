@@ -5,6 +5,7 @@ import {
 } from "@authfn/client";
 import {
   AUTH_COOKIE_PREFIX,
+  ENTRY_FROM_HEADER,
   SIGNUP_FROM_HEADER,
   parseSignupFrom,
 } from "@skillplane/auth/session";
@@ -43,6 +44,11 @@ const client = createAuthFnClient({
 const OTP_CONTEXT_KEY = "skillplane.auth.otp";
 const RETURN_TO_KEY = "skillplane.auth.return-to";
 const SIGNUP_FROM_KEY = "skillplane.auth.signup-from";
+const ENTRY_FROM_KEY = "skillplane.auth.entry-from";
+const ATTRIBUTION_HEADERS = [
+  [SIGNUP_FROM_KEY, SIGNUP_FROM_HEADER],
+  [ENTRY_FROM_KEY, ENTRY_FROM_HEADER],
+] as const;
 
 async function resetDatafnClientsBestEffort(): Promise<void> {
   try {
@@ -99,23 +105,31 @@ export async function verifyOtp(input: {
       sessionMode: "cookie",
     }),
   );
-  await deliverSignupFrom();
+  await deliverAttribution();
   await resetDatafnClientsBestEffort();
 }
 
-async function deliverSignupFrom(): Promise<void> {
+function clearAttribution(): void {
+  for (const [key] of ATTRIBUTION_HEADERS) sessionStorage.removeItem(key);
+}
+
+async function deliverAttribution(): Promise<void> {
   try {
     try {
-      const signupFrom = parseSignupFrom(sessionStorage.getItem(SIGNUP_FROM_KEY));
-      if (signupFrom) {
+      const headers: Record<string, string> = {};
+      for (const [key, header] of ATTRIBUTION_HEADERS) {
+        const value = parseSignupFrom(sessionStorage.getItem(key));
+        if (value) headers[header] = value;
+      }
+      if (Object.keys(headers).length > 0) {
         // Deliver before navigation can start another workspace request.
         await apiRequest("/api/v1/workspaces", {
-          headers: { [SIGNUP_FROM_HEADER]: signupFrom },
+          headers,
           signal: AbortSignal.timeout(10_000),
         });
       }
     } finally {
-      sessionStorage.removeItem(SIGNUP_FROM_KEY);
+      clearAttribution();
     }
   } catch {
     // The app can still load workspaces normally if attribution delivery fails.
@@ -144,7 +158,7 @@ function saveAuthState(key: string, value: string): void {
     if (!(error instanceof DOMException) || error.name !== "QuotaExceededError")
       throw error;
     // Give authentication state priority over optional signup attribution.
-    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    clearAttribution();
     sessionStorage.setItem(key, value);
   }
 }
@@ -184,12 +198,20 @@ export function takeReturnTo(): string | null {
   return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
 }
 
-export function saveSignupFrom(values: readonly string[]): void {
-  const signupFrom = values.length === 1 ? parseSignupFrom(values[0]) : null;
+function saveAttribution(key: string, values: readonly string[]): void {
+  const value = values.length === 1 ? parseSignupFrom(values[0]) : null;
   try {
-    sessionStorage.removeItem(SIGNUP_FROM_KEY);
-    if (signupFrom) sessionStorage.setItem(SIGNUP_FROM_KEY, signupFrom);
+    sessionStorage.removeItem(key);
+    if (value) sessionStorage.setItem(key, value);
   } catch {
     // Attribution storage is optional for sign-in.
   }
+}
+
+export function saveSignupFrom(values: readonly string[]): void {
+  saveAttribution(SIGNUP_FROM_KEY, values);
+}
+
+export function saveEntryFrom(values: readonly string[]): void {
+  saveAttribution(ENTRY_FROM_KEY, values);
 }

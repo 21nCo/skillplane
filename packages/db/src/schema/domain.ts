@@ -43,6 +43,7 @@ export const workspaces = pgTable(
       { onDelete: "restrict" },
     ),
     signupFrom: text("signup_from"),
+    entryFrom: text("entry_from"),
     metadata: metadata("metadata"),
     createdAt: utcTimestamp("created_at").notNull().defaultNow(),
     updatedAt: utcTimestamp("updated_at").notNull().defaultNow(),
@@ -54,6 +55,14 @@ export const workspaces = pgTable(
         ${table.kind} = 'personal'
         AND char_length(${table.signupFrom}) <= 40
         AND ${table.signupFrom} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+      )`,
+    ),
+    check(
+      "workspaces_entry_from_check",
+      sql`${table.entryFrom} IS NULL OR (
+        ${table.kind} = 'personal'
+        AND char_length(${table.entryFrom}) <= 40
+        AND ${table.entryFrom} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
       )`,
     ),
     uniqueIndex("workspaces_workspace_id_unique").on(table.workspaceId),
