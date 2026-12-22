@@ -183,7 +183,9 @@
         <strong>Review required</strong>
         <small>Every amendment waits for an admin or owner.</small>
         {#snippet trailing()}
-          {#if mode === "review_required"}<Badge tone="info">Active</Badge>{/if}
+          {#if mode === "review_required"}
+            <span aria-hidden="true"><Badge tone="info">Active</Badge></span>
+          {/if}
         {/snippet}
       </OptionCard>
       <OptionCard
@@ -199,7 +201,9 @@
         <strong>Trusted auto-publish</strong>
         <small>Only matching credentials, scopes, bumps, contexts, and limits.</small>
         {#snippet trailing()}
-          {#if mode === "trusted_auto_publish"}<Badge tone="warning">Active</Badge>{/if}
+          {#if mode === "trusted_auto_publish"}
+            <span aria-hidden="true"><Badge tone="warning">Active</Badge></span>
+          {/if}
         {/snippet}
       </OptionCard>
     </div>
