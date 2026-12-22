@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { SafeMarkdown } from "@skillplane/ui";
+  import { SafeMarkdown, Tooltip } from "@skillplane/ui";
   import SkillState from "$lib/skills/SkillState.svelte";
   import { getInstructionsDocument } from "$lib/skills/api.js";
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
@@ -62,9 +62,9 @@
         <p>Published document · v{detail.currentVersion.semanticVersion}</p>
         <h2>AGENTS.md</h2>
       </div>
-      <code title={detail.currentVersion.digest}
-        >{detail.currentVersion.digest.slice(0, 19)}…</code
-      >
+      <Tooltip text={detail.currentVersion.digest}>
+        <code>{detail.currentVersion.digest.slice(0, 19)}…</code>
+      </Tooltip>
     </header>
     {#if loading}
       <SkillState
