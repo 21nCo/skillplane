@@ -56,3 +56,11 @@ export function withBrowserSecurityHeaders(
   }
   return response;
 }
+
+/** Asks search engines not to index the signed-out pages; other paths are left alone. */
+export function withSignedOutNoindex(response: Response, pathname: string): Response {
+  if (/^\/(?:(?:sign-in|verify|oauth\/consent)\/?$|invitations\/)/u.test(pathname)) {
+    response.headers.set("x-robots-tag", "noindex");
+  }
+  return response;
+}
