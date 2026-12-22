@@ -57,10 +57,23 @@ export function withBrowserSecurityHeaders(
   return response;
 }
 
+const signedOutPath = /^\/(?:(?:sign-in|verify|oauth\/consent)\/?$|invitations\/)/u;
+
+/** SvelteKit matches routes on the decoded path but leaves event.url encoded. */
+function decodedPath(pathname: string): string {
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
 /** Asks search engines not to index the signed-out pages; other paths are left alone. */
 export function withSignedOutNoindex(response: Response, pathname: string): Response {
-  if (/^\/(?:(?:sign-in|verify|oauth\/consent)\/?$|invitations\/)/u.test(pathname)) {
+  if (signedOutPath.test(decodedPath(pathname))) {
     response.headers.set("x-robots-tag", "noindex");
+    // SvelteKit answers a matching etag with a 304 that drops this header.
+    response.headers.delete("etag");
   }
   return response;
 }

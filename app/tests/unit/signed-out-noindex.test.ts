@@ -33,6 +33,33 @@ describe("signed-out page indexing", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
+  it.each([
+    "/%73ign-in",
+    "/%76erify",
+    "/%69nvitations/test-token",
+    "/oauth/%63onsent",
+    "/invitations/%E0",
+  ])("sends noindex on the encoded URL %#", async (path) => {
+    const response = await respond(path);
+
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("drops the etag so a repeat visit gets the full response, not a 304", async () => {
+    const etag = '"test-etag"';
+    const signIn = await respond(
+      "/sign-in",
+      new Response("<p>app</p>", { headers: { etag } }),
+    );
+    const other = await respond(
+      "/workspaces",
+      new Response("<p>app</p>", { headers: { etag } }),
+    );
+
+    expect(signIn.headers.has("etag")).toBe(false);
+    expect(other.headers.get("etag")).toBe(etag);
+  });
+
   it("sends noindex on a sign-in redirect", async () => {
     const response = await respond(
       "/sign-in",
