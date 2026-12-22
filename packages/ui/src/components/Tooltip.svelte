@@ -124,6 +124,7 @@
     bind:this={popup}
     {id}
     role="tooltip"
+    aria-live="off"
     aria-label={open ? undefined : text}
     popover="manual"
     hidden={!open}

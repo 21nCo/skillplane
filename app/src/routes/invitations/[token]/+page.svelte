@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { BrandMark } from "@skillplane/ui";
+  import { BrandMark, Button } from "@skillplane/ui";
   import { page } from "$app/state";
   import { apiRequest, SkillplaneApiError } from "$lib/api/client.js";
   import { getSession } from "$lib/auth/client.js";
@@ -113,12 +113,15 @@
         Invitations are bound to the intended email address. Sign in with the email that
         received this link.
       </p>
-      <a
-        class="primary"
-        href={resolve(`/sign-in?next=${encodeURIComponent(page.url.pathname)}`)}
-      >
-        Sign in with email <ArrowRight size={16} weight="bold" aria-hidden="true" />
-      </a>
+      <div class="action">
+        <Button
+          variant="primary"
+          href={resolve(`/sign-in?next=${encodeURIComponent(page.url.pathname)}`)}
+        >
+          Sign in with email
+          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+        </Button>
+      </div>
     {:else if state.kind === "ready" || state.kind === "accepting"}
       <div class="icon">
         <Buildings size={24} weight="duotone" aria-hidden="true" />
@@ -132,15 +135,17 @@
       <p class="expiry">
         Invitation expires {new Date(state.invitation.expiresAt).toLocaleString()}
       </p>
-      <button
-        class="primary"
-        type="button"
-        disabled={state.kind === "accepting"}
-        onclick={acceptCurrent}
-      >
-        {state.kind === "accepting" ? "Joining…" : "Accept invitation"}
-        <ArrowRight size={16} weight="bold" aria-hidden="true" />
-      </button>
+      <div class="action">
+        <Button
+          variant="primary"
+          loading={state.kind === "accepting"}
+          disabled={state.kind === "accepting"}
+          onclick={acceptCurrent}
+        >
+          {state.kind === "accepting" ? "Joining…" : "Accept invitation"}
+          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+        </Button>
+      </div>
     {:else if state.kind === "accepted"}
       <div class="icon success">
         <CheckCircle size={25} weight="fill" aria-hidden="true" />
@@ -150,13 +155,12 @@
       <p class="copy">
         Your membership is active. The workspace is now available in your switcher.
       </p>
-      <button
-        class="primary"
-        type="button"
-        onclick={() => void goto(resolve("/workspaces"))}
-      >
-        Open workspace <ArrowRight size={16} weight="bold" aria-hidden="true" />
-      </button>
+      <div class="action">
+        <Button variant="primary" onclick={() => void goto(resolve("/workspaces"))}>
+          Open workspace
+          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+        </Button>
+      </div>
     {:else}
       <div class="icon error">
         <WarningCircle size={24} weight="duotone" aria-hidden="true" />
@@ -165,7 +169,9 @@
       <h1>This link can’t be used</h1>
       <p class="copy">{state.message}</p>
       {#if state.requestId}<p class="request-id">Reference {state.requestId}</p>{/if}
-      <button class="secondary" type="button" onclick={() => void load()}>Retry</button>
+      <div class="action">
+        <Button onclick={() => void load()}>Retry</Button>
+      </div>
     {/if}
   </section>
 </main>
@@ -256,37 +262,10 @@
     font-size: 0.67rem;
   }
 
-  .primary,
-  .secondary {
-    display: inline-flex;
-    min-height: 2.5rem;
-    gap: 0.45rem;
-    align-items: center;
+  .action {
+    display: flex;
     justify-content: center;
     margin-top: 1.35rem;
-    padding: 0 1rem;
-    border-radius: 0.5rem;
-    cursor: pointer;
-    font-size: 0.78rem;
-    font-weight: 650;
-    text-decoration: none;
-  }
-
-  .primary {
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: var(--sp-color-surface);
-  }
-
-  .secondary {
-    border: 1px solid var(--border);
-    background: var(--surface-subtle);
-    color: var(--text);
-  }
-
-  button:disabled {
-    cursor: wait;
-    opacity: 0.6;
   }
 
   .spinner {

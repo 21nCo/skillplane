@@ -3,7 +3,8 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { BrandMark } from "@skillplane/ui";
+  import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
+  import AuthAlert from "$lib/auth/AuthAlert.svelte";
   import {
     AuthClientError,
     saveOtpContext,
@@ -18,7 +19,6 @@
     MoonIcon as Moon,
     ShieldCheckIcon as ShieldCheck,
     SunIcon as Sun,
-    WarningCircleIcon as WarningCircle,
   } from "phosphor-svelte";
   import { onMount } from "svelte";
 
@@ -143,18 +143,17 @@
       <BrandMark />
       <span>Skillplane</span>
     </a>
-    <button
-      class="theme-toggle"
-      type="button"
-      aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+    <IconButton
+      label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+      variant="secondary"
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={17} weight="bold" aria-hidden="true" />
+        <Sun size={17} weight="bold" />
       {:else}
-        <Moon size={17} weight="bold" aria-hidden="true" />
+        <Moon size={17} weight="bold" />
       {/if}
-    </button>
+    </IconButton>
   </header>
 
   <section class="auth-layout" aria-labelledby="sign-in-title">
@@ -189,13 +188,13 @@
       </p>
 
       <form onsubmit={submit}>
-        <label for="email">Work email</label>
-        <input
+        <Input
           id="email"
           name="email"
+          label="Work email"
           type="email"
           autocomplete="email"
-          maxlength="254"
+          maxlength={254}
           placeholder="you@company.com"
           required
           bind:value={email}
@@ -212,25 +211,21 @@
         </div>
 
         {#if formState.kind === "error"}
-          <div class="alert" id="auth-error" role="alert">
-            <WarningCircle size={18} weight="fill" aria-hidden="true" />
-            <div>
-              <p>{formState.message}</p>
-              {#if formState.requestId}
-                <small>Reference {formState.requestId}</small>
-              {/if}
-            </div>
-          </div>
+          <AuthAlert
+            id="auth-error"
+            message={formState.message}
+            requestId={formState.requestId}
+          />
         {/if}
 
-        <button
-          class="primary"
+        <Button
+          variant="primary"
           type="submit"
           disabled={!riskToken || !email.trim() || formState.kind === "submitting"}
         >
           {formState.kind === "submitting" ? "Sending code…" : "Continue with email"}
-          <ArrowRight size={17} weight="bold" aria-hidden="true" />
-        </button>
+          {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+        </Button>
       </form>
 
       <p class="terms">
@@ -264,18 +259,6 @@
     font-size: 0.9rem;
     font-weight: 680;
     text-decoration: none;
-  }
-
-  .theme-toggle {
-    display: grid;
-    width: 2.25rem;
-    height: 2.25rem;
-    place-items: center;
-    border: 1px solid var(--border);
-    border-radius: 0.55rem;
-    background: var(--surface);
-    color: var(--text-secondary);
-    cursor: pointer;
   }
 
   .auth-layout {
@@ -381,35 +364,6 @@
     gap: 0.75rem;
   }
 
-  label {
-    color: var(--text);
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  input {
-    width: 100%;
-    height: 2.75rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 0.55rem;
-    padding: 0 0.8rem;
-    background: var(--surface);
-    color: var(--text);
-    outline: none;
-    transition:
-      border-color 120ms ease,
-      box-shadow 120ms ease;
-  }
-
-  input::placeholder {
-    color: var(--text-tertiary);
-  }
-
-  input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
-  }
-
   .risk-check {
     min-height: 4rem;
     padding-top: 0.2rem;
@@ -422,60 +376,6 @@
     margin-top: 0.4rem;
     color: var(--success);
     font-size: 0.72rem;
-  }
-
-  .alert {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-    border-radius: 0.55rem;
-    padding: 0.75rem;
-    background: var(--danger-soft);
-    color: var(--danger);
-    font-size: 0.78rem;
-    line-height: 1.45;
-  }
-
-  .alert p {
-    margin: 0;
-  }
-
-  .alert small {
-    display: block;
-    margin-top: 0.2rem;
-    color: var(--text-tertiary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.63rem;
-  }
-
-  .primary {
-    display: flex;
-    gap: 0.55rem;
-    align-items: center;
-    justify-content: center;
-    height: 2.8rem;
-    margin-top: 0.15rem;
-    border: 0;
-    border-radius: 0.55rem;
-    background: var(--accent);
-    color: var(--sp-color-surface);
-    font-size: 0.84rem;
-    font-weight: 650;
-    cursor: pointer;
-    transition:
-      background 120ms ease,
-      transform 120ms ease;
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    transform: translateY(-1px);
-  }
-
-  .primary:disabled {
-    opacity: 0.48;
-    cursor: not-allowed;
   }
 
   .terms {
