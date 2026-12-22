@@ -61,6 +61,8 @@
   let controller = $state<SkillplaneEditorController | null>(null);
   let diagnostics = $state<readonly MarkdownDiagnostic[]>([]);
   let constraintHost = $state<HTMLElement>();
+  const instanceId = $props.id();
+  const tabPrefix = `${instanceId}-mode-`;
 
   const modeLabels: Record<MarkdownEditorMode, string> = {
     source: "Source",
@@ -70,7 +72,7 @@
   };
   const modeTabs = $derived<readonly TabItem[]>(
     (["source", "visual", "split", "preview"] as const).map((id) => ({
-      id: `${surface}-mode-${id}`,
+      id: `${tabPrefix}${id}`,
       label: modeLabels[id],
       disabled,
       testId: `markdown-mode-${id}`,
@@ -186,9 +188,8 @@
   <Tabs
     label={`${label} editor mode`}
     tabs={modeTabs}
-    value={`${surface}-mode-${mode}`}
-    onChange={(id) =>
-      selectMode(id.slice(`${surface}-mode-`.length) as MarkdownEditorMode)}
+    value={`${tabPrefix}${mode}`}
+    onChange={(id) => selectMode(id.slice(tabPrefix.length) as MarkdownEditorMode)}
   >
     <div class="editor-body">
       <div class="toolbar">
