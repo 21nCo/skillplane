@@ -2,7 +2,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { ACTIVE_WORKSPACE_STORAGE_KEY } from "$lib/workspaces/storage.js";
-  import { BrandMark } from "@skillplane/ui";
+  import { BrandMark, Button, IconButton, Tooltip } from "@skillplane/ui";
   import {
     ArrowSquareOutIcon as ArrowSquareOut,
     CheckCircleIcon as CheckCircle,
@@ -182,18 +182,18 @@
       <BrandMark size="1.8rem" />
       Skillplane
     </a>
-    <button
-      class="theme-toggle"
-      type="button"
-      aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+    <IconButton
+      label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+      variant="secondary"
+      size="sm"
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={16} weight="bold" aria-hidden="true" />
+        <Sun size={16} weight="bold" />
       {:else}
-        <Moon size={16} weight="bold" aria-hidden="true" />
+        <Moon size={16} weight="bold" />
       {/if}
-    </button>
+    </IconButton>
   </header>
 
   <section class="consent-card" aria-live="polite">
@@ -209,9 +209,7 @@
       <h1>This request can’t be completed</h1>
       <p class="lede">{consentState.message}</p>
       <div class="error-actions">
-        <button class="secondary" type="button" onclick={() => void loadConsent()}>
-          Try again
-        </button>
+        <Button onclick={() => void loadConsent()}>Try again</Button>
         <a class="text-link" href={resolve("/")}>Return to Skillplane</a>
       </div>
     {:else}
@@ -231,9 +229,7 @@
         </div>
         <div>
           <strong>{consentState.details.client.name}</strong>
-          <span title={consentState.details.client.id}>
-            {consentState.details.client.id}
-          </span>
+          <Tooltip class="client-id" text={consentState.details.client.id} />
         </div>
       </div>
 
@@ -312,26 +308,23 @@
       {/if}
 
       <div class="actions">
-        <button
-          class="secondary"
-          type="button"
+        <Button
           disabled={consentState.kind === "submitting"}
           onclick={() => void decide(false)}
         >
           {consentState.kind === "submitting" && consentState.decision === "deny"
             ? "Denying…"
             : "Deny"}
-        </button>
-        <button
-          class="primary"
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
           disabled={consentState.kind === "submitting"}
           onclick={() => void decide(true)}
         >
           {consentState.kind === "submitting" && consentState.decision === "approve"
             ? "Allowing…"
             : "Allow access"}
-        </button>
+        </Button>
       </div>
 
       <p class="footnote">
@@ -392,19 +385,6 @@
     background: var(--sp-color-accent-soft);
     color: var(--sp-color-accent-text);
     font-weight: var(--sp-weight-bold);
-  }
-
-  .theme-toggle {
-    display: grid;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    place-items: center;
-    border: 1px solid var(--sp-color-border);
-    border-radius: var(--sp-radius-md);
-    background: var(--sp-color-surface);
-    color: var(--sp-color-text-muted);
-    cursor: pointer;
   }
 
   .consent-card {
@@ -479,7 +459,7 @@
   }
 
   .client-row strong,
-  .client-row span {
+  .client-row :global(.client-id) {
     display: block;
   }
 
@@ -487,7 +467,7 @@
     font-size: var(--sp-font-size-3);
   }
 
-  .client-row span {
+  .client-row :global(.client-id) {
     overflow: hidden;
     margin-top: 0.2rem;
     color: var(--sp-color-text-subtle);
@@ -658,46 +638,15 @@
     margin-top: 1.35rem;
   }
 
-  .actions button {
+  .actions :global(button) {
     flex: 1;
   }
 
-  button,
   .text-link {
     min-height: 2.4rem;
     border-radius: var(--sp-radius-md);
     font-size: var(--sp-font-size-3);
     font-weight: var(--sp-weight-semibold);
-  }
-
-  button {
-    padding: 0 1rem;
-    cursor: pointer;
-  }
-
-  button:disabled {
-    cursor: wait;
-    opacity: 0.65;
-  }
-
-  .primary {
-    border: 1px solid var(--sp-color-accent);
-    background: var(--sp-color-accent);
-    color: var(--sp-color-surface);
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--sp-color-accent-hover);
-  }
-
-  .secondary {
-    border: 1px solid var(--sp-color-border-strong);
-    background: var(--sp-color-surface-raised);
-    color: var(--sp-color-text);
-  }
-
-  .secondary:hover:not(:disabled) {
-    background: var(--sp-color-surface-hover);
   }
 
   .text-link {
