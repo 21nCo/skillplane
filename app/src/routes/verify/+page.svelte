@@ -2,6 +2,7 @@
   import { env } from "$env/dynamic/public";
   import { resolve } from "$app/paths";
   import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
+  import AuthAlert from "$lib/auth/AuthAlert.svelte";
   import {
     AuthClientError,
     clearOtpContext,
@@ -297,15 +298,11 @@
           </div>
 
           {#if verifyState.kind === "invalid" || verifyState.kind === "expired" || verifyState.kind === "rate" || verifyState.kind === "error"}
-            <div class="alert" id="verify-error" role="alert">
-              <WarningCircle size={18} weight="fill" aria-hidden="true" />
-              <div>
-                <p>{verifyState.message}</p>
-                {#if "requestId" in verifyState && verifyState.requestId}
-                  <small>Reference {verifyState.requestId}</small>
-                {/if}
-              </div>
-            </div>
+            <AuthAlert
+              id="verify-error"
+              message={verifyState.message}
+              requestId={"requestId" in verifyState ? verifyState.requestId : undefined}
+            />
           {/if}
 
           {#if verifyState.kind === "success"}
@@ -469,31 +466,6 @@
     color: var(--text-tertiary);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.68rem;
-  }
-
-  .alert {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-    border-radius: 0.55rem;
-    padding: 0.75rem;
-    background: var(--danger-soft);
-    color: var(--danger);
-    font-size: 0.78rem;
-    line-height: 1.45;
-  }
-
-  .alert p {
-    margin: 0;
-  }
-
-  .alert small {
-    display: block;
-    margin-top: 0.2rem;
-    color: var(--text-tertiary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.63rem;
   }
 
   .success {

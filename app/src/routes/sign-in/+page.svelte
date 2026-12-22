@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
+  import AuthAlert from "$lib/auth/AuthAlert.svelte";
   import {
     AuthClientError,
     saveOtpContext,
@@ -18,7 +19,6 @@
     MoonIcon as Moon,
     ShieldCheckIcon as ShieldCheck,
     SunIcon as Sun,
-    WarningCircleIcon as WarningCircle,
   } from "phosphor-svelte";
   import { onMount } from "svelte";
 
@@ -211,15 +211,11 @@
         </div>
 
         {#if formState.kind === "error"}
-          <div class="alert" id="auth-error" role="alert">
-            <WarningCircle size={18} weight="fill" aria-hidden="true" />
-            <div>
-              <p>{formState.message}</p>
-              {#if formState.requestId}
-                <small>Reference {formState.requestId}</small>
-              {/if}
-            </div>
-          </div>
+          <AuthAlert
+            id="auth-error"
+            message={formState.message}
+            requestId={formState.requestId}
+          />
         {/if}
 
         <Button
@@ -380,31 +376,6 @@
     margin-top: 0.4rem;
     color: var(--success);
     font-size: 0.72rem;
-  }
-
-  .alert {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-    border-radius: 0.55rem;
-    padding: 0.75rem;
-    background: var(--danger-soft);
-    color: var(--danger);
-    font-size: 0.78rem;
-    line-height: 1.45;
-  }
-
-  .alert p {
-    margin: 0;
-  }
-
-  .alert small {
-    display: block;
-    margin-top: 0.2rem;
-    color: var(--text-tertiary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.63rem;
   }
 
   .terms {
