@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SafeMarkdown } from "@skillplane/ui";
-  import { Badge } from "@skillplane/ui";
+  import { Badge, Tooltip } from "@skillplane/ui";
   import { ClockCounterClockwiseIcon } from "phosphor-svelte";
   import type { ContextKnowledgeRevision, ContextNoteRevision } from "./types.js";
 
@@ -59,7 +59,11 @@
       <dl>
         <div>
           <dt>Digest</dt>
-          <dd title={revision.bodyDigest}>{revision.bodyDigest.slice(0, 24)}…</dd>
+          <dd>
+            <Tooltip text={revision.bodyDigest}
+              >{revision.bodyDigest.slice(0, 24)}…</Tooltip
+            >
+          </dd>
         </div>
         <div>
           <dt>Base revision</dt>
