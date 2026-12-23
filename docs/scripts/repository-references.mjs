@@ -23,8 +23,33 @@ function trimBareUrl(match) {
 // A link reference definition on one line, `[label]: url` or `[label]: <url>`, with nothing
 // but an optional title after it. `[^label]:` is a footnote, whose content is plain text.
 const referenceDefinition =
-  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\\r\n])+\]:[ \t]*(?:<(https?:\/\/[^<>\r\n]*)>|(https?:\/\/\S+))(?=[ \t]*$|[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*$)/gm;
-const angleBracketLink = /<(https?:\/\/[^\s<>]*)>/g;
+  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*(?:<([^<>]*)>|([^\s<]\S*))(.*)$/;
+const optionalTitle =
+  /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?[ \t]*$/;
+// Lines that leave no paragraph open: blank, heading, rule or underline, bare code fence,
+// end of a comment. A definition cannot interrupt a paragraph, so after any other line
+// (except another definition) its text is only text.
+const paragraphBreak =
+  /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|`{3,}|~{3,}|(?:[*_-][ \t]*){3,})[ \t]*$|(?:<!--.*)?-->[ \t]*$)/;
+// Not after an odd number of backslashes, which make the bracket plain text.
+const angleBracketLink = /(?<=(?<!\\)(?:\\\\)*)<(https?:\/\/[^\s<>]*)>/g;
+
+/** Moves the exact http(s) destinations of reference definitions from `text` into `urls`. */
+function takeReferenceDefinitions(text, urls) {
+  let canStart = true;
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const match = canStart ? referenceDefinition.exec(line) : null;
+      const isDefinition = match !== null && optionalTitle.test(match[3]);
+      canStart = isDefinition || paragraphBreak.test(line);
+      const destination = isDefinition ? (match[1] ?? match[2]) : "";
+      if (!/^https?:\/\//.test(destination)) return line;
+      urls.push(destination);
+      return "";
+    })
+    .join("\n");
+}
 
 /**
  * Every http(s) URL in a Markdown document. The destinations of inline links, `](url)` and
@@ -57,14 +82,14 @@ export function markdownUrls(markdown) {
     index = end;
   }
   rest += markdown.slice(index);
-  // Taken out of the text, so the bare URL pass below does not return them again.
-  const keepExactly = (_match, ...groups) => {
-    urls.push(groups[0] ?? groups[1]);
-    return " ";
-  };
-  rest = rest
-    .replace(referenceDefinition, keepExactly)
-    .replace(angleBracketLink, keepExactly);
+  // Exact destinations leave the text, so the bare URL pass does not return them again.
+  rest = takeReferenceDefinitions(rest, urls).replace(
+    angleBracketLink,
+    (_match, url) => {
+      urls.push(url);
+      return " ";
+    },
+  );
   for (const match of rest.matchAll(/https?:\/\/[^\s<>"'`\]]+/g))
     urls.push(trimBareUrl(match[0]));
   return urls;

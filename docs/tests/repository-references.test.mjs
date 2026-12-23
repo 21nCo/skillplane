@@ -129,6 +129,17 @@ for (const [form, markdown] of [
     "reference definition with a title",
     `See [guide].\n\n[guide]: ${guide}_ "The guide"\n`,
   ],
+  [
+    "reference definition with escaped quotes in its title",
+    `See [guide].\n\n[guide]: ${guide}_ "The \\"quick start\\" guide"\n`,
+  ],
+  [
+    "reference definition after another one",
+    `See [guide].\n\n[local]: ./local.md\n[guide]: ${guide}_\n`,
+  ],
+  ["reference definition after a heading", `## Links\n[guide]: ${guide}_\n`],
+  ["reference definition after a comment", `<!-- Links -->\n[guide]: ${guide}_\n`],
+  ["angle-bracket link after an escaped backslash", `See \\\\<${guide}_>.\n`],
 ]) {
   test(`the exact destination is checked: ${form}`, () => {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [`${guide}_`]);
@@ -142,6 +153,8 @@ test("a URL in text is still trimmed, also where it only resembles a definition"
     `[^1]: ${guide}.\n`,
     `[Note]: ${guide}. Read it first.\n`,
     `    [guide]: ${guide}.\n`,
+    `For setup, see\n[Guide]: ${guide}.\n`,
+    `See \\<${guide}.>\n`,
   ]) {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
