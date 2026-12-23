@@ -86,6 +86,25 @@ describe("signed-out page indexing", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 
+  it("returns 400 without a redirect for a malformed invitation URL ending in a slash", async () => {
+    const response = await respond(
+      "/invitations/%E0%A4%A/",
+      new Response("Malformed URI", { status: 400 }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.has("location")).toBe(false);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("still redirects a valid encoded invitation URL ending in a slash", async () => {
+    const response = await respond("/invitations/%E0%A4%85/?from=test");
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("/invitations/%E0%A4%85?from=test");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
   it("lets the hook handle trailing slashes on every signed-out page", async () => {
     const pages = await Promise.all([
       import("../../src/routes/sign-in/+page.server.js"),
