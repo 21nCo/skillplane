@@ -22,6 +22,16 @@ async function respond(path: string, response = new Response("<p>app</p>")) {
   return handle({ event, resolve: () => response });
 }
 
+it.each([
+  ["/sign-in?from=hero-b&entry_from=Rejected-Entry", "strict-origin"],
+  ["/sign-in?from=hero-b&%65ntry%5Ffrom=Rejected-Entry", "strict-origin"],
+  ["/sign-in?from=hero-b", "strict-origin-when-cross-origin"],
+])("keeps entry_from out of the Referer header after %s", async (path, policy) => {
+  const response = await respond(path);
+
+  expect(response.headers.get("referrer-policy")).toBe(policy);
+});
+
 describe("signed-out page indexing", () => {
   it.each([
     "/sign-in?next=/workspaces",

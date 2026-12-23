@@ -7,7 +7,8 @@ export const AUTH_SESSION_COOKIE = `__Secure-${AUTH_COOKIE_PREFIX}.session`;
 export const AUTH_CSRF_COOKIE = `${AUTH_COOKIE_PREFIX}.csrf`;
 export const AUTH_CSRF_HEADER = "x-authfn-csrf";
 export const SIGNUP_FROM_HEADER = "x-skillplane-signup-from";
-export const ENTRY_FROM_HEADER = "x-skillplane-entry-from";
+// "auth" in the name makes Workers Logs and PostHog replay redact the value.
+export const ENTRY_FROM_HEADER = "x-skillplane-auth-entry-from";
 
 export const AUTH_COOKIE_CONFIG = {
   prefix: AUTH_COOKIE_PREFIX,

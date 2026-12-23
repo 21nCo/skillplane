@@ -30,5 +30,6 @@
   },
   "observability": {
     "enabled": true,
+    "redact_query_string": true,
   },
 }

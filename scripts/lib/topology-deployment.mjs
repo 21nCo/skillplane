@@ -116,7 +116,13 @@ function workerBase(name, kind, variables) {
           ],
         }),
     vars: variables,
-    observability: { enabled: true, head_sampling_rate: 1 },
+    observability: {
+      enabled: true,
+      head_sampling_rate: 1,
+      // Sign-in links carry entry_from, which must not reach the request logs.
+      // Wrangler 4.115 warns that it does not know this field, but still uploads it.
+      ...(kind === "app" ? { redact_query_string: true } : {}),
+    },
   };
 }
 

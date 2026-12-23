@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReplayConfig from "posthog-js/lib/src/extensions/replay/external/config.js";
+import { ENTRY_FROM_HEADER } from "@skillplane/auth/session";
 import { readEntryFrom } from "../../src/lib/analytics/entry-from.js";
 import {
   explicitProductAnalyticsConfig,
@@ -151,3 +152,25 @@ it.each([pageUrl, encodedUrl])(
     expect(config.session_recording?.maskAllInputs).toBe(true);
   },
 );
+
+it.each([
+  ["opened with entry_from", withoutEntryFromInReplay],
+  [
+    "reloaded without it",
+    (config: Parameters<typeof withoutEntryFromInReplay>[0]) => config,
+  ],
+])("redacts the entry_from header in replay on a page %s", async (_name, configure) => {
+  const { buildNetworkRequestOptions } = await vi.importActual<typeof ReplayConfig>(
+    "posthog-js/lib/src/extensions/replay/external/config.js",
+  );
+  const config = configure(
+    explicitProductAnalyticsConfig("https://analytics.example.test"),
+  );
+  const options = buildNetworkRequestOptions(config as never, { recordHeaders: true });
+  const recorded = options.maskRequestFn?.({
+    name: "https://app.example.test/api/v1/workspaces",
+    requestHeaders: { [ENTRY_FROM_HEADER]: "chatgpt-ad-b" },
+  } as never);
+  expect(options.recordHeaders).toBe(true);
+  expect(recorded?.requestHeaders).toEqual({ [ENTRY_FROM_HEADER]: "redacted" });
+});
