@@ -32,7 +32,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 const fs = await import("node:fs");
 const { requireValue } = await import("./index.js");
-const { approve, claudeInstructionFixtures, original, publish } =
+const { claudeInstructionFixtures, managed, original, outsideState, publish, swap } =
   await import("./instruction-test-helpers.js");
 
 const v2 = "# Global agents\n\nPrefer small commits.\n";
@@ -50,12 +50,9 @@ const copies = [
   {
     name: "generation copy of a sync",
     prepare: async (f: Fixture) => {
-      const { draft } = await f.runtime.adoptInstructions(f.project, f.claude);
-      const { skill, versionId } = requireValue(draft);
-      await approve(f.provider, skill.id, versionId);
-      await f.runtime.sync(f.project);
-      await publish(f.provider, skill.id, v2);
-      const { version } = await f.provider.retrieve(skill.id);
+      const skillId = await managed(f);
+      await publish(f.provider, skillId, v2);
+      const { version } = await f.provider.retrieve(skillId);
       return join(f.generations, encodeURIComponent(version.id));
     },
     run: (f: Fixture) => f.runtime.sync(f.project),
@@ -74,46 +71,40 @@ describe.skipIf(process.platform === "win32")(
   "a directory swapped under a staged copy",
   () => {
     for (const { name, prepare, run, after } of copies)
-      it.each(["symlink", "directory"])(
+      it.each(["symlink", "directory"] as const)(
         `leaves the temp file of the ${name} to the next run when a %s replaces it`,
         async (kind) => {
-          const f = createFixture();
+          const fixture = createFixture();
+          const f = { ...fixture, outside: join(fixture.root, "outside") };
           const dir = await prepare(f);
-          const moved = `${dir}.moved`;
-          const outside = join(f.root, "outside");
-          const sentinel = join(outside, "sentinel");
-          fs.mkdirSync(outside);
-          fs.writeFileSync(sentinel, "sentinel: not Skillplane's file\n");
-          const outsideState = () => ({
-            names: fs.readdirSync(outside),
-            text: fs.readFileSync(sentinel, "utf8"),
-            mode: fs.statSync(sentinel).mode,
-            ino: fs.statSync(sentinel).ino,
-          });
-          const before = outsideState();
+          fs.mkdirSync(f.outside);
+          fs.writeFileSync(
+            join(f.outside, "sentinel"),
+            "sentinel: not Skillplane's file\n",
+          );
+          const before = outsideState(f);
 
           let stagedIn: string | undefined;
+          let swapped: ReturnType<typeof swap> | undefined;
           hook.staged = (temp) => {
             stagedIn = dirname(temp);
-            fs.renameSync(dir, moved);
-            if (kind === "symlink") fs.symlinkSync(outside, dir, "dir");
-            else fs.mkdirSync(dir, { mode: 0o700 });
+            swapped = swap(f, dir, kind);
           };
           await expect(run(f)).rejects.toMatchObject({ code: "SYMLINK_FORBIDDEN" });
           expect(stagedIn).toBe(dir);
-          expect(temps(moved)).toHaveLength(1);
+          const done = requireValue(swapped);
+          expect(temps(done.moved)).toHaveLength(1);
           expect(fs.readdirSync(dir)).toEqual(kind === "symlink" ? ["sentinel"] : []);
-          expect(outsideState()).toEqual(before);
+          expect(outsideState(f)).toEqual(before);
           expect(fs.readFileSync(f.claude, "utf8")).toBe(original);
           expect(cleanups(f)).toHaveLength(1);
 
-          fs.rmSync(dir, { recursive: true });
-          fs.renameSync(moved, dir);
+          done.restore();
           await run(f);
           expect(temps(dir)).toEqual([]);
           expect(cleanups(f)).toEqual([]);
           expect(fs.readFileSync(f.claude, "utf8")).toBe(after);
-          expect(outsideState()).toEqual(before);
+          expect(outsideState(f)).toEqual(before);
         },
       );
   },
