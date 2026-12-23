@@ -24,38 +24,46 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-/** A skill of `count` distinct contents: SKILL.md, skill.json, a file every skill shares, and its own assets. */
-async function skillWith(
-  slug: string,
-  count: number,
-): Promise<WorkspaceRepositorySkill> {
-  const files = new Map([
-    ["SKILL.md", `# ${slug}\n`],
-    ["assets/shared.txt", "shared\n"],
-  ]);
-  for (let index = 0; index < count - 3; index += 1)
-    files.set(`assets/${String(index)}.txt`, `${slug} ${String(index)}\n`);
-  const bundle = await canonicalizeBundleFiles({
-    skill: {
-      formatVersion: 1,
-      entrypoint: "SKILL.md",
-      name: slug,
+/**
+ * Two skills that share one file. Each also has SKILL.md, skill.json and its own
+ * assets, so a whole import fetches 5 + alphaAssets + betaAssets distinct contents.
+ */
+async function skillPair(
+  alphaAssets: number,
+  betaAssets: number,
+): Promise<WorkspaceRepositorySkill[]> {
+  const skills: WorkspaceRepositorySkill[] = [];
+  for (const [slug, assets] of [
+    ["alpha", alphaAssets],
+    ["beta", betaAssets],
+  ] as const) {
+    const files = new Map<string, Uint8Array>([
+      ["SKILL.md", Buffer.from(slug)],
+      ["assets/shared.txt", Buffer.from("shared")],
+    ]);
+    for (let index = 0; index < assets; index += 1)
+      files.set(`assets/${String(index)}.txt`, Buffer.from(`${slug} ${String(index)}`));
+    const bundle = await canonicalizeBundleFiles({
+      skill: {
+        formatVersion: 1,
+        entrypoint: "SKILL.md",
+        name: slug,
+        slug,
+        description: "",
+        tags: [],
+      },
+      files,
+    });
+    skills.push({
+      id: slug,
       slug,
-      description: "Exported workflow",
-      tags: [],
-    },
-    files: new Map(
-      [...files].map(([path, text]) => [path, new TextEncoder().encode(text)]),
-    ),
-  });
-  return {
-    id: `skill:${slug}`,
-    slug,
-    visibility: "private",
-    semanticVersion: "1.0.0",
-    digest: bundle.digest,
-    bundle,
-  };
+      visibility: "private",
+      semanticVersion: "1.0.0",
+      digest: bundle.digest,
+      bundle,
+    });
+  }
+  return skills;
 }
 
 function distinctContents(skills: readonly WorkspaceRepositorySkill[]): number {
@@ -105,7 +113,7 @@ const intact = (skill: WorkspaceRepositorySkill) => [
 
 describe("Git source request limit on a workspace export", () => {
   it("reads an export of 197 distinct contents as a whole in exactly 200 requests", async () => {
-    const skills = [await skillWith("alpha", 99), await skillWith("beta", 99)];
+    const skills = await skillPair(96, 96);
     expect(distinctContents(skills)).toBe(197);
     const source = await exported(skills);
 
@@ -114,7 +122,7 @@ describe("Git source request limit on a workspace export", () => {
   }, 30_000);
 
   it("refuses an export of 198 distinct contents as a whole, while each skill path still imports", async () => {
-    const skills = [await skillWith("alpha", 99), await skillWith("beta", 100)];
+    const skills = await skillPair(96, 97);
     expect(distinctContents(skills)).toBe(198);
     const source = await exported(skills);
 
