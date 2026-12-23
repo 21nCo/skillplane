@@ -20,10 +20,16 @@ function trimBareUrl(match) {
   }
 }
 
+// A link reference definition on one line, `[label]: url` or `[label]: <url>`, with nothing
+// but an optional title after it. `[^label]:` is a footnote, whose content is plain text.
+const referenceDefinition =
+  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\\r\n])+\]:[ \t]*(?:<(https?:\/\/[^<>\r\n]*)>|(https?:\/\/\S+))(?=[ \t]*$|[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*$)/gm;
+const angleBracketLink = /<(https?:\/\/[^\s<>]*)>/g;
+
 /**
- * Every http(s) URL in a Markdown document. Inline link destinations, `](url)` and
- * `](<url>)`, are kept exactly (balanced parentheses and trailing punctuation included);
- * other URLs (autolinks, reference definitions, bare text) are trimmed like GFM autolinks.
+ * Every http(s) URL in a Markdown document. The destinations of inline links, `](url)` and
+ * `](<url>)`, angle-bracket links and reference definitions are kept exactly (balanced
+ * parentheses and trailing punctuation included); bare URLs are trimmed like GFM autolinks.
  */
 export function markdownUrls(markdown) {
   const urls = [];
@@ -51,6 +57,14 @@ export function markdownUrls(markdown) {
     index = end;
   }
   rest += markdown.slice(index);
+  // Taken out of the text, so the bare URL pass below does not return them again.
+  const keepExactly = (_match, ...groups) => {
+    urls.push(groups[0] ?? groups[1]);
+    return " ";
+  };
+  rest = rest
+    .replace(referenceDefinition, keepExactly)
+    .replace(angleBracketLink, keepExactly);
   for (const match of rest.matchAll(/https?:\/\/[^\s<>"'`\]]+/g))
     urls.push(trimBareUrl(match[0]));
   return urls;

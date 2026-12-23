@@ -100,3 +100,50 @@ test("pinned commits, tags, other repositories and non-file pages keep their tar
     "docs/raw file.md",
   );
 });
+
+const guide = "https://github.com/21nCo/skillplane/blob/main/docs/guide";
+
+/** The links that fail in a checkout of `files` whose README is `markdown`. */
+function failingLinks(files, markdown) {
+  const root = checkout(files);
+  try {
+    writeFileSync(join(root, "packages/test/README.md"), markdown);
+    return checkRepositoryReferences({
+      root,
+      readmes: publishedReadmes(root),
+      repository,
+    }).map((failure) => failure.href);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+for (const [form, markdown] of [
+  ["angle-bracket link", `See <${guide}_> for more.\n`],
+  ["reference definition", `See [guide].\n\n[guide]: ${guide}_\n`],
+  [
+    "reference definition in angle brackets",
+    `See [guide].\n\n   [guide]: <${guide}_>\n`,
+  ],
+  [
+    "reference definition with a title",
+    `See [guide].\n\n[guide]: ${guide}_ "The guide"\n`,
+  ],
+]) {
+  test(`the exact destination is checked: ${form}`, () => {
+    assert.deepEqual(failingLinks(["docs/guide"], markdown), [`${guide}_`]);
+    assert.deepEqual(failingLinks(["docs/guide_"], markdown), []);
+  });
+}
+
+test("a URL in text is still trimmed, also where it only resembles a definition", () => {
+  for (const markdown of [
+    `See ${guide}.\n`,
+    `[^1]: ${guide}.\n`,
+    `[Note]: ${guide}. Read it first.\n`,
+    `    [guide]: ${guide}.\n`,
+  ]) {
+    assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
+    assert.deepEqual(failingLinks([], markdown), [guide], markdown);
+  }
+});
