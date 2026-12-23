@@ -129,6 +129,7 @@ describe("Git source request limit on a workspace export", () => {
     await expect(source.read()).rejects.toThrow(
       "Source exceeds the 200 request import limit; reduce its skill/file scope",
     );
+    expect(source.requests()).toBeLessThanOrEqual(200);
     for (const skill of skills)
       expect(summary(await source.read(`skills/${skill.slug}`))).toEqual([
         intact(skill),
