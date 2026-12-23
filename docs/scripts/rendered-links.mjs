@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { join, relative, sep } from "node:path";
 import { loader } from "fumadocs-core/source";
+import { srcsetUrls } from "./srcset-urls.mjs";
 
 const linkSelector =
   'a[href], area[href], img[src], img[srcset], picture source[srcset], link[href][rel~="icon"], link[href][rel="apple-touch-icon"]';
@@ -293,16 +294,15 @@ export async function checkRenderedLinks({
     const pageUrl = queue.shift();
     await page.goto(pageUrl, { waitUntil: "load" });
     // Each link as written, with the base URL Chromium resolves it against (<base> included).
-    const links = await page.locator(linkSelector).evaluateAll((elements) =>
-      elements.flatMap((element) => {
-        const values = [element.getAttribute("href") ?? element.getAttribute("src")];
-        const srcset = element.getAttribute("srcset");
-        if (srcset) {
-          for (const candidate of srcset.split(","))
-            values.push(candidate.trim().split(/\s+/)[0]);
-        }
-        return values.filter(Boolean).map((raw) => [raw, element.baseURI]);
-      }),
+    const elements = await page.locator(linkSelector).evaluateAll((found) =>
+      found.map((element) => ({
+        link: element.getAttribute("href") ?? element.getAttribute("src"),
+        srcset: element.getAttribute("srcset") ?? "",
+        base: element.baseURI,
+      })),
+    );
+    const links = elements.flatMap(({ link, srcset, base }) =>
+      [link, ...srcsetUrls(srcset)].filter(Boolean).map((raw) => [raw, base]),
     );
     const seen = new Set();
     for (const [raw, base] of links) {
