@@ -164,6 +164,24 @@ for (const [form, markdown] of [
   ["angle-bracket link after a code span", `Run \`setup\`, see <${guide}_>.\n`],
   ["angle-bracket link after a lone backtick", `A \` mark, see <${guide}_>.\n`],
   ["angle-bracket link in a list item", `- Setup\n\n    See <${guide}_>.\n`],
+  [
+    "angle-bracket link after a fence shown in indented code",
+    `    \`\`\`md\n\nSee <${guide}_>.\n`,
+  ],
+  [
+    "angle-bracket link between backticks of different blocks",
+    `## A \` marker\nSee <${guide}_> and a \` marker.\n`,
+  ],
+  [
+    "angle-bracket link after fenced code on a list marker line",
+    `1. \`\`\`sh\n   npm install\n   \`\`\`\n\nSee <${guide}_>.\n`,
+  ],
+  [
+    "angle-bracket link in a list item after fenced code on its marker line",
+    `- \`\`\`sh\n  npm install\n  \`\`\`\n\n    See <${guide}_>.\n`,
+  ],
+  ["angle-bracket link inside a tag pair", `<b title="a > b"><${guide}_></b>\n`],
+  ["angle-bracket link after a lone angle bracket", `If a <b then <${guide}_>.\n`],
 ]) {
   test(`the exact destination is checked: ${form}`, () => {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [`${guide}_`]);
@@ -185,6 +203,9 @@ test("a URL in text is still trimmed, also where it only resembles a definition"
     `See <!-- <${guide}.> --> this.\n`,
     `<!--\n\n[guide]: ${guide}.\n\n-->\n`,
     `<!-- See <${guide}.>\n`,
+    `See <span data-guide="<${guide}.>">the guide</span>.\n`,
+    `[ ]: ${guide}.\n`,
+    `#\u00a0Links\n[Guide]: ${guide}.\n`,
   ]) {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
@@ -201,6 +222,7 @@ test("a URL in code is still trimmed", () => {
     `See \`<${guide}_>\`.\n`,
     `See \`\` \` <${guide}_>\n\`\`.\n`,
     `Example:\n\n    See <${guide}_>.\n`,
+    `1. \`\`\`sh\n   open <${guide}_>\n   \`\`\`\n`,
   ]) {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
