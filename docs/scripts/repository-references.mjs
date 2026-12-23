@@ -26,23 +26,36 @@ const referenceDefinition =
   /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*(?:<([^<>]*)>|([^\s<]\S*))(.*)$/;
 const optionalTitle =
   /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?[ \t]*$/;
-// Lines that leave no paragraph open: blank, heading, rule or underline, bare code fence,
-// end of a comment. A definition cannot interrupt a paragraph, so after any other line
-// (except another definition) its text is only text.
+// Lines that leave no paragraph open: blank, heading, rule, bare code fence. A definition
+// cannot interrupt a paragraph, so after any other line (except another definition) its
+// text is only text.
 const paragraphBreak =
-  /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|`{3,}|~{3,}|(?:[*_-][ \t]*){3,})[ \t]*$|(?:<!--.*)?-->[ \t]*$)/;
+  /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:-|`{3,}|~{3,}|(?:[*_-][ \t]*){3,})[ \t]*$)/;
+// Ends the paragraph above it; without one, it is text that starts a paragraph.
+const headingUnderline = /^ {0,3}(?:=+|--)[ \t]*$/;
+// A comment that starts a line is a block up to the end of the line that closes it, or of
+// the document. Any other comment is part of a paragraph, so it cannot hold a blank line.
+const htmlComment =
+  /^ {0,3}<!--[\s\S]*?(?:-->.*|(?![\s\S]))|<!--(?:(?!\n[ \t]*\r?\n)[\s\S])*?-->/gm;
 // Not after an odd number of backslashes, which make the bracket plain text.
 const angleBracketLink = /(?<=(?<!\\)(?:\\\\)*)<(https?:\/\/[^\s<>]*)>/g;
 
 /** Moves the exact http(s) destinations of reference definitions from `text` into `urls`. */
 function takeReferenceDefinitions(text, urls) {
   let canStart = true;
+  let titleCanFollow = false;
   return text
     .split(/\r?\n/)
     .map((line) => {
       const match = canStart ? referenceDefinition.exec(line) : null;
       const isDefinition = match !== null && optionalTitle.test(match[3]);
-      canStart = isDefinition || paragraphBreak.test(line);
+      const isTitle = titleCanFollow && optionalTitle.test(` ${line}`);
+      canStart =
+        isDefinition ||
+        isTitle ||
+        paragraphBreak.test(line) ||
+        (!canStart && headingUnderline.test(line));
+      titleCanFollow = isDefinition && match[3].trim() === "";
       const destination = isDefinition ? (match[1] ?? match[2]) : "";
       if (!/^https?:\/\//.test(destination)) return line;
       urls.push(destination);
@@ -82,6 +95,12 @@ export function markdownUrls(markdown) {
     index = end;
   }
   rest += markdown.slice(index);
+  // Text in a comment holds no links, so it only goes through the bare URL pass.
+  const comments = [];
+  rest = rest.replace(htmlComment, (comment) => {
+    comments.push(comment);
+    return " ";
+  });
   // Exact destinations leave the text, so the bare URL pass does not return them again.
   rest = takeReferenceDefinitions(rest, urls).replace(
     angleBracketLink,
@@ -90,6 +109,7 @@ export function markdownUrls(markdown) {
       return " ";
     },
   );
+  rest = [rest, ...comments].join("\n");
   for (const match of rest.matchAll(/https?:\/\/[^\s<>"'`\]]+/g))
     urls.push(trimBareUrl(match[0]));
   return urls;

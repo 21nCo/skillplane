@@ -139,6 +139,19 @@ for (const [form, markdown] of [
   ],
   ["reference definition after a heading", `## Links\n[guide]: ${guide}_\n`],
   ["reference definition after a comment", `<!-- Links -->\n[guide]: ${guide}_\n`],
+  [
+    "reference definition after a comment of several lines",
+    `<!-- Links used\nabove -->\n[guide]: ${guide}_\n`,
+  ],
+  [
+    "reference definition after a title on its own line",
+    `[local]: ./local.md\n"Local"\n[guide]: ${guide}_\n`,
+  ],
+  [
+    "reference definition after an underlined heading",
+    `Links\n===\n[guide]: ${guide}_\n`,
+  ],
+  ["angle-bracket link after a comment", `<!-- Links -->\n\nSee <${guide}_>.\n`],
   ["angle-bracket link after an escaped backslash", `See \\\\<${guide}_>.\n`],
 ]) {
   test(`the exact destination is checked: ${form}`, () => {
@@ -155,6 +168,12 @@ test("a URL in text is still trimmed, also where it only resembles a definition"
     `    [guide]: ${guide}.\n`,
     `For setup, see\n[Guide]: ${guide}.\n`,
     `See \\<${guide}.>\n`,
+    `===\n[Guide]: ${guide}.\n`,
+    `[local]: ./local.md "Local"\n"Text"\n[Guide]: ${guide}.\n`,
+    `<!-- See <${guide}.> -->\n`,
+    `See <!-- <${guide}.> --> this.\n`,
+    `<!--\n\n[guide]: ${guide}.\n\n-->\n`,
+    `<!-- See <${guide}.>\n`,
   ]) {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
