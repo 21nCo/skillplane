@@ -1198,6 +1198,12 @@ export class InstructionProjections {
       const generation = join(directory, bundleEntrypoint(snapshot.bundle.skill));
       const existing = lstatSync(generation, { throwIfNoEntry: false });
       if (existing?.isFile()) assertSingleLink(existing.nlink, generation);
+      // As in writeAtomic, existsSync leaves out a symlink whose target is missing.
+      else if (existing && existsSync(generation))
+        throw new RuntimeError(
+          "UNSAFE_FILE",
+          `${generation} is not a regular file; move it away and run sync again`,
+        );
     });
   }
   sync(
