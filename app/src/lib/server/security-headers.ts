@@ -59,13 +59,18 @@ export function withBrowserSecurityHeaders(
 
 const signedOutPath = /^\/(?:sign-in|verify|oauth\/consent|invitations\/[^/]+)\/?$/u;
 
+/** Decodes a path as SvelteKit's router does, or returns undefined when it is malformed. */
+export function decodePath(pathname: string): string | undefined {
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return undefined;
+  }
+}
+
 /** SvelteKit matches routes on the decoded path but leaves event.url encoded. */
 export function isSignedOutPage(pathname: string): boolean {
-  try {
-    return signedOutPath.test(decodeURI(pathname));
-  } catch {
-    return signedOutPath.test(pathname);
-  }
+  return signedOutPath.test(decodePath(pathname) ?? pathname);
 }
 
 /** Asks search engines not to index a signed-out page. */
