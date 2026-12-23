@@ -107,6 +107,36 @@ describe("multi-cell Cloudflare topology adapter", () => {
     }
   });
 
+  it("removes query strings from the app request logs", async () => {
+    const configs = await createCloudflareTopologyConfigs({
+      manifest: await readProductionTopology(),
+      publicTurnstileSiteKey: "0x4AAAAAAAAAA-production-site-key",
+      controlHyperdriveId: ids.control,
+      publicBucketName: "skillplane-public-bundles",
+      cells: {
+        "in-south": {
+          hyperdriveId: ids.inSouth,
+          bucketName: "skillplane-in-south-bundles",
+        },
+        "us-east": {
+          hyperdriveId: ids.usEast,
+          bucketName: "skillplane-us-east-bundles",
+        },
+      },
+    });
+    const development = JSON.parse(
+      await readFile("deployment/wrangler/app.development.json", "utf8"),
+    );
+    for (const { observability } of [
+      configs.gateway.app,
+      ...Object.values(configs.cells).map((cell) => cell.app),
+      development,
+    ]) {
+      assert.equal(observability.enabled, true);
+      assert.equal(observability.redact_query_string, true);
+    }
+  });
+
   it("rejects bucket reuse across public and regional storage", async () => {
     const manifest = await readProductionTopology();
     await assert.rejects(

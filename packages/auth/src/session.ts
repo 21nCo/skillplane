@@ -7,6 +7,8 @@ export const AUTH_SESSION_COOKIE = `__Secure-${AUTH_COOKIE_PREFIX}.session`;
 export const AUTH_CSRF_COOKIE = `${AUTH_COOKIE_PREFIX}.csrf`;
 export const AUTH_CSRF_HEADER = "x-authfn-csrf";
 export const SIGNUP_FROM_HEADER = "x-skillplane-signup-from";
+// "auth" in the name makes Workers Logs and PostHog replay redact the value.
+export const ENTRY_FROM_HEADER = "x-skillplane-auth-entry-from";
 
 export const AUTH_COOKIE_CONFIG = {
   prefix: AUTH_COOKIE_PREFIX,
@@ -30,6 +32,7 @@ export function readCsrfToken(cookieHeader: string | null): string | null {
   return null;
 }
 
+/** Validates one attribution value; `from` and `entry_from` share this format. */
 export function parseSignupFrom(value: string | null | undefined): string | null {
   return typeof value === "string" &&
     value.length <= 40 &&

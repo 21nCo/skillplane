@@ -44,5 +44,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     projectKey: env.PUBLIC_POSTHOG_KEY,
     host: env.PUBLIC_POSTHOG_HOST,
   });
+  if (event.url.searchParams.has("entry_from")) {
+    // Request logs keep the Referer header, so it must not repeat this address.
+    response.headers.set("referrer-policy", "strict-origin");
+  }
   return signedOut ? withNoindex(response) : response;
 };

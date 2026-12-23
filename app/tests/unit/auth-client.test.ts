@@ -14,10 +14,11 @@ vi.mock("@authfn/client", () => ({
 }));
 vi.mock("$lib/datafn/client.js", () => ({ resetWorkspaceDatafnClients }));
 
-import { SIGNUP_FROM_HEADER } from "@skillplane/auth/session";
+import { ENTRY_FROM_HEADER, SIGNUP_FROM_HEADER } from "@skillplane/auth/session";
 import {
   AuthClientError,
   loadOtpContext,
+  saveEntryFrom,
   saveOtpContext,
   saveReturnTo,
   saveSignupFrom,
@@ -183,6 +184,59 @@ describe("signup attribution", () => {
     ]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(storage.has(key)).toBe(false);
+  });
+
+  const entryKey = "skillplane.auth.entry-from";
+  const sentHeaders = () => new Headers(fetch.mock.calls[0]?.[1]?.headers);
+
+  it("delivers both values separately in one request, then clears them", async () => {
+    saveSignupFrom(["hero-b"]);
+    saveEntryFrom(["chatgpt-ad-b"]);
+    await verifyOtp(otp);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(sentHeaders().get(SIGNUP_FROM_HEADER)).toBe("hero-b");
+    expect(sentHeaders().get(ENTRY_FROM_HEADER)).toBe("chatgpt-ad-b");
+    expect(storage.size).toBe(0);
+    await verifyOtp(otp);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [[]],
+    [["ChatGPT-Ad"]],
+    [["chatgpt--ad"]],
+    [["a".repeat(41)]],
+    [[otp.email]],
+    [["chatgpt-ad-b", "other-ad"]],
+  ])("drops entry_from %j without losing a valid from", async (values) => {
+    saveSignupFrom(["hero-b"]);
+    saveEntryFrom(["earlier-ad"]);
+    saveEntryFrom(values);
+    expect(storage.has(entryKey)).toBe(false);
+    await verifyOtp(otp);
+    expect(sentHeaders().get(SIGNUP_FROM_HEADER)).toBe("hero-b");
+    expect(sentHeaders().has(ENTRY_FROM_HEADER)).toBe(false);
+  });
+
+  it("delivers a valid entry_from when from is invalid", async () => {
+    saveSignupFrom(["Hero-B"]);
+    saveEntryFrom(["chatgpt-ad-b"]);
+    await verifyOtp(otp);
+    expect(sentHeaders().has(SIGNUP_FROM_HEADER)).toBe(false);
+    expect(sentHeaders().get(ENTRY_FROM_HEADER)).toBe("chatgpt-ad-b");
+  });
+
+  it("gives authentication state priority over both values at the tab quota", () => {
+    saveSignupFrom(["hero-b"]);
+    saveEntryFrom(["chatgpt-ad-b"]);
+    vi.spyOn(sessionStorage, "setItem").mockImplementation((name, data) => {
+      if (storage.has(key) || storage.has(entryKey))
+        throw new DOMException("Test storage full", "QuotaExceededError");
+      storage.set(name, data);
+    });
+    saveReturnTo("/workspaces");
+    expect(takeReturnTo()).toBe("/workspaces");
+    expect(storage.size).toBe(0);
   });
 });
 

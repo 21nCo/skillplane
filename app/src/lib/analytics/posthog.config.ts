@@ -1,4 +1,5 @@
 import type { PostHog, PostHogConfig } from "posthog-js/dist/module.full.no-external";
+import { withoutEntryFrom } from "./entry-from.js";
 import { postHogCloudRegion, postHogOrigin } from "./posthog-origin.mjs";
 
 const postHogUiHost = "https://us.posthog.com";
@@ -34,6 +35,27 @@ export function explicitProductAnalyticsConfig(
     rageclick: true,
     session_recording: {
       maskAllInputs: true,
+    },
+  };
+}
+
+/**
+ * For a page that was opened with `entry_from`. The browser's own record of that page
+ * load keeps the original URL, and replay reads it.
+ */
+export function withoutEntryFromInReplay(
+  config: Partial<PostHogConfig>,
+): Partial<PostHogConfig> {
+  return {
+    ...config,
+    session_recording: {
+      ...config.session_recording,
+      // The SDK stops redacting request and response bodies once a mask function is set.
+      recordBody: false,
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        ...(request.name ? { name: withoutEntryFrom(request.name) } : {}),
+      }),
     },
   };
 }

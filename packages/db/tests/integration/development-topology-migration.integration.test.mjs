@@ -55,6 +55,7 @@ const controlRewound = [
   "0057_control_authfn_otp_email_index.sql",
   "0058_control_signup_from.sql",
   "0059_control_atomic_kv.sql",
+  "0061_control_entry_from.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -139,7 +140,12 @@ async function rewind() {
     resolve(packageRoot, "migrations", "rollback", "0058_control_signup_from.sql"),
     "utf8",
   );
+  const entryFromRollback = await readFile(
+    resolve(packageRoot, "migrations", "rollback", "0061_control_entry_from.sql"),
+    "utf8",
+  );
   await withPool("control", async (pool) => {
+    await pool.query(entryFromRollback);
     await pool.query(signupFromRollback);
     await pool.query(`BEGIN;
       ALTER TABLE public_skill_version_lifecycle

@@ -1,5 +1,9 @@
 import { AUTH_CSRF_HEADER, AUTH_SESSION_COOKIE, readCsrfToken } from "@skillplane/auth";
-import { SIGNUP_FROM_HEADER, parseSignupFrom } from "@skillplane/auth/session";
+import {
+  ENTRY_FROM_HEADER,
+  SIGNUP_FROM_HEADER,
+  parseSignupFrom,
+} from "@skillplane/auth/session";
 import { DomainError } from "@skillplane/domain";
 import type { MiddlewareHandler } from "hono";
 import type { ApiEnvironment, ApiServiceProvider } from "../context.js";
@@ -86,7 +90,10 @@ export function authenticationMiddleware(
         : await services.auth.provider.authenticate(context.req.raw);
       context.set("session", session);
       if (session && requiresPersonalWorkspace(context.req.path)) {
-        const signupFrom = parseSignupFrom(context.req.header(SIGNUP_FROM_HEADER));
+        const attribution = {
+          signupFrom: parseSignupFrom(context.req.header(SIGNUP_FROM_HEADER)),
+          entryFrom: parseSignupFrom(context.req.header(ENTRY_FROM_HEADER)),
+        };
         const { workspaceId, created } = await ensurePersonalWorkspace(
           services.controlDatabase.pool,
           session,
@@ -96,7 +103,7 @@ export function authenticationMiddleware(
               services,
               session.actorId,
             ),
-          signupFrom,
+          attribution,
         );
         if (created) {
           recordWorkspaceCreated(
@@ -105,7 +112,7 @@ export function authenticationMiddleware(
             workspaceId,
             "personal",
             createPostHog,
-            signupFrom,
+            attribution,
           );
         }
       }

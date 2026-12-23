@@ -72,6 +72,7 @@ describe("migration chain", () => {
       "0058_control_signup_from.sql",
       "0059_control_atomic_kv.sql",
       "0060_regional_git_binding_status.sql",
+      "0061_control_entry_from.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -92,6 +93,10 @@ describe("migration chain", () => {
     ).toEqual(["combined", "control"]);
     expect(
       migrations.find((migration) => migration.id === "0059_control_atomic_kv.sql")
+        ?.roles,
+    ).toEqual(["combined", "control"]);
+    expect(
+      migrations.find((migration) => migration.id === "0061_control_entry_from.sql")
         ?.roles,
     ).toEqual(["combined", "control"]);
   });

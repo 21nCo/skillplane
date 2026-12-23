@@ -2,6 +2,7 @@ import type { RuntimeBindings } from "@skillplane/config";
 import { fetchPostHog } from "@skillplane/observability";
 import type { ExecutionContext } from "hono";
 import { PostHog } from "posthog-node";
+import type { SignupAttribution } from "./tenancy.js";
 
 type WorkspacePostHog = Pick<PostHog, "capture" | "shutdown">;
 export type WorkspacePostHogFactory = () => WorkspacePostHog;
@@ -15,7 +16,7 @@ export function recordWorkspaceCreated(
   workspaceId: string,
   kind: "personal" | "organization",
   createPostHog?: WorkspacePostHogFactory,
-  signupFrom: string | null = null,
+  attribution?: SignupAttribution,
 ): void {
   const rawToken = context.env?.POSTHOG_PROJECT_TOKEN;
   const rawHost = context.env?.POSTHOG_HOST;
@@ -36,7 +37,12 @@ export function recordWorkspaceCreated(
     const groups = { workspace: workspaceId };
     const properties = {
       workspaceId,
-      ...(kind === "personal" && signupFrom ? { signup_from: signupFrom } : {}),
+      ...(kind === "personal" && attribution?.signupFrom
+        ? { signup_from: attribution.signupFrom }
+        : {}),
+      ...(kind === "personal" && attribution?.entryFrom
+        ? { entry_from: attribution.entryFrom }
+        : {}),
     };
     if (kind === "personal") {
       client.capture({
