@@ -1,32 +1,14 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  gitSourceConfig,
-  PublicGitHubSourceProvider,
-} from "../../domain/src/git-source-provider.js";
-import {
-  commitDirectory,
-  gitRepositoryGitHubFetcher,
-} from "../../testing/src/git-directory.js";
+import { describe, expect, it } from "vitest";
 import {
   canonicalizeBundleFiles,
-  serializeWorkspaceRepository,
   type WorkspaceRepositorySkill,
 } from "@skillplane/storage";
-import { writeWorkspaceRepository } from "./index.js";
+import { exported } from "../tests/support/git-export-source.js";
 
 const MIB = 1024 * 1024;
 // The documented limit, not the importer's constant, so changing it fails here.
 const LIMIT = 20 * MIB;
-
-const directories: string[] = [];
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
 
 /**
  * A skill with one asset per size. The contents are fixed pseudorandom bytes,
@@ -84,27 +66,6 @@ async function skillsTotalling(bytes: number): Promise<WorkspaceRepositorySkill[
   const skills = [...full, await published("charlie", [3 * MIB, 2 * MIB + missing])];
   expect(byteSize(skills)).toBe(bytes);
   return skills;
-}
-
-/** Exports and commits the skills, and reads the commit as a Git source would. */
-async function exported(skills: readonly WorkspaceRepositorySkill[]) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-git-size-")));
-  directories.push(directory);
-  writeWorkspaceRepository(
-    directory,
-    await serializeWorkspaceRepository(skills),
-    false,
-  );
-  commitDirectory(directory);
-  const importer = new PublicGitHubSourceProvider(
-    gitRepositoryGitHubFetcher(directory),
-  );
-  return async (path?: string) => {
-    const { skills: read } = await importer.snapshot(
-      gitSourceConfig({ repositoryUrl: "https://github.com/acme/skills", path }),
-    );
-    return read.map((skill) => [skill.path, skill.error, skill.bundle?.digest]);
-  };
 }
 
 describe("size limit of a Git source for a whole export", () => {
