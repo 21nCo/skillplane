@@ -20,48 +20,122 @@ function trimBareUrl(match) {
   }
 }
 
-// A link reference definition on one line, `[label]: url` or `[label]: <url>`, with nothing
-// but an optional title after it. `[^label]:` is a footnote, whose content is plain text.
+// The start of a link reference definition, `[label]: url` or `[label]: <url>`.
+// `[^label]:` is a footnote, whose content is plain text.
 const referenceDefinition =
-  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*(?:<([^<>]*)>|([^\s<]\S*))(.*)$/;
-const optionalTitle =
-  /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?[ \t]*$/;
-// Lines that leave no paragraph open: blank, heading, rule, bare code fence. A definition
-// cannot interrupt a paragraph, so after any other line (except another definition) its
-// text is only text.
-const paragraphBreak =
-  /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:-|`{3,}|~{3,}|(?:[*_-][ \t]*){3,})[ \t]*$)/;
-// Ends the paragraph above it; without one, it is text that starts a paragraph.
-const headingUnderline = /^ {0,3}(?:=+|--)[ \t]*$/;
-// A comment that starts a line is a block up to the end of the line that closes it, or of
-// the document. Any other comment is part of a paragraph, so it cannot hold a blank line.
-const htmlComment =
-  /^ {0,3}<!--[\s\S]*?(?:-->.*|(?![\s\S]))|<!--(?:(?!\n[ \t]*\r?\n)[\s\S])*?-->/gm;
-// Not after an odd number of backslashes, which make the bracket plain text.
-const angleBracketLink = /(?<=(?<!\\)(?:\\\\)*)<(https?:\/\/[^\s<>]*)>/g;
+  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*(?:<([^<>]*)>|([^\s<]\S*))/;
+const titles = [/^"(?:\\.|[^"\\])*"$/, /^'(?:\\.|[^'\\])*'$/, /^\((?:\\.|[^()\\])*\)$/];
+const isTitle = (text) => titles.some((title) => title.test(text));
+const openingFence = /^[ \t]*(`{3,}(?!.*`)|~{3,})/;
+const openingComment = /^ {0,3}<!--/;
+const indentedCode = /^(?: {4}| {0,3}\t)[ \t]*\S/;
+const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/;
+// An escaped character, backticks, the start of a comment, or an angle-bracket link.
+const inlineMarkup = /\\.|`+|<!--|<(https?:\/\/[^\s<>]*)>/g;
 
-/** Moves the exact http(s) destinations of reference definitions from `text` into `urls`. */
-function takeReferenceDefinitions(text, urls) {
+/** Moves fenced code and comments that start a line from `text` into `literal`. */
+function takeLiteralBlocks(text, literal) {
+  let closes = null;
+  return text.split(/\r?\n/).map((line) => {
+    let content = line;
+    if (closes === null) {
+      const fence = openingFence.exec(line)?.[1];
+      if (fence) {
+        closes = (end) =>
+          end.trim().length >= fence.length &&
+          end.trim() === fence[0].repeat(end.trim().length);
+        content = "";
+      } else if (openingComment.test(line)) {
+        closes = (end) => end.includes("-->");
+        content = line.trimStart().slice("<!--".length);
+      } else {
+        return line;
+      }
+    }
+    literal.push(line);
+    if (closes(content)) closes = null;
+    return "";
+  });
+}
+
+/** Whether no paragraph is open after `line`: it is blank, a heading, a rule or a "-". */
+function endsParagraph(line) {
+  const text = line.trim();
+  if (text === "") return true;
+  if (indentedCode.test(line)) return false;
+  return (
+    text === "-" ||
+    /^#{1,6}(?!\S)/.test(text) ||
+    /^([*_-])\1{2,}$/.test(text.replace(/[ \t]/g, ""))
+  );
+}
+
+/**
+ * Moves the exact http(s) destinations of reference definitions from `lines` into `urls`,
+ * and indented code into `literal`. A definition cannot interrupt a paragraph, so its text
+ * is only text there.
+ */
+function takeReferenceDefinitions(lines, urls, literal) {
   let canStart = true;
   let titleCanFollow = false;
-  return text
-    .split(/\r?\n/)
-    .map((line) => {
-      const match = canStart ? referenceDefinition.exec(line) : null;
-      const isDefinition = match !== null && optionalTitle.test(match[3]);
-      const isTitle = titleCanFollow && optionalTitle.test(` ${line}`);
-      canStart =
-        isDefinition ||
-        isTitle ||
-        paragraphBreak.test(line) ||
-        (!canStart && headingUnderline.test(line));
-      titleCanFollow = isDefinition && match[3].trim() === "";
-      const destination = isDefinition ? (match[1] ?? match[2]) : "";
-      if (!/^https?:\/\//.test(destination)) return line;
-      urls.push(destination);
+  let inList = false;
+  return lines.map((line) => {
+    if (canStart && /^\S/.test(line)) inList = false;
+    // In a list, the same indent continues an item.
+    if (canStart && !inList && !titleCanFollow && indentedCode.test(line)) {
+      literal.push(line);
       return "";
-    })
-    .join("\n");
+    }
+    const match = canStart ? referenceDefinition.exec(line) : null;
+    const tail = match === null ? "" : line.slice(match[0].length);
+    const isDefinition =
+      match !== null &&
+      (tail.trim() === "" || (/^[ \t]/.test(tail) && isTitle(tail.trim())));
+    const ends = endsParagraph(line);
+    if (!ends && listItem.test(line)) inList = true;
+    canStart =
+      isDefinition ||
+      ends ||
+      (titleCanFollow && isTitle(line.trim())) ||
+      // Underlines the paragraph above it; without one, it is text that starts a paragraph.
+      (!canStart && /^ {0,3}(?:=+|--)$/.test(line.trimEnd()));
+    titleCanFollow = isDefinition && tail.trim() === "";
+    const destination = isDefinition ? (match[1] ?? match[2]) : "";
+    if (!/^https?:\/\//.test(destination)) return line;
+    urls.push(destination);
+    return "";
+  });
+}
+
+/** Where the code span or comment that `markup` opens at `start` ends, if it is closed. */
+function inlineLiteralEnd(paragraph, markup, start) {
+  const from = start + markup.length;
+  if (markup === "<!--") {
+    const end = paragraph.indexOf("-->", from);
+    return end === -1 ? from : end + "-->".length;
+  }
+  if (!markup.startsWith("`")) return from;
+  // Only a run of as many backticks closes a code span.
+  for (const run of paragraph.slice(from).matchAll(/`+/g))
+    if (run[0] === markup) return from + run.index + markup.length;
+  return from;
+}
+
+/** Moves the exact destinations of angle-bracket links from `paragraph` into `urls`. */
+function takeAngleBracketLinks(paragraph, urls) {
+  let rest = "";
+  let index = 0;
+  let literalEnd = 0;
+  for (const match of paragraph.matchAll(inlineMarkup)) {
+    if (match.index < literalEnd) continue;
+    const [markup, url] = match;
+    literalEnd = inlineLiteralEnd(paragraph, markup, match.index);
+    if (url === undefined) continue;
+    urls.push(url);
+    rest += paragraph.slice(index, match.index) + " ";
+    index = literalEnd;
+  }
+  return rest + paragraph.slice(index);
 }
 
 /**
@@ -95,21 +169,20 @@ export function markdownUrls(markdown) {
     index = end;
   }
   rest += markdown.slice(index);
-  // Text in a comment holds no links, so it only goes through the bare URL pass.
-  const comments = [];
-  rest = rest.replace(htmlComment, (comment) => {
-    comments.push(comment);
-    return " ";
-  });
-  // Exact destinations leave the text, so the bare URL pass does not return them again.
-  rest = takeReferenceDefinitions(rest, urls).replace(
-    angleBracketLink,
-    (_match, url) => {
-      urls.push(url);
-      return " ";
-    },
+  // Code and comments hold no links, so their text only goes through the bare URL pass.
+  // Exact destinations leave the text, so that pass does not return them again.
+  const literal = [];
+  const lines = takeReferenceDefinitions(
+    takeLiteralBlocks(rest, literal),
+    urls,
+    literal,
   );
-  rest = [rest, ...comments].join("\n");
+  const paragraphs = lines
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .split("\n\n")
+    .map((paragraph) => takeAngleBracketLinks(paragraph, urls));
+  rest = [...paragraphs, ...literal].join("\n");
   for (const match of rest.matchAll(/https?:\/\/[^\s<>"'`\]]+/g))
     urls.push(trimBareUrl(match[0]));
   return urls;

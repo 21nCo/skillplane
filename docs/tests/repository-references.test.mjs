@@ -153,6 +153,17 @@ for (const [form, markdown] of [
   ],
   ["angle-bracket link after a comment", `<!-- Links -->\n\nSee <${guide}_>.\n`],
   ["angle-bracket link after an escaped backslash", `See \\\\<${guide}_>.\n`],
+  [
+    "reference definition after fenced code",
+    `\`\`\`sh\nrun <!-- this\n\`\`\`\n[guide]: ${guide}_\n`,
+  ],
+  [
+    "reference definition with code in its label",
+    `See [\`guide\`].\n\n[\`guide\`]: ${guide}_\n`,
+  ],
+  ["angle-bracket link after a code span", `Run \`setup\`, see <${guide}_>.\n`],
+  ["angle-bracket link after a lone backtick", `A \` mark, see <${guide}_>.\n`],
+  ["angle-bracket link in a list item", `- Setup\n\n    See <${guide}_>.\n`],
 ]) {
   test(`the exact destination is checked: ${form}`, () => {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [`${guide}_`]);
@@ -174,6 +185,22 @@ test("a URL in text is still trimmed, also where it only resembles a definition"
     `See <!-- <${guide}.> --> this.\n`,
     `<!--\n\n[guide]: ${guide}.\n\n-->\n`,
     `<!-- See <${guide}.>\n`,
+  ]) {
+    assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
+    assert.deepEqual(failingLinks([], markdown), [guide], markdown);
+  }
+});
+
+test("a URL in code is still trimmed", () => {
+  for (const markdown of [
+    `\`\`\`\n[guide]: ${guide}_\n\`\`\`\n`,
+    `\`\`\`md\nSee:\n\n[guide]: ${guide}_\n\n<${guide}_>\n\`\`\`\n`,
+    `~~~~\n~~~\n[guide]: ${guide}_\n~~~~\n`,
+    `\`\`\`\n\n[guide]: ${guide}_\n`,
+    `- Setup\n\n    \`\`\`\n\n    <${guide}_>\n    \`\`\`\n`,
+    `See \`<${guide}_>\`.\n`,
+    `See \`\` \` <${guide}_>\n\`\`.\n`,
+    `Example:\n\n    See <${guide}_>.\n`,
   ]) {
     assert.deepEqual(failingLinks(["docs/guide"], markdown), [], markdown);
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
