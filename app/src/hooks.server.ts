@@ -1,6 +1,7 @@
 import { env } from "$env/dynamic/public";
 import { api, runtimeBindings } from "$lib/server/api.js";
 import {
+  decodePath,
   isSignedOutPage,
   withBrowserSecurityHeaders,
   withNoindex,
@@ -27,13 +28,18 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   const signedOut = isSignedOutPage(pathname);
   // These pages set trailingSlash to "ignore": SvelteKit's own redirect skips this hook.
-  const source =
-    signedOut && pathname.endsWith("/") && !event.isDataRequest
-      ? new Response(null, {
-          status: 308,
-          headers: { location: pathname.slice(0, -1) + event.url.search },
-        })
-      : await resolve(event);
+  // A malformed path matches no route, so SvelteKit answers it with a 400 instead.
+  const redirectsSlash =
+    signedOut &&
+    pathname.endsWith("/") &&
+    decodePath(pathname) !== undefined &&
+    !event.isDataRequest;
+  const source = redirectsSlash
+    ? new Response(null, {
+        status: 308,
+        headers: { location: pathname.slice(0, -1) + event.url.search },
+      })
+    : await resolve(event);
   const response = withBrowserSecurityHeaders(source, {
     projectKey: env.PUBLIC_POSTHOG_KEY,
     host: env.PUBLIC_POSTHOG_HOST,
