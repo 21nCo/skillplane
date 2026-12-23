@@ -8,6 +8,8 @@ vi.mock("$lib/server/api.js", () => ({
   runtimeBindings: () => ({}),
 }));
 
+vi.mock("$lib/server/browser-session.js", () => ({ loadBrowserSession: vi.fn() }));
+
 const { handle } = await import("../../src/hooks.server.js");
 
 async function respond(path: string, response = new Response("<p>app</p>")) {
@@ -71,6 +73,30 @@ describe("signed-out page indexing", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 
+  it.each([
+    ["/sign-in/?next=/workspaces", "/sign-in?next=/workspaces"],
+    ["/verify/", "/verify"],
+    ["/invitations/test-token/", "/invitations/test-token"],
+    ["/oauth/%63onsent/", "/oauth/%63onsent"],
+  ])("sends noindex on the trailing-slash redirect from %#", async (path, location) => {
+    const response = await respond(path);
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(location);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("lets the hook handle trailing slashes on every signed-out page", async () => {
+    const pages = await Promise.all([
+      import("../../src/routes/sign-in/+page.server.js"),
+      import("../../src/routes/verify/+page.server.js"),
+      import("../../src/routes/invitations/[token]/+page.js"),
+      import("../../src/routes/oauth/consent/+page.js"),
+    ]);
+
+    expect(pages.map((page) => page.trailingSlash)).toEqual(Array(4).fill("ignore"));
+  });
+
   it("sends noindex on an error response", async () => {
     const response = await respond(
       "/invitations/test-token",
@@ -87,6 +113,8 @@ describe("signed-out page indexing", () => {
     "/skills/test-workspace/test-skill",
     "/sign-in-help",
     "/invitations",
+    "/invitations/skills/test-skill",
+    "/workspaces/",
     "/settings/verify",
   ])("leaves %s without the header", async (path) => {
     const response = await respond(path);
