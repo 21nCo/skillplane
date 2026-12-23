@@ -45,10 +45,6 @@ const OTP_CONTEXT_KEY = "skillplane.auth.otp";
 const RETURN_TO_KEY = "skillplane.auth.return-to";
 const SIGNUP_FROM_KEY = "skillplane.auth.signup-from";
 const ENTRY_FROM_KEY = "skillplane.auth.entry-from";
-const ATTRIBUTION_HEADERS = [
-  [SIGNUP_FROM_KEY, SIGNUP_FROM_HEADER],
-  [ENTRY_FROM_KEY, ENTRY_FROM_HEADER],
-] as const;
 
 async function resetDatafnClientsBestEffort(): Promise<void> {
   try {
@@ -110,14 +106,18 @@ export async function verifyOtp(input: {
 }
 
 function clearAttribution(): void {
-  for (const [key] of ATTRIBUTION_HEADERS) sessionStorage.removeItem(key);
+  sessionStorage.removeItem(SIGNUP_FROM_KEY);
+  sessionStorage.removeItem(ENTRY_FROM_KEY);
 }
 
 async function deliverAttribution(): Promise<void> {
   try {
     try {
       const headers: Record<string, string> = {};
-      for (const [key, header] of ATTRIBUTION_HEADERS) {
+      for (const [key, header] of [
+        [SIGNUP_FROM_KEY, SIGNUP_FROM_HEADER],
+        [ENTRY_FROM_KEY, ENTRY_FROM_HEADER],
+      ] as const) {
         const value = parseSignupFrom(sessionStorage.getItem(key));
         if (value) headers[header] = value;
       }
