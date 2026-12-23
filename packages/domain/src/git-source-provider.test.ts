@@ -259,6 +259,22 @@ describe("public GitHub source provider", () => {
       ),
     ).rejects.toThrow("32 skills");
   });
+  it("reads a whole repository with exactly 32 skills", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 32 }, (_, i) => [
+        `skill-${String(i)}/SKILL.md`,
+        markdown(`Review ${String(i)}`),
+      ]),
+    );
+    const r = await fixture(files).provider.snapshot(
+      gitSourceConfig({ repositoryUrl: "https://github.com/a/b" }),
+    );
+    expect(r.skills).toHaveLength(32);
+    expect(new Set(r.skills.map((s) => s.bundle?.skill.slug))).toEqual(
+      new Set(Array.from({ length: 32 }, (_, i) => `review-${String(i)}`)),
+    );
+    expect(r.skills.filter((s) => s.error !== null)).toEqual([]);
+  });
   it("rejects incomplete trees, provider errors and bounded oversized responses", async () => {
     const config = gitSourceConfig({ repositoryUrl: "https://github.com/a/b" });
     await expect(
