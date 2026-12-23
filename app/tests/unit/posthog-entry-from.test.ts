@@ -1,17 +1,45 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type * as PostHogSdk from "posthog-js/dist/module.full.no-external";
+import type * as ReplayConfig from "posthog-js/lib/src/extensions/replay/external/config.js";
+import { readEntryFrom } from "../../src/lib/analytics/entry-from.js";
 import {
   explicitProductAnalyticsConfig,
-  maskEntryFrom,
+  withoutEntryFromInReplay,
 } from "../../src/lib/analytics/posthog.config.js";
 
+vi.mock("$app/environment", () => ({ browser: true, dev: false }));
+vi.mock("$env/dynamic/public", () => ({
+  env: {
+    PUBLIC_POSTHOG_HOST: "https://analytics.example.test",
+    PUBLIC_POSTHOG_KEY: "test-project-key",
+  },
+}));
+
 const rejected = "Rejected-Entry@example.test";
-const pageUrl = `https://app.example.test/sign-in?from=hero-b&entry_from=${rejected}`;
+const cleanUrl = "https://app.example.test/sign-in?from=hero-b";
+const pageUrl = `${cleanUrl}&entry_from=${rejected}`;
+const encodedUrl = `${cleanUrl}&%65ntry%5Ffrom=${rejected}`;
+let location: URL;
+let history: {
+  state: Record<string, unknown> | null;
+  pushState: () => void;
+  replaceState: (state: Record<string, unknown>, title: string, url: string) => void;
+};
 
 beforeEach(() => {
+  vi.resetModules();
   // The SDK reads these browser globals once, when its module loads.
   const events = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  const location = new URL(pageUrl);
+  location = new URL(pageUrl);
+  history = {
+    state: { "sveltekit:history": 1 },
+    pushState: vi.fn(),
+    replaceState: vi.fn(
+      (state: Record<string, unknown>, _title: string, url: string) => {
+        history.state = state;
+        location.href = url;
+      },
+    ),
+  };
   const document = {
     ...events,
     cookie: "",
@@ -20,14 +48,14 @@ beforeEach(() => {
     readyState: "complete",
     referrer: "",
     visibilityState: "visible",
-    createElement: () => ({ style: {}, setAttribute: vi.fn() }),
+    createElement: () => ({ style: {}, pathname: "/sign-in", setAttribute: vi.fn() }),
     getElementsByTagName: () => [],
     querySelectorAll: () => [],
   };
   const browser = {
     ...events,
     document,
-    history: { pushState: vi.fn(), replaceState: vi.fn() },
+    history,
     location,
     navigator: { userAgent: "test-agent", onLine: true },
     screen: { height: 800, width: 1200 },
@@ -43,45 +71,83 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("keeps a rejected entry_from out of page views, flag requests and stored state", async () => {
-  vi.useFakeTimers();
-  const { default: sdk } = await vi.importActual<typeof PostHogSdk>(
-    "posthog-js/dist/module.full.no-external",
-  );
+async function startWithRealSdk() {
+  const { default: sdk } = await import("posthog-js/dist/module.full.no-external");
   const send = vi.spyOn(sdk, "_send_request").mockImplementation(() => undefined);
-  sdk.init("test-project-key", {
-    ...maskEntryFrom(explicitProductAnalyticsConfig("https://analytics.example.test")),
-    persistence: "memory",
-    request_batching: false,
-    capture_pageview: false,
-    // These recorders need a full DOM, which the unit test environment lacks.
-    autocapture: false,
-    capture_dead_clicks: false,
-    capture_exceptions: false,
-    capture_heatmaps: false,
-    capture_performance: false,
-    disable_session_recording: true,
-    disable_surveys: true,
-  });
+  const init = sdk.init.bind(sdk);
+  const start = vi.spyOn(sdk, "init").mockImplementation((key, config) =>
+    init(key, {
+      ...config,
+      persistence: "memory",
+      request_batching: false,
+      capture_pageview: false,
+      // These recorders need a full DOM, which the unit test environment lacks.
+      autocapture: false,
+      capture_dead_clicks: false,
+      capture_exceptions: false,
+      capture_heatmaps: false,
+      capture_performance: false,
+      disable_session_recording: true,
+      disable_surveys: true,
+    }),
+  );
+  const { initializePostHog } =
+    await import("../../src/lib/analytics/posthog.client.js");
+  await initializePostHog();
+  return { sdk, send, config: start.mock.calls[0]?.[1] };
+}
+
+it.each([
+  ["literal", pageUrl],
+  ["percent-encoded", encodedUrl],
+])("keeps a %s entry_from out of everything the SDK sends", async (_name, href) => {
+  location.href = href;
+  const { sdk, send, config } = await startWithRealSdk();
+  vi.useFakeTimers();
   sdk.capture("$pageview", {}, { send_instantly: true });
   sdk.identify("actor:one", { email: "one@example.test" });
   sdk.reloadFeatureFlags();
   await vi.advanceTimersByTimeAsync(5_000);
 
   const requests = send.mock.calls.map(([request]) => request);
-  const urls = requests.map(({ url }) => String(url));
-  expect(urls.some((url) => url.includes("/flags/"))).toBe(true);
+  expect(requests.some(({ url }) => String(url).includes("/flags/"))).toBe(true);
   const sent = JSON.stringify(requests.map(({ url, data }) => ({ url, data })));
-  expect(sent).toContain("from=hero-b&entry_from=<masked>");
+  expect(sent).toContain(`"$current_url":"${cleanUrl}"`);
   expect(sent).not.toContain(rejected);
   expect(JSON.stringify(sdk.persistence?.props)).not.toContain(rejected);
+  expect(location.href).toBe(cleanUrl);
+  expect(history.state).toMatchObject({ "sveltekit:history": 1 });
+  expect(config?.session_recording?.recordBody).toBe(false);
 });
 
-it("masks entry_from in recorded network entries and keeps the rest", () => {
-  const config = maskEntryFrom(explicitProductAnalyticsConfig(undefined));
-  const mask = config.session_recording?.maskCapturedNetworkRequestFn;
-  expect(config.session_recording?.maskAllInputs).toBe(true);
-  expect(mask?.({ name: pageUrl } as never)).toEqual({
-    name: "https://app.example.test/sign-in?from=hero-b&entry_from=<masked>",
-  });
+it("leaves the address and the replay settings alone without entry_from", async () => {
+  location.href = cleanUrl;
+  const { config } = await startWithRealSdk();
+  expect(history.replaceState).not.toHaveBeenCalled();
+  expect(config?.session_recording).toEqual({ maskAllInputs: true });
 });
+
+it("keeps the saved value on a refresh but not on a new visit", async () => {
+  expect(readEntryFrom(new URL(pageUrl))).toEqual([rejected]);
+  expect(readEntryFrom(new URL(cleanUrl))).toEqual([]);
+  await startWithRealSdk();
+  expect(readEntryFrom(new URL(location.href))).toBeUndefined();
+  history.state = null;
+  expect(readEntryFrom(new URL(location.href))).toEqual([]);
+});
+
+it.each([pageUrl, encodedUrl])(
+  "cleans %s in replay and records no body",
+  async (name) => {
+    const { buildNetworkRequestOptions } = await vi.importActual<typeof ReplayConfig>(
+      "posthog-js/lib/src/extensions/replay/external/config.js",
+    );
+    const config = withoutEntryFromInReplay(explicitProductAnalyticsConfig(undefined));
+    const options = buildNetworkRequestOptions(config as never, { recordBody: true });
+    expect(options.recordBody).toBe(false);
+    expect(options.maskRequestFn?.({ name } as never)).toMatchObject({
+      name: cleanUrl,
+    });
+    expect(config.session_recording?.maskAllInputs).toBe(true);
+  },
+);

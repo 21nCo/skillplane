@@ -1,4 +1,5 @@
 import type { PostHog, PostHogConfig } from "posthog-js/dist/module.full.no-external";
+import { withoutEntryFrom } from "./entry-from.js";
 import { postHogCloudRegion, postHogOrigin } from "./posthog-origin.mjs";
 
 const postHogUiHost = "https://us.posthog.com";
@@ -38,21 +39,22 @@ export function explicitProductAnalyticsConfig(
   };
 }
 
-/** Keeps the raw landing `entry_from` value out of every URL the SDK sends or stores. */
-export function maskEntryFrom(config: Partial<PostHogConfig>): Partial<PostHogConfig> {
+/**
+ * For a page that was opened with `entry_from`. The browser's own record of that page
+ * load keeps the original URL, and replay reads it.
+ */
+export function withoutEntryFromInReplay(
+  config: Partial<PostHogConfig>,
+): Partial<PostHogConfig> {
   return {
     ...config,
-    // This option also masks the SDK's built-in list of ad click identifiers.
-    mask_personal_data_properties: true,
-    custom_personal_data_properties: ["entry_from"],
     session_recording: {
       ...config.session_recording,
-      // Recorded network entries include the page URL and skip the options above.
+      // The SDK stops redacting request and response bodies once a mask function is set.
+      recordBody: false,
       maskCapturedNetworkRequestFn: (request) => ({
         ...request,
-        ...(request.name
-          ? { name: request.name.replace(/([?&]entry_from=)[^&#]*/gu, "$1<masked>") }
-          : {}),
+        ...(request.name ? { name: withoutEntryFrom(request.name) } : {}),
       }),
     },
   };

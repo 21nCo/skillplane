@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
+  import { readEntryFrom } from "$lib/analytics/entry-from.js";
   import AuthAlert from "$lib/auth/AuthAlert.svelte";
   import {
     AuthClientError,
@@ -92,7 +93,8 @@
   onMount(() => {
     saveReturnTo(page.url.searchParams.get("next"));
     saveSignupFrom(page.url.searchParams.getAll("from"));
-    saveEntryFrom(page.url.searchParams.getAll("entry_from"));
+    const entryFrom = readEntryFrom(page.url);
+    if (entryFrom) saveEntryFrom(entryFrom);
     const preferred =
       localStorage.getItem("skillplane.theme") === "light" ? "light" : "dark";
     applyTheme(preferred);
