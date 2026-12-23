@@ -1,15 +1,20 @@
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { hash } from "./files.js";
 import {
   InstructionProjections,
@@ -58,6 +63,8 @@ export function instructionFixtures(prefix: string) {
     return { root, home, store, runtime, project, provider, claude, codex, reopen };
   };
 }
+
+type InstructionFixture = ReturnType<ReturnType<typeof instructionFixtures>>;
 
 export function claudeInstructionFixtures(prefix: string) {
   const create = instructionFixtures(prefix);
@@ -130,4 +137,66 @@ export async function publish(
     },
   });
   await approve(provider, skillId, amended.versionId);
+}
+
+/** Adopts the file and syncs its published draft: managed, holding original. */
+export async function managed(
+  f: Pick<InstructionFixture, "runtime" | "provider" | "project" | "claude">,
+): Promise<string> {
+  const adopted = await f.runtime.adoptInstructions(f.project, f.claude);
+  const draft = requireValue(adopted.draft);
+  await approve(f.provider, draft.skill.id, draft.versionId);
+  await f.runtime.sync(f.project);
+  return draft.skill.id;
+}
+
+interface FileState {
+  bytes: string;
+  mode: number;
+  ino: number;
+}
+
+/** Every file in the outside directory: its bytes, mode and inode. */
+export function outsideState(f: { outside: string }): Record<string, FileState> {
+  return Object.fromEntries(
+    readdirSync(f.outside).map((name) => {
+      const stat = lstatSync(join(f.outside, name));
+      return [
+        name,
+        {
+          bytes: readFileSync(join(f.outside, name), "utf8"),
+          mode: stat.mode & 0o777,
+          ino: stat.ino,
+        },
+      ];
+    }),
+  );
+}
+
+export type Swap = "symlink" | "directory";
+
+/**
+ * Moves dir away and puts a symlink to the outside directory, or a new empty
+ * directory, at its path. Returns the check that nothing landed in the
+ * replacement and the step that puts the real directory back.
+ */
+export function swap(
+  f: { outside: string },
+  dir: string,
+  kind: Swap,
+): { replacementEmpty: () => void; restore: () => void; moved: string } {
+  const moved = `${dir}.moved`;
+  renameSync(dir, moved);
+  if (kind === "symlink") symlinkSync(f.outside, dir, "dir");
+  else mkdirSync(dir, { mode: 0o700 });
+  return {
+    moved,
+    replacementEmpty: () => {
+      if (kind === "directory") expect(readdirSync(dir)).toEqual([]);
+    },
+    restore: () => {
+      rmSync(dir, { recursive: true, force: true });
+      renameSync(moved, dir);
+    },
+  };
 }

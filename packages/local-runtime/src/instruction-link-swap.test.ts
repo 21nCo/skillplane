@@ -6,7 +6,6 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -21,11 +20,14 @@ import {
 } from "./index.js";
 import { directoryIdentity, writeAtomic } from "./files.js";
 import {
-  approve,
   claudeInstructionFixtures,
+  managed,
   original,
+  outsideState,
   publish,
   sha,
+  swap,
+  type Swap,
 } from "./instruction-test-helpers.js";
 
 // Another program running as the same user swaps a link or a directory under
@@ -56,35 +58,6 @@ function fixture() {
 }
 type Fixture = ReturnType<typeof fixture>;
 
-/** Adopts the file and syncs its published draft: managed, holding original. */
-async function managed(f: Fixture): Promise<string> {
-  const adopted = await f.runtime.adoptInstructions(f.project, f.claude);
-  const draft = requireValue(adopted.draft);
-  await approve(f.provider, draft.skill.id, draft.versionId);
-  await f.runtime.sync(f.project);
-  return draft.skill.id;
-}
-interface FileState {
-  bytes: string;
-  mode: number;
-  ino: number;
-}
-/** Every file in the outside directory: its bytes, mode and inode. */
-function outsideState(f: Fixture): Record<string, FileState> {
-  return Object.fromEntries(
-    readdirSync(f.outside).map((name) => {
-      const stat = lstatSync(join(f.outside, name));
-      return [
-        name,
-        {
-          bytes: readFileSync(join(f.outside, name), "utf8"),
-          mode: stat.mode & 0o777,
-          ino: stat.ino,
-        },
-      ];
-    }),
-  );
-}
 /** Skillplane's temp files left in the target's directory. */
 const temps = (f: Fixture) =>
   readdirSync(dirname(f.claude)).filter(
@@ -107,33 +80,6 @@ function noFaults(f: Fixture): void {
   (f.runtime as unknown as { projections: Projections }).projections = new Projections(
     f.store,
   );
-}
-
-type Swap = "symlink" | "directory";
-/**
- * Moves dir away and puts a symlink to the outside directory, or a new empty
- * directory, at its path. Returns the check that nothing landed in the
- * replacement and the step that puts the real directory back.
- */
-function swap(
-  f: Fixture,
-  dir: string,
-  kind: Swap,
-): { replacementEmpty: () => void; restore: () => void; moved: string } {
-  const moved = `${dir}.moved`;
-  renameSync(dir, moved);
-  if (kind === "symlink") symlinkSync(f.outside, dir, "dir");
-  else mkdirSync(dir, { mode: 0o700 });
-  return {
-    moved,
-    replacementEmpty: () => {
-      if (kind === "directory") expect(readdirSync(dir)).toEqual([]);
-    },
-    restore: () => {
-      rmSync(dir, { recursive: true, force: true });
-      renameSync(moved, dir);
-    },
-  };
 }
 
 const kinds: Swap[] = ["symlink", "directory"];

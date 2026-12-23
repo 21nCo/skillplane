@@ -528,6 +528,57 @@ describe("skillplane export --git", () => {
     );
   }, 60_000);
 
+  it("exports more skills than one source imports, and each skill path still imports", async () => {
+    // The shared workspace publishes two skills; 31 more pass the importer's
+    // limit of 32 skills per source, which the export itself does not apply.
+    const { base, state, project, provider } = await workspace();
+    for (let index = 1; index <= 31; index += 1) {
+      const slug = `skill-${String(index).padStart(2, "0")}`;
+      await provider.create({
+        ...review,
+        slug,
+        name: slug,
+        assets: [],
+        instructions: `Follow workflow ${String(index)}.`,
+        idempotencyKey: `create-${slug}`,
+      });
+    }
+    const out = join(base, "repository");
+    expect(
+      await cli("export", "--git", out, "--home", state, "--project", project),
+    ).toMatchObject({ exported: true, directory: out });
+    const { skills } = JSON.parse(
+      readFileSync(join(out, "skillplane.workspace.json"), "utf8"),
+    ) as { skills: { path: string; slug: string; digest: string }[] };
+    expect(skills).toHaveLength(33);
+
+    // A source for the whole repository is refused ...
+    await expect(snapshot(out)).rejects.toThrow(
+      "Import at most 32 skills per source; choose a specific path",
+    );
+    // ... while a source for one exported directory reads back that skill alone,
+    // wherever it sorts, including the 33rd.
+    const importer = new PublicGitHubSourceProvider(gitRepositoryGitHubFetcher(out));
+    const bySlug = [...skills].sort((a, b) => (a.slug < b.slug ? -1 : 1));
+    const chosen = [bySlug[0], bySlug[16], bySlug[32]];
+    expect(chosen.map((s) => s?.path)).toEqual([
+      "skills/deploy",
+      "skills/skill-15",
+      "skills/skill-31",
+    ]);
+    for (const skill of chosen) {
+      const read = await importer.snapshot(
+        gitSourceConfig({
+          repositoryUrl: "https://github.com/acme/skills",
+          path: skill?.path,
+        }),
+      );
+      expect(read.skills.map((s) => [s.path, s.error, s.bundle?.digest])).toEqual([
+        [skill?.path, null, skill?.digest],
+      ]);
+    }
+  }, 30_000);
+
   it("validates arguments and writes nothing when a skill changes during export", async () => {
     const { base, state, project, provider } = await workspace();
     const run = (...args: string[]) =>
