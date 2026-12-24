@@ -133,12 +133,12 @@ describe("MCP authentication and protocol security", () => {
   it("rejects a resource-mismatched OAuth token and bearer query parameters", async () => {
     const wrongAudience = await environment.issueOAuthToken();
     await environment.services.database.pool.query(
-      `UPDATE authfn_oauth_access_tokens
+      `UPDATE authfn_oauth_provider_tokens
           SET resource = 'https://other.example.test/mcp'
         WHERE id = (
           SELECT id
-            FROM authfn_oauth_access_tokens
-           WHERE user_id = $1
+            FROM authfn_oauth_provider_tokens
+           WHERE user_id = $1 AND kind = 'access'
            ORDER BY created_at DESC, id DESC
            LIMIT 1
         )`,
@@ -212,8 +212,8 @@ describe("MCP authentication and protocol security", () => {
       client_id: string;
     }>(
       `SELECT client_id
-         FROM authfn_oauth_access_tokens
-        WHERE user_id = $1
+         FROM authfn_oauth_provider_tokens
+        WHERE user_id = $1 AND kind = 'access'
         ORDER BY created_at DESC, id DESC
         LIMIT 1`,
       [environment.owner.userId],
@@ -725,7 +725,7 @@ describe("MCP audit fail-closed behavior", () => {
           record: () => Promise.resolve(),
           recordBatch: () =>
             Promise.reject(
-              new Error("postgres://internal-user:internal-password@database"),
+              new Error("postgres://test:test-password@database.example.test"),
             ),
         }),
       });
@@ -754,7 +754,7 @@ describe("MCP audit fail-closed behavior", () => {
       });
       const serialized = JSON.stringify(result);
       expect(serialized).not.toContain(environment.outsider.workspaceId);
-      expect(serialized).not.toContain("internal-password");
+      expect(serialized).not.toContain("test-password");
     } finally {
       await environment.services.database.pool.query(
         "DELETE FROM workspace_memberships WHERE id = $1",
@@ -769,11 +769,11 @@ describe("MCP audit fail-closed behavior", () => {
       createAuditWriter: () => ({
         record: () =>
           Promise.reject(
-            new Error("postgres://internal-user:internal-password@database"),
+            new Error("postgres://test:test-password@database.example.test"),
           ),
         recordBatch: () =>
           Promise.reject(
-            new Error("postgres://internal-user:internal-password@database"),
+            new Error("postgres://test:test-password@database.example.test"),
           ),
       }),
     });
@@ -803,7 +803,7 @@ describe("MCP audit fail-closed behavior", () => {
     });
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain("Never disclose this fixture");
-    expect(serialized).not.toContain("internal-password");
+    expect(serialized).not.toContain("test-password");
     expect(serialized).not.toContain(environment.serviceToken);
   });
 });

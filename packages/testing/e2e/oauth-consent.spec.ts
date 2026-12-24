@@ -130,7 +130,7 @@ test("@oauth-consent shows explicit permissions and approves a loopback client",
     await expect(page).toHaveURL(/localhost:9876\/oauth\/callback/);
     const callback = new URL(page.url());
     expect(callback.searchParams.get("state")).toBe("e2e-consent-state");
-    expect(callback.searchParams.get("code")).toMatch(/^spc_/);
+    expect(callback.searchParams.get("code")).toMatch(/^oac_/);
   } finally {
     if (clientId) await harness.deleteOAuthClient(clientId);
     await harness.close();

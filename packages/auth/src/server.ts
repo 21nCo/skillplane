@@ -29,9 +29,12 @@ import {
   skillplaneAuthPlugins,
 } from "./plugin-composition.js";
 import {
+  createOAuthRuntime,
   createSkillplaneOAuth,
-  type AuthFnMcpOAuthConfig,
+  handleOAuthRequest,
+  OAUTH_SCOPES,
   type OAuthRuntime,
+  type SkillplaneOAuthConfig,
 } from "./oauth.js";
 
 export interface SafeAuthEvent {
@@ -52,7 +55,7 @@ export interface CreateSkillplaneAuthServerInput {
   readonly codeGenerator?: () => string;
   readonly now?: () => Date;
   readonly emit?: (event: SafeAuthEvent) => Promise<void> | void;
-  readonly oauth: Omit<AuthFnMcpOAuthConfig, "pool">;
+  readonly oauth: SkillplaneOAuthConfig;
   /**
    * AuthFn routing stays provider-neutral. Skillplane's default is one global
    * identity authority; a canonical gateway can supply the same contract when
@@ -93,13 +96,20 @@ export interface SkillplaneAuthServer {
   getSchema(): ReturnType<AuthFnServer["getSchema"]>;
 }
 
-const apiKeyScopes: Record<string, string[]> = {};
-for (const scope of SERVICE_PRINCIPAL_SCOPES) {
-  const separator = scope.indexOf(":");
-  const owner = scope.slice(0, separator);
-  apiKeyScopes[owner] ??= [];
-  apiKeyScopes[owner].push(scope.slice(separator + 1));
+function scopesByOwner(scopes: Iterable<string>): Record<string, string[]> {
+  const owners: Record<string, string[]> = {};
+  for (const scope of scopes) {
+    const separator = scope.indexOf(":");
+    (owners[scope.slice(0, separator)] ??= []).push(scope.slice(separator + 1));
+  }
+  return owners;
 }
+
+const apiKeyScopes = scopesByOwner(SERVICE_PRINCIPAL_SCOPES);
+/** OAuth clients can also ask for scopes that service principals never get. */
+const declaredScopes = scopesByOwner(
+  new Set<string>([...SERVICE_PRINCIPAL_SCOPES, ...OAUTH_SCOPES]),
+);
 
 function safeEvent(event: AuthFnEvent): SafeAuthEvent {
   return {
@@ -124,27 +134,21 @@ export function createSkillplaneAuthServer(
     namespace: "authfn",
     scopes: apiKeyScopes,
   } as const;
-  const oauth = createSkillplaneOAuth({
-    ...input.oauth,
-    pool: input.database.pool,
-    emit: async (event) => {
-      await input.oauth.emit?.(event);
-      await emit({
-        type: event.type,
-        requestId: event.requestId,
-        outcome: event.outcome,
-        ...(event.actorId ? { actorId: event.actorId } : {}),
-        ...(event.clientId ? { clientId: event.clientId } : {}),
-        ...(event.metadata ? { metadata: event.metadata } : {}),
-      });
-    },
+  const oauthRuntime = createOAuthRuntime({
+    database: input.database,
+    config: input.oauth,
+    ...(input.now ? { now: input.now } : {}),
+    emit,
   });
-  const plugins = skillplaneAuthPlugins(oauth.plugin);
+  const oauth = createSkillplaneOAuth(oauthRuntime, (request) =>
+    authfnServer.router.handle(request),
+  );
+  const plugins = skillplaneAuthPlugins(oauth.consentPlugin);
   const declaration = authfn({
     namespace: "authfn",
     basePath: "/auth",
     plugins,
-    scopes: apiKeyScopes,
+    scopes: declaredScopes,
     cookie: AUTH_COOKIE_CONFIG,
     accountLinking: {
       otpSignUpExistingUser: true,
@@ -193,6 +197,7 @@ export function createSkillplaneAuthServer(
       apiKey: {
         ...(input.now ? { now: input.now } : {}),
       },
+      oauthProvider: oauth.providerRuntime,
     },
     hooks: {
       beforeChallengeSend: createOtpPolicyHook(input),
@@ -226,7 +231,7 @@ export function createSkillplaneAuthServer(
   return {
     authfn: authfnServer,
     provider: authfnServer.provider,
-    oauth: oauth.runtime,
+    oauth: oauthRuntime,
     ...(placementContext
       ? {
           derivePlacementContext: (request: Request) =>
@@ -286,7 +291,10 @@ export function createSkillplaneAuthServer(
         });
       },
     },
-    handle: async (request) => app.fetch(request),
+    handle: (request) =>
+      handleOAuthRequest(oauthRuntime, request, async (accepted) =>
+        app.fetch(accepted),
+      ),
     getSchema: () => authfnServer.getSchema(),
   };
 }

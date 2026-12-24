@@ -1,6 +1,7 @@
 import { authFnApiKeyPlugin } from "@authfn/api-keys";
 import { authFnEmailOtpPlugin } from "@authfn/email-otp";
 import { authFnMultiRegionPlugin } from "@authfn/multi-region";
+import { authFnOAuthProviderPlugin } from "@authfn/oauth-provider";
 import {
   createCoreTables,
   type AuthFnPlugin,
@@ -8,6 +9,8 @@ import {
   getSchema,
 } from "authfn";
 import type { Adapter } from "@superfunctions/db";
+import { getTableColumns } from "drizzle-orm";
+import { authfnModels } from "./schema/authfn.js";
 
 export interface AuthfnSchemaInput {
   readonly database: Adapter;
@@ -69,6 +72,7 @@ export function assertAuthfnPluginSchemaContract(): void {
   const plugins = [
     authFnEmailOtpPlugin(),
     authFnApiKeyPlugin(),
+    authFnOAuthProviderPlugin(),
     authFnMultiRegionPlugin(),
   ];
   const tables = plugins.flatMap(
@@ -128,7 +132,23 @@ export function assertAuthfnPluginSchemaContract(): void {
       );
     }
   }
-  if (actual.size !== Object.keys(expected).length) {
-    throw new Error("AuthFn plugins introduced an unaccounted-for table");
+  for (const [model, table] of actual) {
+    if (Object.hasOwn(expected, model)) continue;
+    // The OAuth provider reads every column it declares, so each of its tables
+    // needs a Drizzle table with exactly those columns.
+    if (!model.startsWith("oauth_provider_") || !Object.hasOwn(authfnModels, model)) {
+      throw new Error("AuthFn plugins introduced an unaccounted-for table");
+    }
+    const declared = Object.keys(table.fields).sort().join(", ");
+    const columns = Object.keys(
+      getTableColumns(authfnModels[model as keyof typeof authfnModels]),
+    )
+      .sort()
+      .join(", ");
+    if (declared !== columns) {
+      throw new Error(
+        `AuthFn plugin schema contract drift for "${model}": ${declared}`,
+      );
+    }
   }
 }

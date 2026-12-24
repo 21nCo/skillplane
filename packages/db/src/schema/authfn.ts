@@ -144,10 +144,221 @@ export const authfnRegionProfiles = pgTable(
   ],
 );
 
+export const authfnOauthProviderGrants = pgTable(
+  "authfn_oauth_provider_grants",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id").notNull(),
+    userId: text("user_id").notNull(),
+    resource: text("resource").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    revokedAt: utcTimestamp("revoked_at"),
+    revokedReason: text("revoked_reason"),
+    claimId: text("claim_id"),
+    createdAt: utcTimestamp("created_at").notNull(),
+    updatedAt: utcTimestamp("updated_at").notNull(),
+  },
+  (table) => [index("idx_authfn_oauth_provider_grants_user_id").on(table.userId)],
+);
+
+export const authfnOauthProviderCodes = pgTable(
+  "authfn_oauth_provider_codes",
+  {
+    id: text("id").primaryKey(),
+    codeHash: text("code_hash").notNull(),
+    grantId: text("grant_id").notNull(),
+    clientId: text("client_id").notNull(),
+    userId: text("user_id").notNull(),
+    resource: text("resource").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    expiresAt: utcTimestamp("expires_at").notNull(),
+    consumedAt: utcTimestamp("consumed_at"),
+    claimId: text("claim_id"),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_authfn_oauth_provider_codes_code_hash").on(table.codeHash),
+  ],
+);
+
+export const authfnOauthProviderTokens = pgTable(
+  "authfn_oauth_provider_tokens",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    grantId: text("grant_id").notNull(),
+    clientId: text("client_id").notNull(),
+    userId: text("user_id").notNull(),
+    resource: text("resource").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    expiresAt: utcTimestamp("expires_at").notNull(),
+    rotatedAt: utcTimestamp("rotated_at"),
+    revokedAt: utcTimestamp("revoked_at"),
+    placementRetiredIndexId: text("placement_retired_index_id"),
+    claimId: text("claim_id"),
+    sourceId: text("source_id").notNull(),
+    issuingClaimId: text("issuing_claim_id").notNull(),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_authfn_oauth_provider_tokens_token_hash").on(table.tokenHash),
+    index("idx_authfn_oauth_provider_tokens_grant_id").on(table.grantId),
+  ],
+);
+
+export const authfnOauthProviderConsents = pgTable(
+  "authfn_oauth_provider_consents",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    resource: text("resource").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    generation: text("generation").notNull(),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [index("idx_authfn_oauth_provider_consents_user_id").on(table.userId)],
+);
+
+export const authfnOauthProviderDisconnects = pgTable(
+  "authfn_oauth_provider_disconnects",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    resource: text("resource").notNull(),
+    generation: text("generation").notNull(),
+    createdAt: utcTimestamp("created_at").notNull(),
+    updatedAt: utcTimestamp("updated_at").notNull(),
+  },
+  (table) => [index("idx_authfn_oauth_provider_disconnects_user_id").on(table.userId)],
+);
+
+export const authfnOauthProviderClients = pgTable("authfn_oauth_provider_clients", {
+  id: text("id").primaryKey(),
+  name: text("name"),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  createdAt: utcTimestamp("created_at").notNull(),
+});
+
+export const authfnOauthProviderDocumentClients = pgTable(
+  "authfn_oauth_provider_document_clients",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+    fetchedAt: utcTimestamp("fetched_at").notNull(),
+    claimId: text("claim_id").notNull(),
+  },
+);
+
+export const authfnOauthProviderRegistrationEvents = pgTable(
+  "authfn_oauth_provider_registration_events",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    windowId: text("window_id").notNull(),
+    ipKey: text("ip_key").notNull(),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [
+    index("idx_authfn_oauth_provider_registration_events_window").on(
+      table.kind,
+      table.windowId,
+    ),
+  ],
+);
+
+export const authfnOauthProviderDeviceCodes = pgTable(
+  "authfn_oauth_provider_device_codes",
+  {
+    id: text("id").primaryKey(),
+    deviceCodeHash: text("device_code_hash").notNull(),
+    userCodeHash: text("user_code_hash").notNull(),
+    clientId: text("client_id").notNull(),
+    resource: text("resource").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    expiresAt: utcTimestamp("expires_at").notNull(),
+    pruneKey: text("prune_key").notNull(),
+    interval: integer("interval").notNull(),
+    pollClaim: text("poll_claim").notNull(),
+    decisionClaimId: text("decision_claim_id"),
+    decision: text("decision"),
+    decidedAt: utcTimestamp("decided_at"),
+    userId: text("user_id"),
+    grantId: text("grant_id"),
+    consumedAt: utcTimestamp("consumed_at"),
+    claimId: text("claim_id"),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_authfn_oauth_provider_device_codes_device_code_hash").on(
+      table.deviceCodeHash,
+    ),
+    uniqueIndex("idx_authfn_oauth_provider_device_codes_user_code_hash").on(
+      table.userCodeHash,
+    ),
+    index("idx_authfn_oauth_provider_device_codes_prune_key").on(table.pruneKey),
+  ],
+);
+
+export const authfnOauthProviderEvents = pgTable(
+  "authfn_oauth_provider_events",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    userId: text("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    resource: text("resource").notNull(),
+    grantId: text("grant_id"),
+    tokenKind: text("token_kind"),
+    witnessModel: text("witness_model"),
+    witnessId: text("witness_id"),
+    witnessField: text("witness_field").notNull(),
+    claimId: text("claim_id").notNull(),
+    occurredAt: utcTimestamp("occurred_at").notNull(),
+    committedAt: utcTimestamp("committed_at"),
+    createdAt: utcTimestamp("created_at").notNull(),
+  },
+  (table) => [index("idx_authfn_oauth_provider_events_user_id").on(table.userId)],
+);
+
 export const authfnSchema = {
   authfn_users: authfnUsers,
   authfn_sessions: authfnSessions,
   authfn_otp_challenges: authfnOtpChallenges,
   authfn_api_keys: authfnApiKeys,
   authfn_region_profiles: authfnRegionProfiles,
+  authfn_oauth_provider_grants: authfnOauthProviderGrants,
+  authfn_oauth_provider_codes: authfnOauthProviderCodes,
+  authfn_oauth_provider_tokens: authfnOauthProviderTokens,
+  authfn_oauth_provider_consents: authfnOauthProviderConsents,
+  authfn_oauth_provider_disconnects: authfnOauthProviderDisconnects,
+  authfn_oauth_provider_clients: authfnOauthProviderClients,
+  authfn_oauth_provider_document_clients: authfnOauthProviderDocumentClients,
+  authfn_oauth_provider_registration_events: authfnOauthProviderRegistrationEvents,
+  authfn_oauth_provider_device_codes: authfnOauthProviderDeviceCodes,
+  authfn_oauth_provider_events: authfnOauthProviderEvents,
+};
+
+/** AuthFn's model names for the tables above, as its database adapter asks for them. */
+export const authfnModels = {
+  users: authfnUsers,
+  sessions: authfnSessions,
+  otp_challenges: authfnOtpChallenges,
+  api_keys: authfnApiKeys,
+  region_profiles: authfnRegionProfiles,
+  oauth_provider_grants: authfnOauthProviderGrants,
+  oauth_provider_codes: authfnOauthProviderCodes,
+  oauth_provider_tokens: authfnOauthProviderTokens,
+  oauth_provider_consents: authfnOauthProviderConsents,
+  oauth_provider_disconnects: authfnOauthProviderDisconnects,
+  oauth_provider_clients: authfnOauthProviderClients,
+  oauth_provider_document_clients: authfnOauthProviderDocumentClients,
+  oauth_provider_registration_events: authfnOauthProviderRegistrationEvents,
+  oauth_provider_device_codes: authfnOauthProviderDeviceCodes,
+  oauth_provider_events: authfnOauthProviderEvents,
 };

@@ -193,14 +193,14 @@ export async function deleteDynamicRegistration(databaseUrl, clientId, options =
     await client.query("BEGIN");
     transactionStarted = true;
     await client.query(
-      `DELETE FROM authfn_oauth_authorization_requests
-       WHERE payload->>'clientId' = $1`,
+      `DELETE FROM oauth_consent_requests
+       WHERE params->>'client_id' = $1`,
       [clientId],
     );
     const result = await client.query(
-      `DELETE FROM authfn_oauth_clients
-       WHERE client_id = $1 AND source = 'dynamic'
-       RETURNING client_id`,
+      `DELETE FROM authfn_oauth_provider_clients
+       WHERE id = $1
+       RETURNING id`,
       [clientId],
     );
     assert(result.rowCount === 1, "OAuth client cleanup failed");

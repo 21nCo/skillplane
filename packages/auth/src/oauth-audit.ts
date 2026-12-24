@@ -1,0 +1,215 @@
+import {
+  acknowledgeOAuthLifecycleEvents,
+  readOAuthLifecycleEvents,
+  type OAuthLifecycleEvent,
+  type OAuthLifecycleEventKind,
+} from "@authfn/oauth-provider";
+import {
+  redactAuditMetadata,
+  writeControlPlaneAuditEvent,
+} from "@skillplane/observability";
+import { oauthConnectionId } from "./oauth-connections.js";
+import type { OAuthRuntime } from "./oauth-runtime.js";
+
+export interface OAuthAuditInput {
+  readonly id: string;
+  readonly eventType: string;
+  readonly action: string;
+  readonly outcome: "success" | "denied" | "error";
+  readonly userId: string;
+  readonly clientId: string;
+  readonly requestId: string;
+  readonly occurredAt: Date;
+  readonly metadata: Readonly<Record<string, unknown>>;
+}
+
+function isDuplicateRow(error: unknown): boolean {
+  return (error as { readonly code?: unknown } | null)?.code === "23505";
+}
+
+/**
+ * Records one OAuth decision in the audit ledger of the user's own workspace.
+ * Writing the same `id` again changes nothing, so a copy can be retried.
+ */
+export async function writeOAuthAudit(
+  runtime: OAuthRuntime,
+  input: OAuthAuditInput,
+): Promise<void> {
+  const workspace = await runtime.pool.query<{ readonly workspace_id: string }>(
+    `SELECT w.id AS workspace_id
+       FROM workspace_memberships m
+       JOIN workspaces w ON w.id = m.workspace_id
+      WHERE m.user_id = $1
+      ORDER BY (w.kind = 'personal') DESC, m.created_at, m.id
+      LIMIT 1`,
+    [input.userId],
+  );
+  const workspaceId = workspace.rows[0]?.workspace_id;
+  if (workspaceId) {
+    try {
+      await writeControlPlaneAuditEvent(runtime.pool, {
+        id: input.id,
+        workspaceId,
+        eventType: input.eventType,
+        action: input.action,
+        outcome: input.outcome,
+        actorType: "user",
+        actorId: input.userId,
+        userId: input.userId,
+        requestId: input.requestId,
+        resourceType: "oauth_client",
+        resourceId: input.clientId,
+        channel: "oauth",
+        occurredAt: input.occurredAt,
+        metadata: input.metadata,
+      });
+    } catch (error) {
+      if (isDuplicateRow(error)) return;
+      throw error;
+    }
+  }
+  await runtime.emit({
+    type: input.eventType,
+    requestId: input.requestId,
+    outcome: input.outcome,
+    actorId: input.userId,
+    clientId: input.clientId,
+    metadata: redactAuditMetadata(input.metadata).value,
+  });
+}
+
+const LIFECYCLE_AUDIT = {
+  "oauth.consent.granted": { action: "oauth.consent", outcome: "success" },
+  "oauth.consent.revoked": { action: "oauth.consent.revoke", outcome: "success" },
+  "oauth.refresh.rotated": { action: "oauth.token.refresh", outcome: "success" },
+  "oauth.refresh.reuse_detected": { action: "oauth.token.refresh", outcome: "error" },
+  "oauth.token.revoked": { action: "oauth.token.revoke", outcome: "success" },
+} as const satisfies Record<
+  OAuthLifecycleEventKind,
+  Pick<OAuthAuditInput, "action" | "outcome">
+>;
+
+interface AuthorizedScopes {
+  readonly grant_id: string;
+  readonly scopes: readonly string[];
+}
+
+/**
+ * The scopes an approval or a rotation handed out. Events do not carry them, so
+ * read them from the grant or access token the same transition stored.
+ */
+async function authorizedScopes(
+  runtime: OAuthRuntime,
+  event: OAuthLifecycleEvent,
+): Promise<AuthorizedScopes | undefined> {
+  if (event.kind === "oauth.consent.granted") {
+    const grant = await runtime.pool.query<AuthorizedScopes>(
+      `SELECT id AS grant_id, scopes
+         FROM authfn_oauth_provider_grants
+        WHERE user_id = $1 AND client_id = $2 AND resource = $3 AND created_at >= $4
+        ORDER BY created_at, id
+        LIMIT 1`,
+      [event.userId, event.clientId, event.resource, event.occurredAt],
+    );
+    return grant.rows[0];
+  }
+  if (event.kind === "oauth.refresh.rotated") {
+    const issued = await runtime.pool.query<AuthorizedScopes>(
+      `SELECT grant_id, scopes
+         FROM authfn_oauth_provider_tokens
+        WHERE grant_id = $1 AND kind = 'access' AND created_at = $2
+        LIMIT 1`,
+      [event.grantId, event.occurredAt],
+    );
+    return issued.rows[0];
+  }
+  return undefined;
+}
+
+async function copyEvent(
+  runtime: OAuthRuntime,
+  event: OAuthLifecycleEvent,
+): Promise<void> {
+  const authorized = await authorizedScopes(runtime, event);
+  const grantId = event.grantId ?? authorized?.grant_id;
+  await writeOAuthAudit(runtime, {
+    ...LIFECYCLE_AUDIT[event.kind],
+    // The event ID makes a repeated copy a no-op.
+    id: `audit:${event.id}`,
+    eventType: event.kind,
+    userId: event.userId,
+    clientId: event.clientId,
+    requestId: event.id,
+    occurredAt: event.occurredAt,
+    metadata: {
+      resource: event.resource,
+      ...(grantId ? { grantId } : {}),
+      ...(authorized ? { scopes: authorized.scopes } : {}),
+      ...(event.tokenKind ? { revokedKind: event.tokenKind } : {}),
+      ...(event.kind === "oauth.consent.revoked"
+        ? { consentId: oauthConnectionId(event), clientId: event.clientId }
+        : {}),
+    },
+  });
+}
+
+/** Events copied by one call; the next call continues with the rest. */
+const COPY_LIMIT = 100;
+
+/**
+ * Copies the provider's undelivered lifecycle events into the audit ledger. The
+ * provider keeps each event until it is acknowledged, so events left by an
+ * earlier failure or a stopped request are copied by a later call. An event that
+ * cannot be copied does not hold back the others.
+ */
+export async function copyOAuthLifecycleEvents(runtime: OAuthRuntime): Promise<void> {
+  let after: string | undefined;
+  let copiedCount = 0;
+  do {
+    const page = await readOAuthLifecycleEvents(runtime.store, {
+      ...(after ? { after } : {}),
+      limit: COPY_LIMIT,
+      now: runtime.now,
+    });
+    const copied: string[] = [];
+    const failures: unknown[] = [];
+    for (const event of page.events) {
+      try {
+        await copyEvent(runtime, event);
+        copied.push(event.id);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    await acknowledgeOAuthLifecycleEvents(runtime.store, copied);
+    if (failures.length > 0) {
+      throw new AggregateError(failures, "OAuth lifecycle events were not copied");
+    }
+    copiedCount += copied.length;
+    after = page.nextCursor ?? undefined;
+  } while (after && copiedCount < COPY_LIMIT);
+}
+
+/**
+ * Copies events after an OAuth request has been answered. A failure is reported
+ * and never changes that answer: the tokens are already issued or revoked, and
+ * the events stay stored for the next copy.
+ */
+export async function copyOAuthLifecycleEventsSafely(
+  runtime: OAuthRuntime,
+  requestId: string,
+): Promise<void> {
+  try {
+    await copyOAuthLifecycleEvents(runtime);
+  } catch {
+    try {
+      await runtime.emit({
+        type: "oauth.lifecycle.copy_failed",
+        requestId,
+        outcome: "error",
+      });
+    } catch {
+      // The events stay stored, so nothing is lost by a failed report.
+    }
+  }
+}

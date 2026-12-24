@@ -1,4 +1,9 @@
-import { AUTH_SESSION_COOKIE, listConsents, revokeConsent } from "@skillplane/auth";
+import {
+  AUTH_SESSION_COOKIE,
+  copyOAuthLifecycleEventsSafely,
+  listConsents,
+  revokeConsent,
+} from "@skillplane/auth";
 import { DomainError } from "@skillplane/domain";
 import type { Context, Hono } from "hono";
 import type { ApiEnvironment, ApiServices } from "../context.js";
@@ -73,11 +78,11 @@ export function registerOAuthConnectionRoutes(app: Hono<ApiEnvironment>): void {
     const result = await revokeConsent(services.auth.oauth, {
       userId,
       consentId: context.req.param("consentId"),
-      requestId: context.get("requestId"),
     });
     if (result === "not_found") {
       throw new DomainError("NOT_FOUND", "The OAuth connection was not found", 404);
     }
+    await copyOAuthLifecycleEventsSafely(services.auth.oauth, context.get("requestId"));
     return context.body(null, 204);
   });
 }

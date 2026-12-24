@@ -162,7 +162,7 @@ describe("dynamic registration cleanup", () => {
     }
 
     await deleteDynamicRegistration(
-      "postgresql://skillplane@database.example/skillplane",
+      "postgresql://database.example/skillplane",
       "dynamic-client",
       { Pool: FakePool },
     );
@@ -170,17 +170,16 @@ describe("dynamic registration cleanup", () => {
     assert.deepEqual(calls[0], [
       "construct",
       {
-        connectionString: "postgresql://skillplane@database.example/skillplane",
+        connectionString: "postgresql://database.example/skillplane",
         max: 1,
       },
     ]);
     assert.deepEqual(calls[1], ["connect"]);
     assert.deepEqual(calls[2], ["query", "BEGIN", undefined]);
-    assert.match(calls[3][1], /authfn_oauth_authorization_requests/u);
-    assert.match(calls[3][1], /payload->>'clientId' = \$1/u);
+    assert.match(calls[3][1], /oauth_consent_requests/u);
+    assert.match(calls[3][1], /params->>'client_id' = \$1/u);
     assert.deepEqual(calls[3][2], ["dynamic-client"]);
-    assert.match(calls[4][1], /authfn_oauth_clients/u);
-    assert.match(calls[4][1], /source = 'dynamic'/u);
+    assert.match(calls[4][1], /authfn_oauth_provider_clients/u);
     assert.deepEqual(calls[4][2], ["dynamic-client"]);
     assert.deepEqual(calls[5], ["query", "COMMIT", undefined]);
     assert.deepEqual(calls[6], ["release"]);
@@ -197,7 +196,7 @@ describe("dynamic registration cleanup", () => {
           async query(statement) {
             statements.push(statement);
             return {
-              rowCount: statement.includes("authfn_oauth_clients") ? 0 : 1,
+              rowCount: statement.includes("authfn_oauth_provider_clients") ? 0 : 1,
             };
           },
           release() {

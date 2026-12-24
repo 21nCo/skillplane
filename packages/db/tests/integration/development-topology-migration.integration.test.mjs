@@ -56,6 +56,8 @@ const controlRewound = [
   "0058_control_signup_from.sql",
   "0059_control_atomic_kv.sql",
   "0061_control_entry_from.sql",
+  "0062_control_oauth_provider.sql",
+  "0063_control_oauth_cutover.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -155,10 +157,20 @@ async function rewind() {
       DROP TRIGGER api_rate_limits_atomic_bridge ON api_rate_limits;
       DROP FUNCTION skillplane_bridge_legacy_rate_limit();
       DROP TABLE sf_kv;
+      ALTER TABLE authfn_oauth_clients DROP COLUMN revoked_at;
+      DROP TABLE authfn_oauth_provider_grants, authfn_oauth_provider_codes,
+        authfn_oauth_provider_tokens, authfn_oauth_provider_consents,
+        authfn_oauth_provider_disconnects, authfn_oauth_provider_clients,
+        authfn_oauth_provider_document_clients,
+        authfn_oauth_provider_registration_events,
+        authfn_oauth_provider_device_codes, authfn_oauth_provider_events,
+        oauth_consent_requests;
       DELETE FROM skillplane_schema_migrations
        WHERE id IN ('0051_control_composition_visibility.sql',
                     '0057_control_authfn_otp_email_index.sql',
-                    '0059_control_atomic_kv.sql');
+                    '0059_control_atomic_kv.sql',
+                    '0062_control_oauth_provider.sql',
+                    '0063_control_oauth_cutover.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(
@@ -220,7 +232,7 @@ describe("development topology schema head", () => {
     // The ownership check alone only sees the missing table.
     await assert.rejects(
       verifyDevelopmentTopologyDatabaseOwnership(topology()),
-      /^Error: CONTROL_TABLE_MISSING:sf_kv$/u,
+      /^Error: CONTROL_TABLE_MISSING:authfn_oauth_provider_grants$/u,
     );
     await assert.rejects(verifyDevelopmentTopologyDatabases(topology()), (error) => {
       assert.equal(
