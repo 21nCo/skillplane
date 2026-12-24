@@ -300,7 +300,8 @@ remove that development data explicitly rather than silently granting access.
 
 ## Continuous deployment
 
-`.github/workflows/deploy-cloudflare-dev.yml` builds pull requests and deploys
+`.github/workflows/deploy-cloudflare-dev.yml` builds pull requests and merge
+queue commits, and deploys
 the three-cell development topology to the `21n-dev` account on every push to
 the `dev` branch (or a manual `workflow_dispatch` of the `dev` branch; dispatches
 from any other ref skip the deploy job). It runs `pnpm deploy:check`,
