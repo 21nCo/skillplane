@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "configs": {
+    "iconfn.config.json": {
+      "sets": {
+        "ph": {
+          "package": "@iconify-json/ph",
+          "version": "1.2.2"
+        }
+      },
+      "icons": {
+        "ph:archive": {
+          "bodySha256": "4c1ff910ec37315b8034598665f1221dda5baa1d8100372ca3a4807c0c02ba31",
+          "width": 256,
+          "height": 256
+        },
+        "ph:archive-bold": {
+          "bodySha256": "14979ad22804bfd88961d7e2eb1a8968a2e3498877a23d47fe0cfeb5c1cd496d",
+          "width": 256,
+          "height": 256
+        },
+        "ph:archive-duotone": {
+          "bodySha256": "a92f73745c53334224de9a426e213b6ec32be9f4658a1dab32dc15433701c67c",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrow-clockwise-bold": {
+          "bodySha256": "9a8b0b7a45334a7d2f04d3f46f78f630cd00e527dc02b9e732a438f193ca2c77",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrow-counter-clockwise-bold": {
+          "bodySha256": "914be6cbe9d24cd9b6d8ddeb7b87842518c2121ef4538adac94c182ce16af38c",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrow-left-bold": {
+          "bodySha256": "4a6d8cf470ce9741b1979cfdbaa37dd7ecb38c9102f55fcfdcdc5b3a664e0696",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrow-right-bold": {
+          "bodySha256": "061c9dcb01c60f1587f3979bac54a0bef64afa38876494ddc178e3bd263efe9d",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrow-square-out-duotone": {
+          "bodySha256": "3e2d887ffbd64135305b528d987153ce5014da5956d943a7706c1b60f425052a",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrows-clockwise-bold": {
+          "bodySha256": "fc9cc8bea5c20778928d7779414b3a2003389d6604d5967b751c31417af7ef44",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrows-left-right-bold": {
+          "bodySha256": "2fc7937ace3b0cdc73f11858e4ba26fe46ab36dd00893095d3cbd62fa0d19477",
+          "width": 256,
+          "height": 256
+        },
+        "ph:arrows-out-line-vertical-bold": {
+          "bodySha256": "321c0f6387ec58fadbfc073f431f9206984c4a866f9a8185559c13817c2b8ece",
+          "width": 256,
+          "height": 256
+        },
+        "ph:book-open-text-duotone": {
+          "bodySha256": "023a226c4e2bec44f72104f2d681d1331932c7180e398f1335417a9f76eebd83",
+          "width": 256,
+          "height": 256
+        },
+        "ph:buildings-duotone": {
+          "bodySha256": "287f49397031ff5e7ae1ae2197499c393dd5e934648b2c616072e9bccd3768e2",
+          "width": 256,
+          "height": 256
+        },
+        "ph:caret-down-bold": {
+          "bodySha256": "b729bde740b73ae38e0cd011a7d051c6a043c6b380d2f8c8560e967938a811c0",
+          "width": 256,
+          "height": 256
+        },
+        "ph:caret-up-down": {
+          "bodySha256": "e6d9783495167ee15d97b99467c8dc6868226c1f8ce3b4d7db3f76787c20193b",
+          "width": 256,
+          "height": 256
+        },
+        "ph:chart-line-up-duotone": {
+          "bodySha256": "4ed652ef12872e450a2f4501eee228fffe190eab4e995fd45c438367c8123530",
+          "width": 256,
+          "height": 256
+        },
+        "ph:check-bold": {
+          "bodySha256": "e12667020016a96ee743a7a6e0fe7a37271f836216dd6d549ff994c40e295df6",
+          "width": 256,
+          "height": 256
+        },
+        "ph:check-circle-duotone": {
+          "bodySha256": "5e504db818ed8238a55045d5b48cb49bb20310070e98f7acfddf1c1831093035",
+          "width": 256,
+          "height": 256
+        },
+        "ph:check-circle-fill": {
+          "bodySha256": "5af8c9b2123bdc26294cd4d5c1fc40668def198c8838f51569a04dcceddee42f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:clock-countdown-duotone": {
+          "bodySha256": "5944543b1e77d922517df53bf005a709f429875779fc7d2ef061717000618ec2",
+          "width": 256,
+          "height": 256
+        },
+        "ph:clock-counter-clockwise-bold": {
+          "bodySha256": "4009660eb53bb6e50fceb1bfe58016505309dee34a5d5b6ce1b143e88b2cfb14",
+          "width": 256,
+          "height": 256
+        },
+        "ph:clock-counter-clockwise-duotone": {
+          "bodySha256": "b3997c152d0945ea509fffb908db635ec0f2a199fe702eee421359014d72f721",
+          "width": 256,
+          "height": 256
+        },
+        "ph:clock-duotone": {
+          "bodySha256": "a4cabeb23d850a5f582b482e06bf727ecde16f426c02df3bbf91907f0ac43e89",
+          "width": 256,
+          "height": 256
+        },
+        "ph:columns-bold": {
+          "bodySha256": "e996d9cd4cd627947c888f7f4a7b00e690127fbf5d6d01cf05b6d8bf7c71d1cf",
+          "width": 256,
+          "height": 256
+        },
+        "ph:command-bold": {
+          "bodySha256": "54bfa9795af0694653e15791946326ed983ccbd7636afa6134074216ceb17f50",
+          "width": 256,
+          "height": 256
+        },
+        "ph:copy-bold": {
+          "bodySha256": "b411cad80f553d0d74e42ef6a21d7bc98d8d845f73f1f5e33d9d5e6d474c4d84",
+          "width": 256,
+          "height": 256
+        },
+        "ph:cube-duotone": {
+          "bodySha256": "cd65b284196995f1459c5b4de530a3376500f03988cd485d7fd0c8ec4b87d767",
+          "width": 256,
+          "height": 256
+        },
+        "ph:dots-three-bold": {
+          "bodySha256": "362b7e450208b001e824350b4c635c048b819ec201eb68ab798f7fcd3c0baf44",
+          "width": 256,
+          "height": 256
+        },
+        "ph:download-simple-bold": {
+          "bodySha256": "1858543dcb382acd843aee3f951183b98a9c6dbefe7093592adc498dcea3f7af",
+          "width": 256,
+          "height": 256
+        },
+        "ph:envelope-open-duotone": {
+          "bodySha256": "3902b1381febbec5a082ab04859daaf1b77d1f95b9e3f8c191eb9bb00e72d72b",
+          "width": 256,
+          "height": 256
+        },
+        "ph:envelope-simple-duotone": {
+          "bodySha256": "3797204c90dfbf946ac65734570fe7162803823b6ee9ffbabefd7f9452f4c9e5",
+          "width": 256,
+          "height": 256
+        },
+        "ph:file-code-duotone": {
+          "bodySha256": "cb66acf96d33b458708e2bf5d94c6eed52d80e76b1ba124f3623916b5828b4c7",
+          "width": 256,
+          "height": 256
+        },
+        "ph:file-duotone": {
+          "bodySha256": "b2b79179068733102593a100b9ec9ef24116c682a09b1036074515f537340218",
+          "width": 256,
+          "height": 256
+        },
+        "ph:file-text-duotone": {
+          "bodySha256": "25eb6068a42be228968e1ebb8cced78b587f2c581e9242d4e8a719092f9479dc",
+          "width": 256,
+          "height": 256
+        },
+        "ph:file-zip-duotone": {
+          "bodySha256": "e283d6eba1578741628940b1614c3a1250762ad5e27636afcbab36144e159ac9",
+          "width": 256,
+          "height": 256
+        },
+        "ph:fingerprint-duotone": {
+          "bodySha256": "3572eb81120b79f78f952092b7be85d324f7daa8750b945a6488d2b46e7f5a9c",
+          "width": 256,
+          "height": 256
+        },
+        "ph:flask-bold": {
+          "bodySha256": "1dcf99852654191d14f4c1caa64d25e2806de2c26f194d30aa4e8e4a2c90e824",
+          "width": 256,
+          "height": 256
+        },
+        "ph:folder-open-duotone": {
+          "bodySha256": "dc1b84b6fb18a7b2273bbf5cda000eaf5c3e86eda944b7ce76fa9ee2b43eaa9e",
+          "width": 256,
+          "height": 256
+        },
+        "ph:funnel-duotone": {
+          "bodySha256": "25ce86d97f745fd24705412c915e4b88d101ef941cbe422cff1c1031a151aef2",
+          "width": 256,
+          "height": 256
+        },
+        "ph:gauge-duotone": {
+          "bodySha256": "b0b3e88f1df4b75a89935bb628e2550e6789cbf195a1bd307751af417cb6114f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:gear": {
+          "bodySha256": "6dd900a6d6e3d68f0c535783ffa05cf0eef8e3d5e9b0c2d9b9613008476ea6d4",
+          "width": 256,
+          "height": 256
+        },
+        "ph:git-branch-duotone": {
+          "bodySha256": "94c4ccc77ec7430d3d789653d11cc4fedf4e20520c584ae112663933ccd20e34",
+          "width": 256,
+          "height": 256
+        }
+      }
+    }
+  }
+}
