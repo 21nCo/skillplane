@@ -32,7 +32,7 @@
     "@authfn/email-otp": "catalog:",
     "@authfn/multi-region": "catalog:",
     "@authfn/oauth-provider": "catalog:",
-    "@skillplane/authfn-mcp-oauth": "workspace:*",
+    "@mcpfn/auth": "0.2.0",
     "@skillplane/db": "workspace:*",
     "@skillplane/domain": "workspace:*",
     "@skillplane/observability": "workspace:*",

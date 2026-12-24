@@ -3,10 +3,6 @@ import {
   type OAuthProviderPluginRuntimeConfig,
 } from "@authfn/oauth-provider";
 import {
-  normalizeOAuthConfig,
-  verifyAccessToken as verifyLegacyAccessToken,
-} from "@skillplane/authfn-mcp-oauth";
-import {
   beginConsent,
   createOAuthConsentPlugin,
   type AuthorizeDecision,
@@ -45,15 +41,6 @@ export function createSkillplaneOAuth(
   };
 }
 
-/** Checks tokens of the previous authorization server until the MCP Worker moves too. */
-export function verifyAccessToken(
-  runtime: OAuthRuntime,
-  token: string,
-  options: Parameters<typeof verifyLegacyAccessToken>[2],
-): ReturnType<typeof verifyLegacyAccessToken> {
-  return verifyLegacyAccessToken(normalizeOAuthConfig(runtime), token, options);
-}
-
 export { verifyOAuthAccessToken } from "@authfn/oauth-provider";
 export {
   copyOAuthLifecycleEvents,
@@ -78,6 +65,4 @@ export {
   metadataResponse,
   protectedResourceChallenge,
   protectedResourceMetadata,
-  readBearerToken,
-  type VerifiedOAuthPrincipal,
-} from "@skillplane/authfn-mcp-oauth";
+} from "./oauth-resource.js";

@@ -152,30 +152,39 @@ export function harness(principal: Principal, options: HarnessOptions = {}): Har
     }
     return { rows: [] };
   };
+  // One active token that is also its own committed source, with its live grant.
+  const oauthRecords: Readonly<Record<string, object>> =
+    principal.kind === "oauth"
+      ? {
+          oauth_provider_tokens: {
+            id: "oauth-token:test",
+            kind: "access",
+            grantId: "oauth-grant:test",
+            clientId: principal.clientId,
+            userId: "user:test",
+            resource: RESOURCE,
+            scopes: ["skills:read", "contexts:read"],
+            expiresAt: new Date("2099-01-01T00:00:00.000Z"),
+            revokedAt: null,
+            createdAt: new Date("2026-10-01T00:00:00.000Z"),
+            sourceId: "oauth-token:source",
+            claimId: "claim:test",
+            issuingClaimId: "claim:test",
+          },
+          oauth_provider_grants: { id: "oauth-grant:test", userId: "user:test" },
+          users: { id: "user:test" },
+        }
+      : {};
+  const findOAuthRecord = async ({ model }: { readonly model: string }) =>
+    oauthRecords[model] ?? null;
   const services = {
     auth: {
       oauth: {
+        issuer: "https://app.skillplane.dev",
         resource: RESOURCE,
         tokenPepper: "client-profile-test-pepper-at-least-32-characters",
         now: () => new Date(),
-        pool: {
-          query: async () => ({
-            rows:
-              principal.kind === "oauth"
-                ? [
-                    {
-                      id: "oauth-token:test",
-                      user_id: "user:test",
-                      client_id: principal.clientId,
-                      resource: RESOURCE,
-                      scopes: ["skills:read", "contexts:read"],
-                      expires_at: new Date("2099-01-01T00:00:00.000Z"),
-                      revoked_at: null,
-                    },
-                  ]
-                : [],
-          }),
-        },
+        store: { namespace: "authfn", database: { findOne: findOAuthRecord } },
       },
       apiKeys: {
         authenticate: async () => ({
@@ -226,7 +235,7 @@ export function harness(principal: Principal, options: HarnessOptions = {}): Har
     services,
     token:
       principal.kind === "oauth"
-        ? "spo_client_profile_test"
+        ? "oat_client_profile_test"
         : "spk_client_profile_test",
     audit,
     workspaceReads,
@@ -377,7 +386,7 @@ export function gatewayBindings(cell: (request: Request) => Promise<Response>) {
       },
     }),
     CONTROL_HYPERDRIVE: {
-      connectionString: "postgresql://fixture:fixture@localhost:5432/skillplane",
+      connectionString: "postgresql://test:test-password@localhost:5432/skillplane",
     },
     PUBLIC_SKILL_BUNDLES: objectStorage,
     WORKSPACE_ROUTING_KEYS: JSON.stringify({

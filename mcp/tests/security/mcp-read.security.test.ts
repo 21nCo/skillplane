@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   decodeSessionId,
@@ -178,6 +179,68 @@ describe("MCP authentication and protocol security", () => {
     );
     expect(queryBearer.status).toBe(401);
     expect(await queryBearer.text()).not.toContain(environment.serviceToken);
+  });
+
+  it("challenges an expired token and one issued before the cutover", async () => {
+    const initialize = (token: string) =>
+      environment.rawMcp(token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "inactive-token", version: "1.0.0" },
+        },
+      });
+    const { pool } = environment.services.database;
+    const expired = await environment.issueOAuthToken("skills:read");
+    await pool.query(
+      `UPDATE authfn_oauth_provider_tokens SET expires_at = now() - interval '1 second'
+        WHERE id = (
+          SELECT id FROM authfn_oauth_provider_tokens
+           WHERE user_id = $1 AND kind = 'access'
+           ORDER BY created_at DESC, id DESC
+           LIMIT 1
+        )`,
+      [environment.owner.userId],
+    );
+
+    // A token the previous server issued, stored as it was and not yet expired.
+    const previous = `spo_${"test-access-token".repeat(2)}`;
+    const previousClient = `test-previous-client-${crypto.randomUUID()}`;
+    await pool.query(
+      `INSERT INTO authfn_oauth_clients (client_id, client_name, source)
+       VALUES ($1, 'Previous Agent', 'dynamic')`,
+      [previousClient],
+    );
+    try {
+      await pool.query(
+        `INSERT INTO authfn_oauth_access_tokens
+           (id, token_hash, family_id, user_id, client_id, resource, scopes, expires_at)
+         VALUES ($1, $2, $1, $3, $1, $4, '["skills:read"]', now() + interval '1 hour')`,
+        [
+          previousClient,
+          createHmac("sha256", environment.services.auth.oauth.tokenPepper)
+            .update(previous)
+            .digest("hex"),
+          environment.owner.userId,
+          TEST_MCP_RESOURCE,
+        ],
+      );
+      for (const token of [expired, previous]) {
+        const response = await initialize(token);
+        expect(response.status).toBe(401);
+        const challenge = response.headers.get("www-authenticate");
+        expect(challenge).toContain('error="invalid_token"');
+        expect(challenge).toContain("resource_metadata=");
+        expect(await response.text()).not.toContain(token);
+      }
+    } finally {
+      await pool.query("DELETE FROM authfn_oauth_clients WHERE client_id = $1", [
+        previousClient,
+      ]);
+    }
   });
 
   it("returns 401 for an OAuth token after its user revokes the connection", async () => {
