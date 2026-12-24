@@ -3,9 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { defineConfig } from "vite";
-import { copyIconSprite } from "../packages/ui/icon-sprite";
-
-copyIconSprite(new URL("./static/", import.meta.url));
+import { iconSprite } from "../packages/ui/icon-sprite";
 
 // The SSR build resolves yaml's "node" export, a CommonJS build that requires
 // `process` at module load and stops the whole Worker on workerd. Use the
@@ -44,7 +42,7 @@ const cloudflareCreateRequire = {
 };
 
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit(), cloudflareCreateRequire],
+  plugins: [tailwindcss(), sveltekit(), iconSprite(), cloudflareCreateRequire],
   resolve: {
     alias: [{ find: /^yaml$/, replacement: yamlEsm }],
   },

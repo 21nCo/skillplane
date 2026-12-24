@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -31,38 +42,74 @@ test("every icon named in the app and the UI kit is in the config", () => {
   iconfn("check");
 });
 
-test("the UI kit exports the generated component where the icon check looks for it", () => {
-  const { exports } = JSON.parse(
-    readFileSync(join(root, "packages/ui/package.json"), "utf8"),
+// Builds a one-page site in a scratch folder with each workspace's own build config. The checkout's files and build
+// output stay untouched, so builds can run next to this test.
+function scratch(t) {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-icons-test-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+const vite = join(root, "packages/ui/node_modules/vite/bin/vite.js");
+
+function assertPublished(output) {
+  assert.deepEqual(
+    readFileSync(join(output, config.spriteUrl)),
+    readFileSync(join(root, target.outDir, "sprite.svg")),
   );
-  assert.equal(target.importPath, "@skillplane/ui/icons");
-  for (const [subpath, file] of [
-    ["./icons", "index.ts"],
-    ["./icons/Icon.svelte", "Icon.svelte"],
-  ])
-    assert.equal(join("packages/ui", exports[subpath]), join(target.outDir, file));
+  assert.match(
+    readFileSync(join(output, dirname(config.spriteUrl), "LICENSE.txt"), "utf8"),
+    /Copyright \(c\) \d+ Phosphor Icons[^]*this permission notice shall be included/,
+  );
+}
+
+const workbench = [
+  "--config",
+  join(root, "packages/ui/vite.config.ts"),
+  "--outDir",
+  "dist",
+];
+
+test("the workbench build publishes the sprite and its licence", (t) => {
+  const folder = scratch(t);
+  writeFileSync(join(folder, "index.html"), "<!doctype html><title>Icons</title>");
+  run([vite, "build", folder, ...workbench], folder);
+  assertPublished(join(folder, "dist"));
 });
 
-// Vite copies the public folder into the build and serves it in development.
-for (const workspace of ["app", "packages/ui"]) {
-  test(`the ${workspace} build serves the sprite at the configured URL`, () => {
-    const copy = join(root, workspace, "static", config.spriteUrl);
-    rmSync(copy, { force: true });
-    const publicDir = run(
-      [
-        "--input-type=module",
-        "--eval",
-        'import { resolveConfig } from "vite"; console.log("\\n" + (await resolveConfig({}, "build")).publicDir);',
-      ],
-      join(root, workspace),
-    )
-      .trim()
-      .split("\n")
-      .at(-1);
-    assert.equal(join(publicDir, config.spriteUrl), copy);
-    assert.deepEqual(
-      readFileSync(copy),
-      readFileSync(join(root, target.outDir, "sprite.svg")),
-    );
-  });
-}
+test("@skillplane/ui/icons exports the component, which renders from the sprite", (t) => {
+  const folder = scratch(t);
+  symlinkSync(join(root, "app/node_modules"), join(folder, "node_modules"));
+  writeFileSync(join(folder, "package.json"), '{ "type": "module" }');
+  writeFileSync(
+    join(folder, "entry.js"),
+    `import { render } from "svelte/server";
+import { Icon } from "@skillplane/ui/icons";
+import DirectIcon from "@skillplane/ui/icons/Icon.svelte";
+console.log(render(Icon, { props: { name: "ph-archive" } }).body);
+console.log(render(DirectIcon, { props: { name: "ph-gear" } }).body);
+`,
+  );
+  run([vite, "build", folder, "--ssr", "entry.js", ...workbench], folder);
+  const html = run(["dist/entry.js"], folder);
+  for (const name of ["ph-archive", "ph-gear"])
+    assert.ok(html.includes(`href="${config.spriteUrl}#${name}"`), `${name}\n${html}`);
+});
+
+test("the app build publishes the sprite and its licence", (t) => {
+  const folder = scratch(t);
+  const app = join(folder, "app");
+  mkdirSync(join(app, "src/routes"), { recursive: true });
+  for (const path of ["packages", "deployment", "app/node_modules"])
+    symlinkSync(join(root, path), join(folder, path));
+  for (const file of [
+    "package.json",
+    "svelte.config.js",
+    "vite.config.ts",
+    "wrangler.jsonc",
+  ])
+    copyFileSync(join(root, "app", file), join(app, file));
+  writeFileSync(join(app, "src/app.html"), "%sveltekit.head%%sveltekit.body%");
+  writeFileSync(join(app, "src/routes/+page.svelte"), "<p>Icons</p>");
+  run([vite, "build"], app);
+  assertPublished(join(app, ".svelte-kit/cloudflare"));
+});

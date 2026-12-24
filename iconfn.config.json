@@ -48,7 +48,7 @@
     {
       "framework": "sprite",
       "outDir": "packages/ui/src/icons",
-      "importPath": "@skillplane/ui/icons"
+      "importPath": "@skillplane/ui/icons/"
     }
   ],
   "spriteUrl": "/icons/sprite.svg",

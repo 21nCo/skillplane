@@ -79,8 +79,4 @@ blob-report/
 /docs/public/skillplane-mark-dark.svg
 /docs/public/skillplane-mark-light.svg
 
-# Copies of packages/ui/src/icons/sprite.svg, written by packages/ui/icon-sprite.ts at build.
-/app/static/icons/
-/packages/ui/static/icons/
-
 /.depot/agent-check.command
