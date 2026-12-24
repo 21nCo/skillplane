@@ -5,18 +5,22 @@ on:
     branches:
       - dev
   pull_request:
+  # Only the build job runs for the merge queue; the deploy job runs on refs/heads/dev only.
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('dev-build-{0}', github.event.pull_request.number) || 'deploy-cloudflare-dev' }}
+  # A queue run gets its own group: in the deploy group it would replace a waiting deploy.
+  group: ${{ github.event_name == 'pull_request' && format('dev-build-{0}', github.event.pull_request.number) || github.event_name == 'merge_group' && format('dev-build-{0}', github.ref) || 'deploy-cloudflare-dev' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

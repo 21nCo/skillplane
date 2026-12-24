@@ -2,6 +2,10 @@ name: Pull request checks
 
 on:
   pull_request:
+  # The merge queue tests each pull request on top of the ones ahead of it. A required
+  # check that does not report here keeps every pull request from landing.
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -28,7 +32,7 @@ jobs:
 
       - name: Check new raw controls and styling outside @skillplane/ui
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: node scripts/ui-kit-components.mjs --base "$BASE_SHA"
 
       - name: Report existing violations
