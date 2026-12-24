@@ -12,6 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import {
   gitControlPathProblem,
+  isWindowsUnwritablePath,
   serializeWorkspaceRepository,
   unrepresentableTreeProblem,
   WORKSPACE_GITATTRIBUTES_PATH,
@@ -26,6 +27,7 @@ import {
   type WorkspaceProvider,
 } from "./contracts.js";
 
+/** Identifies the state of a listing, so two reads of it can be compared. */
 const listingKey = (skills: readonly PublishedSkill[]) =>
   skills
     .map((s) => JSON.stringify([s.id, s.slug, s.versionId, s.visibility]))
@@ -82,6 +84,7 @@ export async function workspaceRepository(
   }
 }
 
+/** The status of a path itself, never of a link's target, or null when it is missing. */
 function lstatIfPresent(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -102,8 +105,14 @@ const MANAGED = [
 // visible to every later run.
 const WORK_DIRECTORY = ".skillplane-export";
 
-/** Rejects a tree that is not entirely made of layout-owned, writable paths. */
-function validateTree(tree: ReadonlyMap<string, Uint8Array>) {
+/**
+ * Rejects a tree that is not entirely made of layout-owned paths the platform
+ * can write under their own names.
+ */
+function validateTree(
+  tree: ReadonlyMap<string, Uint8Array>,
+  platform: NodeJS.Platform,
+) {
   for (const path of tree.keys()) {
     const segments = path.split("/");
     if (
@@ -127,6 +136,13 @@ function validateTree(tree: ReadonlyMap<string, Uint8Array>) {
     throw new RuntimeError(
       "EXPORT_INVALID",
       `Export cannot be written because ${problem}`,
+    );
+  if (platform !== "win32") return;
+  const unwritable = [...tree.keys()].find(isWindowsUnwritablePath);
+  if (unwritable !== undefined)
+    throw new RuntimeError(
+      "EXPORT_INVALID",
+      `Skill ${unwritable.split("/")[1] ?? ""} cannot be exported because Windows cannot write ${unwritable}`,
     );
 }
 
@@ -160,14 +176,16 @@ function removeTree(path: string) {
  * written to that work directory first. The existing managed entries are then
  * moved aside into it and the new ones moved in; on any failure the moved
  * entries are put back, and a target this run created is removed again, so a
- * failed export leaves the target as it was.
+ * failed export leaves the target as it was. `platform` selects the file name
+ * rules to check and is the running platform outside tests.
  */
 export function writeWorkspaceRepository(
   directory: string,
   tree: ReadonlyMap<string, Uint8Array>,
   force: boolean,
+  platform: NodeJS.Platform = process.platform,
 ): string {
-  validateTree(tree);
+  validateTree(tree, platform);
   const root = resolve(directory);
   let created: string | undefined;
   try {
@@ -207,6 +225,10 @@ function removeCreated(root: string, created: string) {
   }
 }
 
+/**
+ * Takes exclusive use of an existing target, refuses one that is not empty
+ * unless `force` is set, and then replaces its managed entries.
+ */
 function writeTree(
   root: string,
   tree: ReadonlyMap<string, Uint8Array>,

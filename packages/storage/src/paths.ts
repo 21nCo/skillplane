@@ -101,10 +101,30 @@ export function normalizeBundlePath(
   return withoutDirectorySuffix;
 }
 
+/** The key two paths share when they differ only by case or Unicode normalization. */
 export function bundlePathCollisionKey(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
 
+const WINDOWS_DEVICE_NAME =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/iu;
+
+/**
+ * Whether Windows cannot store a slash-separated path under exactly its own
+ * name. A colon names an alternate data stream of another file, trailing dots
+ * and spaces are dropped, and a device name is reserved with any extension.
+ * Bundles may hold such paths, because macOS and Linux store them unchanged.
+ */
+export function isWindowsUnwritablePath(path: string): boolean {
+  return path.split("/").some(
+    (segment) =>
+      // eslint-disable-next-line no-control-regex -- Windows forbids control characters
+      /[<>:"\\|?*\x00-\x1f]|[. ]$/u.test(segment) ||
+      WINDOWS_DEVICE_NAME.test((segment.split(".")[0] ?? "").trimEnd()),
+  );
+}
+
+/** Orders paths by their UTF-8 bytes, as Git does, independent of locale. */
 export function bytewisePathCompare(left: string, right: string): number {
   const a = encoder.encode(left);
   const b = encoder.encode(right);
