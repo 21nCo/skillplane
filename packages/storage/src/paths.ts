@@ -128,7 +128,8 @@ const WINDOWS_DEVICE_NAME =
  * Whether Windows cannot store a slash-separated path under exactly its own
  * name. A colon names an alternate data stream of another file, trailing dots
  * and spaces are dropped, and a device name is reserved with any extension.
- * Bundles may hold such paths, because macOS and Linux store them unchanged.
+ * Bundles may hold such paths; whether an export can write them depends on the
+ * target file system.
  */
 export function isWindowsUnwritablePath(path: string): boolean {
   return path.split("/").some(
