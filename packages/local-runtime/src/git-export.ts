@@ -15,6 +15,7 @@ import {
   isWindowsUnwritablePath,
   serializeWorkspaceRepository,
   unrepresentableTreeProblem,
+  windowsPathCollisionKey,
   WORKSPACE_GITATTRIBUTES_PATH,
   WORKSPACE_MANIFEST_PATH,
   WORKSPACE_SKILLS_DIRECTORY,
@@ -128,6 +129,9 @@ function validateTree(
   }
   const problem =
     unrepresentableTreeProblem(tree.keys()) ??
+    (platform === "win32"
+      ? unrepresentableTreeProblem(tree.keys(), windowsPathCollisionKey)
+      : null) ??
     [...tree.keys()]
       .filter((path) => path.startsWith(`${WORKSPACE_SKILLS_DIRECTORY}/`))
       .map(gitControlPathProblem)
