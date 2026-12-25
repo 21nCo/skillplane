@@ -270,6 +270,28 @@ function writeTree(
 }
 
 /**
+ * Writes the tree below a new directory. Each directory is created exactly
+ * once and never recursively, so a name the file system treats as an alias of
+ * another one, such as an NTFS short name, fails instead of merging the two.
+ */
+function stageTree(staged: string, tree: ReadonlyMap<string, Uint8Array>) {
+  const created = new Set<string>();
+  const createDirectory = (path: string) => {
+    if (created.has(path)) return;
+    if (path !== staged) createDirectory(dirname(path));
+    mkdirSync(path, { mode: 0o755 });
+    created.add(path);
+  };
+  createDirectory(staged);
+  for (const [path, bytes] of tree) {
+    const target = join(staged, ...path.split("/"));
+    createDirectory(dirname(target));
+    // Exclusive creation never follows or replaces an existing entry.
+    writeFileSync(target, bytes, { flag: "wx", mode: 0o644 });
+  }
+}
+
+/**
  * Stages the tree in the work directory and swaps it for the target's managed
  * entries, then removes the work directory, which releases the target. The
  * work directory is kept only when it holds the sole copy of entries that
@@ -285,12 +307,7 @@ function replaceEntries(
   const moved: string[] = [],
     installed: string[] = [];
   try {
-    for (const [path, bytes] of tree) {
-      const target = join(staged, ...path.split("/"));
-      mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
-      // Exclusive creation never follows or replaces an existing entry.
-      writeFileSync(target, bytes, { flag: "wx", mode: 0o644 });
-    }
+    stageTree(staged, tree);
     mkdirSync(previous);
     for (const name of MANAGED)
       if (lstatIfPresent(join(root, name))) {
