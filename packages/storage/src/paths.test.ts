@@ -26,6 +26,7 @@ describe("isWindowsUnwritablePath", () => {
     "assets/auxiliary/a.con",
     "assets/.hidden",
     "assets/a b.txt",
+    "assets/aux\u00a0.txt",
   ])("accepts %s", (path) => {
     expect(isWindowsUnwritablePath(path)).toBe(false);
   });

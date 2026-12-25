@@ -106,8 +106,9 @@ export function bundlePathCollisionKey(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
 
+// Windows ignores ASCII spaces after a device name, but no other whitespace.
 const WINDOWS_DEVICE_NAME =
-  /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/iu;
+  /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3]) *$/iu;
 
 /**
  * Whether Windows cannot store a slash-separated path under exactly its own
@@ -120,7 +121,7 @@ export function isWindowsUnwritablePath(path: string): boolean {
     (segment) =>
       // eslint-disable-next-line no-control-regex -- Windows forbids control characters
       /[<>:"\\|?*\x00-\x1f]|[. ]$/u.test(segment) ||
-      WINDOWS_DEVICE_NAME.test((segment.split(".")[0] ?? "").trimEnd()),
+      WINDOWS_DEVICE_NAME.test(segment.split(".")[0] ?? ""),
   );
 }
 
