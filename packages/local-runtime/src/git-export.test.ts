@@ -399,6 +399,9 @@ describe("skillplane export --git", () => {
       ["con", "skills/con/SKILL.md"],
       ["x", "skills/x/assets/aux.txt"],
     ] as const;
+    const occupied = join(base, "occupied");
+    mkdirSync(occupied);
+    writeFileSync(join(occupied, "README.md"), "x");
     for (const [index, [slug, path]] of cases.entries()) {
       const input = new Map([...tree, [path, new TextEncoder().encode("x")]]);
       const out = join(base, `windows-${String(index)}`);
@@ -409,8 +412,11 @@ describe("skillplane export --git", () => {
         }),
       );
       expect(existsSync(out)).toBe(false);
-      writeWorkspaceRepository(out, input, false, "linux");
-      expect(files(out)).toEqual([...input.keys()].sort());
+      // The occupied target is refused only after the tree is accepted, so
+      // this holds on a host whose file system cannot store these names.
+      expect(() => writeWorkspaceRepository(occupied, input, false, "linux")).toThrow(
+        expect.objectContaining({ code: "EXPORT_EXISTS" }),
+      );
     }
     const out = join(base, "windows-writable");
     writeWorkspaceRepository(out, tree, false, "win32");

@@ -136,4 +136,4 @@ If the process is killed while entries are being replaced, the previous entries 
 
 A target that is itself a file or a symbolic link is refused with `EXPORT_TARGET_INVALID`. Its parent directories may be symbolic links, and a missing target is created.
 
-The CLI runs on macOS and Linux, where every valid skill path can be written. Windows cannot check out a skill whose slug is a reserved device name, such as `con` or `aux`, or whose file names it does not allow, such as `assets/report.txt:notes`. The writer refuses such a tree on Windows with `EXPORT_INVALID`, naming the skill and the path, and writes nothing.
+The CLI supports macOS and Linux. The file system that holds the target must be able to store every exported path; when it cannot, such as an exFAT drive and a file name containing `:`, the export fails with `EXPORT_WRITE_FAILED`. Windows cannot check out a skill whose slug is a reserved device name, such as `con` or `aux`, or whose file names it does not allow, such as `assets/report.txt:notes`. The writer refuses such a tree on Windows with `EXPORT_INVALID`, naming the skill and the path, and writes nothing.
