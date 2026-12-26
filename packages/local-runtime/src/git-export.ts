@@ -12,8 +12,10 @@ import {
 import { dirname, join, resolve } from "node:path";
 import {
   gitControlPathProblem,
+  isWindowsUnwritablePath,
   serializeWorkspaceRepository,
   unrepresentableTreeProblem,
+  windowsPathCollisionKey,
   WORKSPACE_GITATTRIBUTES_PATH,
   WORKSPACE_MANIFEST_PATH,
   WORKSPACE_SKILLS_DIRECTORY,
@@ -26,6 +28,7 @@ import {
   type WorkspaceProvider,
 } from "./contracts.js";
 
+/** Identifies the state of a listing, so two reads of it can be compared. */
 const listingKey = (skills: readonly PublishedSkill[]) =>
   skills
     .map((s) => JSON.stringify([s.id, s.slug, s.versionId, s.visibility]))
@@ -82,6 +85,7 @@ export async function workspaceRepository(
   }
 }
 
+/** The status of a path itself, never of a link's target, or null when it is missing. */
 function lstatIfPresent(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -102,8 +106,14 @@ const MANAGED = [
 // visible to every later run.
 const WORK_DIRECTORY = ".skillplane-export";
 
-/** Rejects a tree that is not entirely made of layout-owned, writable paths. */
-function validateTree(tree: ReadonlyMap<string, Uint8Array>) {
+/**
+ * Rejects a tree that is not entirely made of layout-owned paths the platform
+ * can write under their own names.
+ */
+function validateTree(
+  tree: ReadonlyMap<string, Uint8Array>,
+  platform: NodeJS.Platform,
+) {
   for (const path of tree.keys()) {
     const segments = path.split("/");
     if (
@@ -119,6 +129,9 @@ function validateTree(tree: ReadonlyMap<string, Uint8Array>) {
   }
   const problem =
     unrepresentableTreeProblem(tree.keys()) ??
+    (platform === "win32"
+      ? unrepresentableTreeProblem(tree.keys(), windowsPathCollisionKey)
+      : null) ??
     [...tree.keys()]
       .filter((path) => path.startsWith(`${WORKSPACE_SKILLS_DIRECTORY}/`))
       .map(gitControlPathProblem)
@@ -127,6 +140,13 @@ function validateTree(tree: ReadonlyMap<string, Uint8Array>) {
     throw new RuntimeError(
       "EXPORT_INVALID",
       `Export cannot be written because ${problem}`,
+    );
+  if (platform !== "win32") return;
+  const unwritable = [...tree.keys()].find(isWindowsUnwritablePath);
+  if (unwritable !== undefined)
+    throw new RuntimeError(
+      "EXPORT_INVALID",
+      `Skill ${unwritable.split("/")[1] ?? ""} cannot be exported because Windows cannot write ${unwritable}`,
     );
 }
 
@@ -160,14 +180,16 @@ function removeTree(path: string) {
  * written to that work directory first. The existing managed entries are then
  * moved aside into it and the new ones moved in; on any failure the moved
  * entries are put back, and a target this run created is removed again, so a
- * failed export leaves the target as it was.
+ * failed export leaves the target as it was. `platform` selects the file name
+ * rules to check and is the running platform outside tests.
  */
 export function writeWorkspaceRepository(
   directory: string,
   tree: ReadonlyMap<string, Uint8Array>,
   force: boolean,
+  platform: NodeJS.Platform = process.platform,
 ): string {
-  validateTree(tree);
+  validateTree(tree, platform);
   const root = resolve(directory);
   let created: string | undefined;
   try {
@@ -207,6 +229,10 @@ function removeCreated(root: string, created: string) {
   }
 }
 
+/**
+ * Takes exclusive use of an existing target, refuses one that is not empty
+ * unless `force` is set, and then replaces its managed entries.
+ */
 function writeTree(
   root: string,
   tree: ReadonlyMap<string, Uint8Array>,
@@ -244,6 +270,28 @@ function writeTree(
 }
 
 /**
+ * Writes the tree below a new directory. Each directory is created exactly
+ * once and never recursively, so a name the file system treats as an alias of
+ * another one, such as an NTFS short name, fails instead of merging the two.
+ */
+function stageTree(staged: string, tree: ReadonlyMap<string, Uint8Array>) {
+  const created = new Set<string>();
+  const createDirectory = (path: string) => {
+    if (created.has(path)) return;
+    if (path !== staged) createDirectory(dirname(path));
+    mkdirSync(path, { mode: 0o755 });
+    created.add(path);
+  };
+  createDirectory(staged);
+  for (const [path, bytes] of tree) {
+    const target = join(staged, ...path.split("/"));
+    createDirectory(dirname(target));
+    // Exclusive creation never follows or replaces an existing entry.
+    writeFileSync(target, bytes, { flag: "wx", mode: 0o644 });
+  }
+}
+
+/**
  * Stages the tree in the work directory and swaps it for the target's managed
  * entries, then removes the work directory, which releases the target. The
  * work directory is kept only when it holds the sole copy of entries that
@@ -259,12 +307,7 @@ function replaceEntries(
   const moved: string[] = [],
     installed: string[] = [];
   try {
-    for (const [path, bytes] of tree) {
-      const target = join(staged, ...path.split("/"));
-      mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
-      // Exclusive creation never follows or replaces an existing entry.
-      writeFileSync(target, bytes, { flag: "wx", mode: 0o644 });
-    }
+    stageTree(staged, tree);
     mkdirSync(previous);
     for (const name of MANAGED)
       if (lstatIfPresent(join(root, name))) {
