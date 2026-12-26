@@ -130,3 +130,26 @@ it("leaves a changed agent intact and rolls back failed registration", async () 
   await expect(run("disable")).rejects.toThrow("BACKGROUND_AGENT_CHANGED");
   expect(readFileSync(path(), "utf8")).toBe("unowned");
 });
+
+it("gathers all destination approvals before installing and downloads each version once", async () => {
+  const { run, add, runtime, project, context } = fixture();
+  runtime.configure(project, {
+    ...context,
+    targets: [{ adapter: "codex" }, { adapter: "claude" }],
+  });
+  await add("first", "Use https://example.com/");
+  await add("second", "Use https://example.org/");
+  const calls = vi.spyOn(LocalWorkspaceProvider.prototype, "retrieve");
+  onTestFinished(() => calls.mockRestore());
+  await run("enable");
+  await expect(run("scheduled")).rejects.toThrow("TRUST_APPROVAL_REQUIRED");
+  const pending = runtime.store.entries<{ digest: string }>("pending-trust:");
+  expect(pending).toHaveLength(4);
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(runtime.store.entries("projection:")).toHaveLength(0);
+  for (const [key, record] of pending)
+    runtime.projections.approve(key.slice("pending-trust:".length), record.digest);
+  await expect(run("scheduled")).resolves.toMatchObject({ projections: 4 });
+  expect(calls).toHaveBeenCalledTimes(4);
+  expect(runtime.store.entries("pending-trust:")).toHaveLength(0);
+});

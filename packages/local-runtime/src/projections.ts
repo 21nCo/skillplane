@@ -344,20 +344,35 @@ export class Projections {
     }
     throw new RuntimeError("PROJECTION_COLLISION", `Unowned target exists: ${path}`);
   }
+  private destination(
+    snapshot: Snapshot,
+    target: Target,
+    project: string,
+    name: string,
+  ) {
+    this.validateSnapshot(snapshot);
+    projectionName(name, target);
+    const root = targetDirectory(target, project);
+    const path = join(root, name);
+    const id = hash(
+      `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
+    ).slice(0, 32);
+    const old = this.store.get<ProjectionRecord>(`projection:${id}`);
+    return { path, id, old };
+  }
+  /** Gather every exact approval before the first installation. sync rechecks at write time. */
+  checkTrust(snapshot: Snapshot, target: Target, project: string, name: string) {
+    const { id, old } = this.destination(snapshot, target, project, name);
+    this.approvedTrust(snapshot, id, old);
+  }
   sync(
     snapshot: Snapshot,
     target: Target,
     project: string,
     name = snapshot.skill.slug,
   ): ProjectionRecord {
-    this.validateSnapshot(snapshot);
-    projectionName(name, target);
-    const root = safeDirectory(targetDirectory(target, project));
-    const path = join(root, name);
-    const id = hash(
-      `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
-    ).slice(0, 32);
-    const old = this.store.get<ProjectionRecord>(`projection:${id}`);
+    const { path, id, old } = this.destination(snapshot, target, project, name);
+    const root = safeDirectory(dirname(path));
     if (
       old?.version.id === snapshot.version.id &&
       old.digest !== snapshot.bundle.digest

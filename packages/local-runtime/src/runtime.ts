@@ -1062,6 +1062,7 @@ export class Runtime {
     const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.
+    const fetched = new Map<string, Snapshot>();
     const plans = [];
     for (const target of context.targets)
       for (const item of catalog) {
@@ -1070,13 +1071,24 @@ export class Runtime {
           await item.provider.versions(item.skillId),
           target.policy,
         );
-        const snapshot = await retrieveSelected(
-          checkVersion,
-          item.provider,
-          item.skillId,
-          selected,
-          "skill",
+        // A single immutable publication can serve multiple destinations in this pass.
+        const key = cacheKey(item.provider.workspace, item.skillId, selected.id);
+        checkVersion(item.provider.workspace, item.skillId, selected);
+        const snapshot =
+          fetched.get(key) ??
+          (await retrieveSelected(
+            checkVersion,
+            item.provider,
+            item.skillId,
+            selected,
+            "skill",
+          ));
+        assertSelectedVersion(
+          { kind: "skill", version: selected },
+          snapshot.skill.kind,
+          snapshot.version,
         );
+        fetched.set(key, snapshot);
         assertProjectionSupported(snapshot.bundle);
         plans.push({ target, item, snapshot });
       }
@@ -1124,6 +1136,20 @@ export class Runtime {
     // A concurrent read may have populated the cache during retrieval.
     for (const { snapshot } of [...plans, ...instructionPlans])
       checkVersion(snapshot.workspace, snapshot.skill.id, snapshot.version);
+    let pendingApproval: RuntimeError | undefined;
+    for (const { target, item, snapshot } of plans) {
+      try {
+        this.projections.checkTrust(snapshot, target, project, item.name);
+      } catch (error) {
+        if (
+          !(error instanceof RuntimeError) ||
+          error.code !== "TRUST_APPROVAL_REQUIRED"
+        )
+          throw error;
+        pendingApproval ??= error;
+      }
+    }
+    if (pendingApproval) throw pendingApproval;
     for (const { target, item, snapshot } of plans) {
       records.push(this.projections.sync(snapshot, target, project, item.name));
     }
