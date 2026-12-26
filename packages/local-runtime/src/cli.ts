@@ -15,12 +15,12 @@ import {
   projectSchema,
   workspaceKey,
   instructionTargetId,
+  snapshotInstructions,
   type CreateRequest,
   type AmendRequest,
 } from "./index.js";
 import { readSafe } from "./files.js";
 import { workspaceRepository, writeWorkspaceRepository } from "./git-export.js";
-import { bundleEntrypoint } from "@skillplane/storage";
 declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
@@ -368,9 +368,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           workspace: snapshot.workspace,
           skill: snapshot.skill,
           version: snapshot.version,
-          instructions: new TextDecoder().decode(
-            snapshot.bundle.files.get(bundleEntrypoint(snapshot.bundle.skill)),
-          ),
+          instructions: snapshotInstructions(snapshot),
           manifest: snapshot.bundle.manifest,
         };
         break;
@@ -539,7 +537,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         result = {
           source: "live-cli",
           version: snapshot.version,
-          instructions: new TextDecoder().decode(snapshot.bundle.files.get("SKILL.md")),
+          instructions: snapshotInstructions(snapshot),
         };
         break;
       }

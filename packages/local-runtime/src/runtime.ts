@@ -53,6 +53,12 @@ import {
   type AmendRequest,
   type InstructionTarget,
 } from "./contracts.js";
+/** The returned text must encode back to the bytes described by the manifest. */
+export function snapshotInstructions({ bundle }: Snapshot): string {
+  const bytes = requireValue(bundle.files.get(bundleEntrypoint(bundle.skill)));
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
 type CatalogEntry = Awaited<ReturnType<Runtime["catalog"]>>[number];
 
 // Remember each installed version even if its cache entry was removed. Targets
@@ -1316,9 +1322,7 @@ export class Runtime {
       ...(same
         ? {}
         : {
-            instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-              snapshot.bundle.files.get("SKILL.md"),
-            ),
+            instructions: snapshotInstructions(snapshot),
             resourceDirectory: requireValue(resourceDirectory),
           }),
       refreshScheduled: !same,
@@ -1471,7 +1475,7 @@ export class Runtime {
       description: bundle.skill.description,
       tags: bundle.skill.tags,
       visibility: "private",
-      instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bundle.files.get(entrypoint)),
+      instructions: new TextDecoder().decode(bundle.files.get(entrypoint)),
       assets: [...bundle.files]
         .filter(
           ([p]) =>

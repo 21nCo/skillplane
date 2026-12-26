@@ -28,7 +28,7 @@ import {
   windowsPathCollisionKey,
   type CanonicalBundle,
 } from "@skillplane/storage";
-import { type LocalStore } from "./store.js";
+import { projectionLinked, type LocalStore } from "./store.js";
 import {
   directoryIdentity,
   hash,
@@ -285,11 +285,7 @@ export class Projections {
     }
     this.store.transaction(() => {
       for (const [key, record] of this.store.entries<ProjectionRecord>("journal:")) {
-        if (
-          existsSync(record.path) &&
-          lstatSync(record.path).isSymbolicLink() &&
-          resolve(dirname(record.path), readlinkSync(record.path)) === record.generation
-        ) {
+        if (projectionLinked(record)) {
           this.verify(record);
           this.store.bindSnapshot(record);
           const prior = this.store.get<ProjectionRecord>(`projection:${record.id}`);

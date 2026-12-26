@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, chmodSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, chmodSync, lstatSync, readlinkSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { ProjectionRecord } from "./projections.js";
 import { randomUUID } from "node:crypto";
 import {
   canonicalizeBundle,
@@ -42,6 +43,15 @@ export function assertCachedDigest(
       cached.digest !== version.digest)
   )
     throw new RuntimeError("DIGEST_MISMATCH");
+}
+
+/** A link can survive an interrupted SQLite commit. */
+export function projectionLinked(record: ProjectionRecord): boolean {
+  return (
+    existsSync(record.path) &&
+    lstatSync(record.path).isSymbolicLink() &&
+    resolve(dirname(record.path), readlinkSync(record.path)) === record.generation
+  );
 }
 
 export class LocalStore {
@@ -109,6 +119,15 @@ export class LocalStore {
     const key = cacheKey(workspace, skill.id, version.id);
     if (digest !== version.digest) throw new RuntimeError("DIGEST_MISMATCH");
     assertCachedDigest(this, key, version);
+    // An interrupted install can own the link before recovery commits its binding.
+    for (const [, pending] of this.entries<ProjectionRecord>("journal:")) {
+      if (
+        pending.digest !== digest &&
+        cacheKey(pending.workspace, pending.skill.id, pending.version.id) === key &&
+        projectionLinked(pending)
+      )
+        throw new RuntimeError("DIGEST_MISMATCH");
+    }
     this.set(key, { workspace, skill, version, digest });
   }
   transaction<T>(fn: () => T): T {

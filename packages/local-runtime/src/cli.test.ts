@@ -214,7 +214,7 @@ describe("packaged global CLI", () => {
       JSON.stringify({
         slug: "read",
         name: "Read",
-        instructions: "Read the supplied document.",
+        instructions: "\uFEFFRead the supplied document.",
         idempotencyKey: "create",
       }),
     );
@@ -267,9 +267,9 @@ describe("packaged global CLI", () => {
       ),
     });
     expect(run("retrieve", created.skillId).instructions).toBe(
-      "Read the supplied document.",
+      "\uFEFFRead the supplied document.",
     );
-    expect(run("read", "--help").instructions).toBe("Read the supplied document.");
+    expect(run("read", "--help").instructions).toBe("\uFEFFRead the supplied document.");
     const listWithFlagLikeHome = spawnSync(
       process.execPath,
       [installed, "--home", "-h", "--project", project, "list"],
@@ -291,7 +291,7 @@ describe("packaged global CLI", () => {
     const repository = join(root, "repository");
     expect(run("export", "--git", repository)).toMatchObject({ files: 4 });
     expect(readFileSync(join(repository, "skills/read/SKILL.md"), "utf8")).toBe(
-      "Read the supplied document.",
+      "\uFEFFRead the supplied document.",
     );
     run("uninstall", record.id);
     expect(run("doctor").projections).toHaveLength(0);

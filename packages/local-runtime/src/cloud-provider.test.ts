@@ -592,6 +592,24 @@ describe("immutable cloud archive reads", () => {
     );
   });
 
+  it("protects a swapped projection from conflicting reads before recovery", async () => {
+    const { project, store, cloud, original, cacheKey, runtime, version } =
+      await publishedFixture(0);
+    const snapshot = await cloud.retrieve(original.skill.id);
+    const interrupted = new Projections(store, (point) => {
+      if (point === "after-swap") throw new Error("interrupted");
+    });
+    const target = requireValue(runtime.project(project).targets[0]);
+    expect(() => interrupted.sync(snapshot, target, project)).toThrow("interrupted");
+    expect(() =>
+      runtime.observeRead({ ...original, workspace: cloud.workspace }, "test"),
+    ).toThrow("DIGEST_MISMATCH");
+    expect(store.get(cacheKey)).toBeUndefined();
+    expect(runtime.projections.recover()).toHaveLength(1);
+    expect(store.get(cacheKey)).toMatchObject({ digest: version.digest });
+    expect(store.entries("journal:")).toEqual([]);
+  });
+
   it("checks the cached digest again before swapping the projection", async () => {
     const { project, store, cloud, original, cacheKey, runtime } =
       await publishedFixture(0);
