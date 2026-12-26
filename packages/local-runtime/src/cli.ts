@@ -296,10 +296,11 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           runtime.profiles,
           rest[0],
           flags.has("--no-browser")
-            ? async (url) => {
+            ? (url) => {
                 console.error(
                   "Open on this computer within five minutes:\n" + url.href,
                 );
+                return Promise.resolve();
               }
             : undefined,
         );

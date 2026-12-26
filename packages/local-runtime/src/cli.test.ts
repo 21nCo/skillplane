@@ -70,6 +70,8 @@ describe("packaged global CLI", () => {
     const commands = [
       "init",
       "configure",
+      "login",
+      "logout",
       "profile",
       "profile add",
       "profile list",
