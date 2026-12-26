@@ -60,7 +60,7 @@ function decodeInstructions(bytes: Uint8Array | undefined): string {
     );
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new McpToolError(
       "R2_OBJECT_MISMATCH",

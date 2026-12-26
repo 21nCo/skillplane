@@ -14,6 +14,7 @@ import {
   InstructionProjections,
   Projections,
   assertProjectionSupported,
+  assertSnapshotInventory,
   type ArtifactIdentity,
   type InstructionAdoption,
   type InstructionBackup,
@@ -24,9 +25,10 @@ import {
   type ProjectionRecord,
 } from "./projections.js";
 import { UsageQueue } from "./analytics.js";
-import { readSafe, writeAtomic, safeDirectory } from "./files.js";
+import { inventory, readSafe, writeAtomic, safeDirectory } from "./files.js";
 import { trustEnvelope, trustExpands } from "./trust.js";
 import {
+  assertSelectedVersion,
   catalogName,
   instructionTargetSchema,
   policySchema,
@@ -38,6 +40,7 @@ import {
   declaredCaller,
   type ProjectContext,
   type SkillInfo,
+  type VersionInfo,
   type WorkspaceRef,
   type WorkspaceProvider,
   type Snapshot,
@@ -50,28 +53,65 @@ type CachedSnapshot = Omit<Snapshot, "bundle"> & {
 };
 type CatalogEntry = Awaited<ReturnType<Runtime["catalog"]>>[number];
 
+function cacheKey(workspace: WorkspaceRef, skillId: string, versionId: string): string {
+  return `cache:${workspaceKey(workspace)}:${skillId}:${versionId}`;
+}
+
+function assertCachedDigest(store: LocalStore, key: string, version: VersionInfo): void {
+  const cached = store.get<CachedSnapshot>(key);
+  if (
+    cached &&
+    (cached.version.id !== version.id ||
+      cached.version.digest !== version.digest ||
+      cached.digest !== version.digest)
+  )
+    throw new RuntimeError("DIGEST_MISMATCH");
+}
+
+// Remember each installed version even if its cache entry was removed. Targets
+// in the same sync must also agree before any of them can be installed.
+function versionGuard(store: LocalStore) {
+  const digests = new Map<string, string | null>();
+  function remember(record: ProjectionRecord | InstructionRecord, digest: string) {
+    const key = cacheKey(record.workspace, record.skill.id, record.version.id);
+    const conflict =
+      record.version.digest !== digest ||
+      (digests.has(key) && digests.get(key) !== digest);
+    digests.set(key, conflict ? null : digest);
+  }
+  for (const [, record] of store.entries<ProjectionRecord>("projection:"))
+    remember(record, record.digest);
+  for (const [, record] of store.entries<InstructionRecord>("instruction:"))
+    remember(record, record.bundleDigest);
+  return (workspace: WorkspaceRef, skillId: string, version: VersionInfo) => {
+    const key = cacheKey(workspace, skillId, version.id);
+    if (digests.has(key) && digests.get(key) !== version.digest)
+      throw new RuntimeError("DIGEST_MISMATCH");
+    assertCachedDigest(store, key, version);
+    digests.set(key, version.digest);
+  };
+}
+
 /** Bind retrieval to the exact published version selected from version history. */
 async function retrieveSelected(
+  checkVersion: ReturnType<typeof versionGuard>,
   provider: WorkspaceProvider,
   skillId: string,
   selected: Snapshot["version"],
   kind: SkillInfo["kind"],
 ): Promise<Snapshot> {
-  const snapshot = await provider.retrieve(skillId, selected.id);
+  checkVersion(provider.workspace, skillId, selected);
+  const expected = { kind, version: selected };
+  const snapshot = await provider.retrieve(skillId, selected.id, expected);
   const { version, bundle } = snapshot;
   if (
     workspaceKey(snapshot.workspace) !== workspaceKey(provider.workspace) ||
     snapshot.skill.id !== skillId ||
-    snapshot.skill.kind !== kind ||
-    bundleKind(bundle.skill) !== kind ||
-    version.id !== selected.id ||
-    version.state !== "published" ||
-    version.semanticVersion !== selected.semanticVersion ||
-    version.createdAt !== selected.createdAt
+    bundleKind(bundle.skill) !== kind
   )
     throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
-  if (version.digest !== selected.digest || bundle.digest !== selected.digest)
-    throw new RuntimeError("DIGEST_MISMATCH");
+  assertSelectedVersion(expected, snapshot.skill.kind, version);
+  if (bundle.digest !== selected.digest) throw new RuntimeError("DIGEST_MISMATCH");
   return snapshot;
 }
 
@@ -320,17 +360,23 @@ export class Runtime {
     return this.provider(projectSchema.parse(context).primary).amend(request);
   }
   private cache(snapshot: Snapshot): void {
+    if (snapshot.version.digest !== snapshot.bundle.digest)
+      throw new RuntimeError("DIGEST_MISMATCH");
     this.store.putBundle(snapshot.bundle);
+    this.recordCache(snapshot);
+  }
+  private recordCache(snapshot: Snapshot): void {
+    const key = cacheKey(snapshot.workspace, snapshot.skill.id, snapshot.version.id);
     const cached: CachedSnapshot = {
       workspace: snapshot.workspace,
       skill: snapshot.skill,
       version: snapshot.version,
       digest: snapshot.bundle.digest,
     };
-    this.store.set(
-      `cache:${workspaceKey(snapshot.workspace)}:${snapshot.skill.id}:${snapshot.version.id}`,
-      cached,
-    );
+    this.store.transaction(() => {
+      assertCachedDigest(this.store, key, snapshot.version);
+      this.store.set(key, cached);
+    });
   }
   async sync(project: string): Promise<ProjectionRecord[]> {
     return (await this.syncTargets(project)).projections;
@@ -393,7 +439,10 @@ export class Runtime {
    * An adopted target whose artifact has nothing to take it over with yet is
    * set aside as pending rather than stopping the sync.
    */
-  private async instructionPlans(context: ProjectContext): Promise<{
+  private async instructionPlans(
+    context: ProjectContext,
+    checkVersion: ReturnType<typeof versionGuard>,
+  ): Promise<{
     plans: { target: InstructionTarget; snapshot: Snapshot; published: Set<string> }[];
     pending: PendingAdoption[];
   }> {
@@ -413,6 +462,7 @@ export class Runtime {
         plans.push({
           target,
           snapshot: await retrieveSelected(
+            checkVersion,
             item.provider,
             item.skillId,
             selected,
@@ -1000,6 +1050,7 @@ export class Runtime {
     this.applyUnconfigurations();
     const context = this.project(project);
     const catalog = await this.catalog(context);
+    const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.
     const plans = [];
@@ -1011,6 +1062,7 @@ export class Runtime {
           target.policy,
         );
         const snapshot = await retrieveSelected(
+          checkVersion,
           item.provider,
           item.skillId,
           selected,
@@ -1029,7 +1081,7 @@ export class Runtime {
         );
       desired.add(path);
     }
-    const resolved = await this.instructionPlans(context);
+    const resolved = await this.instructionPlans(context, checkVersion);
     const { pending } = resolved;
     // Writing one destination inside another would fail midway; refuse first.
     // Every configured destination counts, one awaiting adoption review too.
@@ -1060,6 +1112,9 @@ export class Runtime {
     );
     const previous = this.projections.projectIds(project);
     const records = [];
+    // A concurrent read may have populated the cache during retrieval.
+    for (const { snapshot } of [...plans, ...instructionPlans])
+      checkVersion(snapshot.workspace, snapshot.skill.id, snapshot.version);
     for (const { target, item, snapshot } of plans) {
       records.push(this.projections.sync(snapshot, target, project, item.name));
       this.cache(snapshot);
@@ -1137,6 +1192,7 @@ export class Runtime {
     if (options.cacheOnly && policy.mode === "strict-live")
       throw new RuntimeError("LIVE_REQUIRED");
     let snapshot: Snapshot | undefined;
+    const checkVersion = versionGuard(this.store);
     let source: Resolution["source"] = "live-cli";
     if (!options.cacheOnly) {
       try {
@@ -1145,7 +1201,13 @@ export class Runtime {
           await provider.versions(record.skill.id),
           policy,
         );
-        snapshot = await retrieveSelected(provider, record.skill.id, selected, "skill");
+        snapshot = await retrieveSelected(
+          checkVersion,
+          provider,
+          record.skill.id,
+          selected,
+          "skill",
+        );
       } catch (error) {
         const unavailable =
           error instanceof RuntimeError &&
@@ -1178,6 +1240,9 @@ export class Runtime {
         );
         const index = candidates.findIndex((c) => c.version.id === selected.id);
         const cached = requireValue(candidates.splice(index, 1)[0]);
+        checkVersion(record.workspace, record.skill.id, cached.version);
+        if (cached.digest !== cached.version.digest)
+          throw new RuntimeError("DIGEST_MISMATCH");
         try {
           snapshot = {
             workspace: cached.workspace,
@@ -1203,6 +1268,7 @@ export class Runtime {
       snapshot.version.state !== "published"
     )
       throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
+    checkVersion(record.workspace, record.skill.id, snapshot.version);
     assertProjectionSupported(snapshot.bundle);
     const trust = trustEnvelope(snapshot.bundle);
     // Even approved frontmatter changes must first be installed by sync, because
@@ -1219,13 +1285,8 @@ export class Runtime {
         `Review ${id} at digest ${snapshot.bundle.digest}, approve it, then sync before invoking`,
       );
     }
-    this.cache(snapshot);
+    this.store.putBundle(snapshot.bundle);
     const same = snapshot.bundle.digest === record.digest;
-    if (!same)
-      this.store.set(`refresh:${id}`, {
-        versionId: snapshot.version.id,
-        digest: snapshot.bundle.digest,
-      });
     const freshness =
       policy.mode === "pinned"
         ? "pinned"
@@ -1239,7 +1300,15 @@ export class Runtime {
       );
       for (const [path, bytes] of snapshot.bundle.files)
         writeAtomic(join(resourceDirectory, path), bytes);
+      if (process.platform === "darwin")
+        assertSnapshotInventory(snapshot.bundle, inventory(resourceDirectory));
     }
+    this.recordCache(snapshot);
+    if (!same)
+      this.store.set(`refresh:${id}`, {
+        versionId: snapshot.version.id,
+        digest: snapshot.bundle.digest,
+      });
     this.store.transaction(() => {
       for (const type of ["skill_resolved", "skill_invoked_observed"] as const)
         this.usage.record({
@@ -1287,6 +1356,7 @@ export class Runtime {
    * skill usage locally or in a cloud upload.
    */
   observeRead(snapshot: Snapshot, agent: string, invoked = false): void {
+    versionGuard(this.store)(snapshot.workspace, snapshot.skill.id, snapshot.version);
     this.cache(snapshot);
     if (bundleKind(snapshot.bundle.skill) !== "skill") return;
     const types = invoked

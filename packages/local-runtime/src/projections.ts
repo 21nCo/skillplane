@@ -23,6 +23,8 @@ import {
   bundleEntrypoint,
   bundleKind,
   stableJson,
+  unrepresentableTreeProblem,
+  windowsPathCollisionKey,
   type CanonicalBundle,
 } from "@skillplane/storage";
 import { type LocalStore } from "./store.js";
@@ -87,7 +89,10 @@ export interface ProjectionRecord {
   trust: TrustEnvelope;
   files: Record<string, string>;
 }
-export function assertProjectionSupported(bundle: CanonicalBundle): void {
+export function assertProjectionSupported(
+  bundle: CanonicalBundle,
+  platform: NodeJS.Platform = process.platform,
+): void {
   if (bundleKind(bundle.skill) !== "skill")
     throw new RuntimeError(
       "PROJECTION_KIND_UNSUPPORTED",
@@ -98,6 +103,26 @@ export function assertProjectionSupported(bundle: CanonicalBundle): void {
       "COMPOSITION_RESOLUTION_REQUIRED",
       "Use native MCP skill_resolve for composed skills; local projections cannot materialize dependency closures",
     );
+  if (platform === "darwin") {
+    const problem = unrepresentableTreeProblem(
+      bundle.files.keys(),
+      windowsPathCollisionKey,
+    );
+    if (problem) throw new RuntimeError("PROJECTION_COLLISION", problem);
+  }
+}
+/** A filesystem alias must not turn a partial snapshot into a trusted inventory. */
+export function assertSnapshotInventory(
+  bundle: CanonicalBundle,
+  files: Record<string, string>,
+  prefix = "",
+): void {
+  if (
+    Object.keys(files).filter((path) => path.startsWith(prefix)).length !==
+      bundle.manifest.fileCount ||
+    bundle.manifest.files.some((file) => files[prefix + file.path] !== file.sha256)
+  )
+    throw new RuntimeError("PROJECTION_DIVERGED");
 }
 function validateVersion(snapshot: Snapshot): void {
   if (
@@ -309,6 +334,8 @@ export class Projections {
       `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
     ).slice(0, 32);
     const old = this.store.get<ProjectionRecord>(`projection:${id}`);
+    if (old?.version.id === snapshot.version.id && old.digest !== snapshot.bundle.digest)
+      throw new RuntimeError("DIGEST_MISMATCH");
     const replaced = old
       ? undefined
       : this.store
@@ -396,6 +423,8 @@ export class Projections {
       }),
     );
     record.files = inventory(generation);
+    if (process.platform === "darwin")
+      assertSnapshotInventory(snapshot.bundle, record.files, "snapshot/");
     this.store.set(`journal:${id}:${record.eventId}`, record);
     this.fault?.("before-swap");
     this.store.transaction(() => {

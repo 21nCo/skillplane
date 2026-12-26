@@ -16,6 +16,8 @@ import { bundleEntrypoint } from "@skillplane/storage";
 import type { SkillRetrieveOutput } from "@skillplane/mcp-schema";
 import { hash } from "./files.js";
 import {
+  assertProjectionSupported,
+  assertSnapshotInventory,
   CloudWorkspaceProvider,
   LocalWorkspaceProvider,
   LocalStore,
@@ -286,7 +288,7 @@ function fixture() {
             manifest: bundle.manifest,
             publishedAt: version.createdAt,
           },
-          instructions: new TextDecoder().decode(
+          instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
             bundle.files.get(bundleEntrypoint(bundle.skill)),
           ),
           files: bundle.manifest.files,
@@ -305,7 +307,9 @@ function fixture() {
           sha256: entry.sha256,
           bundleDigest: version.digest,
           delivery: "text",
-          text: new TextDecoder().decode(bundle.files.get(path)),
+          text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+            bundle.files.get(path),
+          ),
         };
       }
       if (name === "skill_usage_report")
@@ -461,6 +465,128 @@ describe("immutable cloud archive reads", () => {
     expect(store.entries("projection:")).toEqual([]);
     store.putBundle(bundle);
     await expect(store.bundle(bundle.digest)).rejects.toThrow("DIGEST_MISMATCH");
+  });
+
+  it.each([0, (5 << 11) | (30 << 5)])(
+    "keeps BOM bytes in both inline files for ZIP time %i",
+    async (time) => {
+      const instructions = "\uFEFF# Test\n";
+      const path = "references/detail.txt";
+      const content = "\uFEFFDetails";
+      const { runtime, project, store, bundle } = await publishedFixture(time, {
+        ...request,
+        instructions,
+        assets: [{ path, content }],
+      });
+      const record = requireValue((await runtime.sync(project))[0]);
+      await runtime.resolve(record.id, { cacheOnly: true });
+      const cached = await store.bundle(bundle.digest);
+      expect(cached.files.get("SKILL.md")).toEqual(
+        new TextEncoder().encode(instructions),
+      );
+      expect(cached.files.get(path)).toEqual(new TextEncoder().encode(content));
+    },
+  );
+
+  it.each(["digest", "semanticVersion", "createdAt", "state"])(
+    "rejects conflicting %s before an asset outage can trigger cache fallback",
+    async (field) => {
+      const { runtime, project, calls, transport, original } = await publishedFixture(0);
+      const record = requireValue((await runtime.sync(project))[0]);
+      calls.length = 0;
+      const call = transport.call.bind(transport);
+      transport.call = async (name, args) => {
+        const result = await call(name, args);
+        if (name === "skill_asset_retrieve")
+          throw new RuntimeError("CLOUD_UNAVAILABLE");
+        if (name !== "skill_retrieve") return result;
+        const output = structuredClone(result as SkillRetrieveOutput);
+        if (field === "digest") {
+          output.version.digest = original.bundle.digest;
+          output.version.manifest.digest = original.bundle.digest;
+        } else if (field === "semanticVersion") {
+          output.version.semanticVersion = "9.0.0";
+        } else if (field === "state") {
+          output.version.state = "draft";
+        } else output.version.createdAt = "2000-01-01T00:00:00.000Z";
+        return output;
+      };
+      await expect(runtime.resolve(record.id)).rejects.toThrow(
+        field === "digest" ? "DIGEST_MISMATCH" : "SNAPSHOT_IDENTITY_MISMATCH",
+      );
+      expect(calls).toContain("skill_retrieve");
+      expect(calls).not.toContain("skill_asset_retrieve");
+    },
+  );
+
+  it("keeps a pinned digest when history and retrieval both change ZIP encoding", async () => {
+    const { runtime, project, store, version, bundle, original, cacheKey, calls } =
+      await publishedFixture(0);
+    const context = runtime.project(project);
+    requireValue(context.targets[0]).policy = {
+      mode: "pinned",
+      version: { kind: "pinned", id: version.id },
+    };
+    runtime.configure(project, context);
+    const record = requireValue((await runtime.sync(project))[0]);
+    store.delete(cacheKey);
+    calls.length = 0;
+    version.digest = original.bundle.digest;
+    Object.assign(bundle, original.bundle);
+    await expect(runtime.resolve(record.id)).rejects.toThrow("DIGEST_MISMATCH");
+    await expect(runtime.sync(project)).rejects.toThrow("DIGEST_MISMATCH");
+    expect(calls).not.toContain("skill_retrieve");
+    expect(store.get(cacheKey)).toBeUndefined();
+    expect(runtime.projections.get(record.id)).toEqual(record);
+    store.putBundle(original.bundle);
+    store.set(cacheKey, {
+      workspace: record.workspace,
+      skill: record.skill,
+      version,
+      digest: version.digest,
+    });
+    await expect(runtime.resolve(record.id, { cacheOnly: true })).rejects.toThrow(
+      "DIGEST_MISMATCH",
+    );
+    expect(store.get(`refresh:${record.id}`)).toBeUndefined();
+  });
+
+  it("protects an already cached version before its first projection", async () => {
+    const { runtime, project, store, cloud, original, cacheKey, calls } =
+      await publishedFixture(0);
+    const cached = { ...original, workspace: cloud.workspace };
+    runtime.observeRead(cached, "test");
+    await expect(runtime.sync(project)).rejects.toThrow("DIGEST_MISMATCH");
+    expect(calls).not.toContain("skill_retrieve");
+    expect(store.entries("projection:")).toEqual([]);
+    expect(store.get(cacheKey)).toMatchObject({ digest: original.bundle.digest });
+  });
+
+  it("preflights sigma aliases only on Darwin and rejects incomplete inventories", async () => {
+    const { bundle } = await publishedFixture(0, {
+      ...request,
+      assets: [
+        { path: "assets/σ.txt", content: "one" },
+        { path: "assets/ς.txt", content: "two" },
+      ],
+    });
+    expect(() => assertProjectionSupported(bundle, "darwin")).toThrow(
+      expect.objectContaining({ code: "PROJECTION_COLLISION" }),
+    );
+    expect(() => assertProjectionSupported(bundle, "linux")).not.toThrow();
+    expect(() => assertProjectionSupported(bundle, "win32")).not.toThrow();
+    const files = Object.fromEntries(
+      bundle.manifest.files.map((file) => [`snapshot/${file.path}`, file.sha256]),
+    );
+    assertSnapshotInventory(bundle, files, "snapshot/");
+    delete files["snapshot/assets/ς.txt"];
+    expect(() => assertSnapshotInventory(bundle, files, "snapshot/")).toThrow(
+      "PROJECTION_DIVERGED",
+    );
+    files["snapshot/assets/ς.txt"] = hash("wrong bytes");
+    expect(() => assertSnapshotInventory(bundle, files, "snapshot/")).toThrow(
+      "PROJECTION_DIVERGED",
+    );
   });
 
   it("checks the selected history entry on sync and live reads", async () => {

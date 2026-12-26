@@ -26,6 +26,7 @@ import {
   type SkillsListOutput,
 } from "@skillplane/mcp-schema";
 import {
+  assertSelectedVersion,
   workspaceKey,
   declaredCaller,
   CLIENT_NAME,
@@ -36,6 +37,7 @@ import {
   type SkillInfo,
   type PublishedSkill,
   type VersionInfo,
+  type SelectedVersion,
   type Snapshot,
   type CreateRequest,
   type AmendRequest,
@@ -316,7 +318,11 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     } while (cursor);
     return items;
   }
-  async retrieve(skillId: string, versionId?: string): Promise<Snapshot> {
+  async retrieve(
+    skillId: string,
+    versionId?: string,
+    expected?: SelectedVersion,
+  ): Promise<Snapshot> {
     const output = skillRetrieveOutputSchema.parse(
       await this.call("skill_retrieve", {
         skill: { id: skillId },
@@ -332,12 +338,16 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     )
       throw new RuntimeError("WORKSPACE_MISMATCH");
     const kind = output.skill.kind ?? ("skill" as const);
+    // A later asset outage must never mask a contradiction in the selection.
+    if (expected) assertSelectedVersion(expected, kind, output.version);
     const entrypoint = kind === "instructions" ? "AGENTS.md" : "SKILL.md";
     const { manifest, digest, byteSize } = output.version;
     const paths = new Set(output.files.map((file) => file.path));
+    const expanded = output.files.reduce((sum, file) => sum + file.byteSize, 0);
     if (
       manifest.digest !== digest ||
       manifest.byteSize !== byteSize ||
+      manifest.expandedByteSize !== expanded ||
       manifest.fileCount !== output.files.length ||
       paths.size !== output.files.length ||
       !paths.has(entrypoint) ||
@@ -348,19 +358,20 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     if (
       byteSize > BUNDLE_LIMITS.compressedBytes ||
       Buffer.byteLength(output.instructions) > BUNDLE_LIMITS.skillMarkdownBytes ||
-      output.files.reduce((sum, file) => sum + file.byteSize, 0) >
-        BUNDLE_LIMITS.expandedBytes
+      expanded > BUNDLE_LIMITS.expandedBytes
     )
       throw new RuntimeError("ASSET_TOO_LARGE");
-    const files = new Map<string, Uint8Array>();
+    const instructions = Buffer.from(output.instructions);
+    const entry = output.files.find((file) => file.path === entrypoint);
+    if (
+      !entry ||
+      instructions.length !== entry.byteSize ||
+      hash(instructions) !== entry.sha256
+    )
+      throw new RuntimeError("DIGEST_MISMATCH");
+    const files = new Map<string, Uint8Array>([[entrypoint, instructions]]);
     for (const descriptor of output.files) {
-      if (descriptor.path === entrypoint) {
-        const bytes = Buffer.from(output.instructions);
-        if (hash(bytes) !== descriptor.sha256 || bytes.length !== descriptor.byteSize)
-          throw new RuntimeError("DIGEST_MISMATCH");
-        files.set(entrypoint, bytes);
-        continue;
-      }
+      if (descriptor.path === entrypoint) continue;
       const asset = skillAssetRetrieveOutputSchema.parse(
         await this.call("skill_asset_retrieve", {
           skill: { id: skillId },
