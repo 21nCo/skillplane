@@ -9,6 +9,7 @@ import {
   lstatSync,
   openSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -117,12 +118,38 @@ export function assertSnapshotInventory(
   files: Record<string, string>,
   prefix = "",
 ): void {
+  // HFS+ can list a decomposed spelling for a manifest path stored in NFC.
+  const actual = new Map<string, string>();
+  for (const [path, digest] of Object.entries(files)) {
+    if (!path.startsWith(prefix)) continue;
+    const name = path.slice(prefix.length).normalize("NFC");
+    if (actual.has(name)) throw new RuntimeError("PROJECTION_DIVERGED");
+    actual.set(name, digest);
+  }
   if (
-    Object.keys(files).filter((path) => path.startsWith(prefix)).length !==
-      bundle.manifest.fileCount ||
-    bundle.manifest.files.some((file) => files[prefix + file.path] !== file.sha256)
+    actual.size !== bundle.manifest.fileCount ||
+    bundle.manifest.files.some((file) => actual.get(file.path) !== file.sha256)
   )
     throw new RuntimeError("PROJECTION_DIVERGED");
+}
+/** A reused resolve directory may also contain agent output or another writer's temp. */
+export function verifyResolvedFiles(bundle: CanonicalBundle, root: string): void {
+  const listings = new Map<string, Set<string>>();
+  for (const { path, sha256 } of bundle.manifest.files) {
+    let current = root;
+    for (const part of path.split("/")) {
+      let names = listings.get(current);
+      if (!names) {
+        safeDirectory(current, false);
+        names = new Set(readdirSync(current).map((name) => name.normalize("NFC")));
+        listings.set(current, names);
+      }
+      if (!names.has(part)) throw new RuntimeError("PROJECTION_DIVERGED");
+      current = join(current, part);
+    }
+    if (hash(readSafe(current)) !== sha256)
+      throw new RuntimeError("PROJECTION_DIVERGED");
+  }
 }
 function validateVersion(snapshot: Snapshot): void {
   if (
@@ -264,6 +291,7 @@ export class Projections {
           resolve(dirname(record.path), readlinkSync(record.path)) === record.generation
         ) {
           this.verify(record);
+          this.store.bindSnapshot(record);
           const prior = this.store.get<ProjectionRecord>(`projection:${record.id}`);
           if (prior && prior.generation !== record.generation)
             this.store.set(`history:${record.id}:${prior.eventId}`, prior);
@@ -334,7 +362,10 @@ export class Projections {
       `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
     ).slice(0, 32);
     const old = this.store.get<ProjectionRecord>(`projection:${id}`);
-    if (old?.version.id === snapshot.version.id && old.digest !== snapshot.bundle.digest)
+    if (
+      old?.version.id === snapshot.version.id &&
+      old.digest !== snapshot.bundle.digest
+    )
       throw new RuntimeError("DIGEST_MISMATCH");
     const replaced = old
       ? undefined
@@ -356,8 +387,10 @@ export class Projections {
     if (!existing) this.assertVacant(path);
     const trust = this.approvedTrust(snapshot, id, old);
     if (present && sameState) {
+      this.store.putBundle(snapshot.bundle);
       return this.store.transaction(() => {
         this.assertCurrent(old);
+        this.store.bindSnapshot(old);
         // Content was hashed before acquiring the writer lock. Protocol writers
         // replace generations, so only identity and the owned link need rechecking.
         this.verifyLink(old);
@@ -432,6 +465,7 @@ export class Projections {
       if (changing) this.assertReplacementOwner(changing, project);
       if (existing) this.verifyForSync(existing);
       else this.assertVacant(path);
+      this.store.bindSnapshot(record);
       const link = join(root, `.skillplane-link-${randomUUID()}`);
       symlinkSync(relative(root, generation), link, "dir");
       renameSync(link, path);

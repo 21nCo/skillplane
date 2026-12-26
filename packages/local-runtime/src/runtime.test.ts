@@ -407,6 +407,18 @@ describe("projection ownership, policies and interruption recovery", () => {
       expect(final.version.id).toBe(updated.versionId);
     },
   );
+  it("returns the exact UTF-8 bytes of a newer skill with a BOM", async () => {
+    const { runtime, provider, project } = fixture();
+    const initial = await provider.create(create);
+    const record = requireValue((await runtime.sync(project))[0]);
+    const text = "\uFEFFRead changes carefully.";
+    await amend(provider, initial, text);
+    const result = await runtime.resolve(record.id);
+    expect(result.instructions).toBe(text);
+    expect(
+      readFileSync(join(requireValue(result.resourceDirectory), "SKILL.md"), "utf8"),
+    ).toBe(text);
+  });
   it("delivers newer trusted content and schedules refresh without mixing old assets", async () => {
     const { runtime, provider, project } = fixture();
     const initial = await provider.create(create);

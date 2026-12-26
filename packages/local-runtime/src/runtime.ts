@@ -4,7 +4,12 @@ import { basename, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { bundleEntrypoint, bundleKind, canonicalizeBundle } from "@skillplane/storage";
-import { type LocalStore } from "./store.js";
+import {
+  assertCachedDigest,
+  cacheKey,
+  type CachedSnapshot,
+  type LocalStore,
+} from "./store.js";
 import { Profiles } from "./profiles.js";
 import { LocalWorkspaceProvider } from "./local-provider.js";
 import { CloudWorkspaceProvider } from "./cloud-provider.js";
@@ -14,7 +19,7 @@ import {
   InstructionProjections,
   Projections,
   assertProjectionSupported,
-  assertSnapshotInventory,
+  verifyResolvedFiles,
   type ArtifactIdentity,
   type InstructionAdoption,
   type InstructionBackup,
@@ -25,7 +30,7 @@ import {
   type ProjectionRecord,
 } from "./projections.js";
 import { UsageQueue } from "./analytics.js";
-import { inventory, readSafe, writeAtomic, safeDirectory } from "./files.js";
+import { readSafe, writeAtomic, safeDirectory } from "./files.js";
 import { trustEnvelope, trustExpands } from "./trust.js";
 import {
   assertSelectedVersion,
@@ -48,25 +53,7 @@ import {
   type AmendRequest,
   type InstructionTarget,
 } from "./contracts.js";
-type CachedSnapshot = Omit<Snapshot, "bundle"> & {
-  digest: string;
-};
 type CatalogEntry = Awaited<ReturnType<Runtime["catalog"]>>[number];
-
-function cacheKey(workspace: WorkspaceRef, skillId: string, versionId: string): string {
-  return `cache:${workspaceKey(workspace)}:${skillId}:${versionId}`;
-}
-
-function assertCachedDigest(store: LocalStore, key: string, version: VersionInfo): void {
-  const cached = store.get<CachedSnapshot>(key);
-  if (
-    cached &&
-    (cached.version.id !== version.id ||
-      cached.version.digest !== version.digest ||
-      cached.digest !== version.digest)
-  )
-    throw new RuntimeError("DIGEST_MISMATCH");
-}
 
 // Remember each installed version even if its cache entry was removed. Targets
 // in the same sync must also agree before any of them can be installed.
@@ -366,17 +353,9 @@ export class Runtime {
     this.recordCache(snapshot);
   }
   private recordCache(snapshot: Snapshot): void {
-    const key = cacheKey(snapshot.workspace, snapshot.skill.id, snapshot.version.id);
-    const cached: CachedSnapshot = {
-      workspace: snapshot.workspace,
-      skill: snapshot.skill,
-      version: snapshot.version,
-      digest: snapshot.bundle.digest,
-    };
-    this.store.transaction(() => {
-      assertCachedDigest(this.store, key, snapshot.version);
-      this.store.set(key, cached);
-    });
+    this.store.transaction(() =>
+      this.store.bindSnapshot({ ...snapshot, digest: snapshot.bundle.digest }),
+    );
   }
   async sync(project: string): Promise<ProjectionRecord[]> {
     return (await this.syncTargets(project)).projections;
@@ -1117,7 +1096,6 @@ export class Runtime {
       checkVersion(snapshot.workspace, snapshot.skill.id, snapshot.version);
     for (const { target, item, snapshot } of plans) {
       records.push(this.projections.sync(snapshot, target, project, item.name));
-      this.cache(snapshot);
     }
     const installed = new Set(records.map((record) => record.id));
     for (const id of previous) {
@@ -1301,7 +1279,7 @@ export class Runtime {
       for (const [path, bytes] of snapshot.bundle.files)
         writeAtomic(join(resourceDirectory, path), bytes);
       if (process.platform === "darwin")
-        assertSnapshotInventory(snapshot.bundle, inventory(resourceDirectory));
+        verifyResolvedFiles(snapshot.bundle, resourceDirectory);
     }
     this.recordCache(snapshot);
     if (!same)
@@ -1338,7 +1316,7 @@ export class Runtime {
       ...(same
         ? {}
         : {
-            instructions: new TextDecoder().decode(
+            instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
               snapshot.bundle.files.get("SKILL.md"),
             ),
             resourceDirectory: requireValue(resourceDirectory),
@@ -1493,7 +1471,7 @@ export class Runtime {
       description: bundle.skill.description,
       tags: bundle.skill.tags,
       visibility: "private",
-      instructions: new TextDecoder().decode(bundle.files.get(entrypoint)),
+      instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bundle.files.get(entrypoint)),
       assets: [...bundle.files]
         .filter(
           ([p]) =>

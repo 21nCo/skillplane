@@ -9,7 +9,40 @@ import {
   type CanonicalBundle,
 } from "@skillplane/storage";
 import { safeDirectory, readSafe, writeAtomic, hash } from "./files.js";
-import { RuntimeError } from "./contracts.js";
+import {
+  RuntimeError,
+  workspaceKey,
+  type Snapshot,
+  type VersionInfo,
+  type WorkspaceRef,
+} from "./contracts.js";
+
+export type CachedSnapshot = Omit<Snapshot, "bundle"> & {
+  digest: string;
+};
+
+export function cacheKey(
+  workspace: WorkspaceRef,
+  skillId: string,
+  versionId: string,
+): string {
+  return `cache:${workspaceKey(workspace)}:${skillId}:${versionId}`;
+}
+
+export function assertCachedDigest(
+  store: LocalStore,
+  key: string,
+  version: VersionInfo,
+): void {
+  const cached = store.get<CachedSnapshot>(key);
+  if (
+    cached &&
+    (cached.version.id !== version.id ||
+      cached.version.digest !== version.digest ||
+      cached.digest !== version.digest)
+  )
+    throw new RuntimeError("DIGEST_MISMATCH");
+}
 
 export class LocalStore {
   readonly db: DatabaseSync;
@@ -70,6 +103,13 @@ export class LocalStore {
       .prepare("SELECT key,value FROM kv WHERE substr(key,1,?)=? ORDER BY key")
       .all(prefix.length, prefix)
       .map((r) => [String(r.key), JSON.parse(String(r.value)) as T]);
+  }
+  /** Bind a verified snapshot inside the caller's write transaction. */
+  bindSnapshot({ workspace, skill, version, digest }: CachedSnapshot): void {
+    const key = cacheKey(workspace, skill.id, version.id);
+    if (digest !== version.digest) throw new RuntimeError("DIGEST_MISMATCH");
+    assertCachedDigest(this, key, version);
+    this.set(key, { workspace, skill, version, digest });
   }
   transaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");

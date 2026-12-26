@@ -18,6 +18,8 @@ import { hash } from "./files.js";
 import {
   assertProjectionSupported,
   assertSnapshotInventory,
+  verifyResolvedFiles,
+  Projections,
   CloudWorkspaceProvider,
   LocalWorkspaceProvider,
   LocalStore,
@@ -491,7 +493,8 @@ describe("immutable cloud archive reads", () => {
   it.each(["digest", "semanticVersion", "createdAt", "state"])(
     "rejects conflicting %s before an asset outage can trigger cache fallback",
     async (field) => {
-      const { runtime, project, calls, transport, original } = await publishedFixture(0);
+      const { runtime, project, calls, transport, original } =
+        await publishedFixture(0);
       const record = requireValue((await runtime.sync(project))[0]);
       calls.length = 0;
       const call = transport.call.bind(transport);
@@ -589,6 +592,41 @@ describe("immutable cloud archive reads", () => {
     );
   });
 
+  it("checks the cached digest again before swapping the projection", async () => {
+    const { project, store, cloud, original, cacheKey, runtime } =
+      await publishedFixture(0);
+    const snapshot = await cloud.retrieve(original.skill.id);
+    const racing = new Projections(store, (point) => {
+      if (point === "before-swap")
+        runtime.observeRead({ ...original, workspace: cloud.workspace }, "test");
+    });
+    const target = requireValue(runtime.project(project).targets[0]);
+    expect(() => racing.sync(snapshot, target, project)).toThrow("DIGEST_MISMATCH");
+    expect(store.get(cacheKey)).toMatchObject({ digest: original.bundle.digest });
+    expect(store.entries("projection:")).toEqual([]);
+    expect(existsSync(join(project, "out", snapshot.skill.slug))).toBe(false);
+  });
+
+  it("accepts decomposed listings and ignores unrelated files during resolve", async () => {
+    const { bundle, project } = await publishedFixture(0, {
+      ...request,
+      assets: [{ path: "assets/café.txt", content: "one" }],
+    });
+    const files = Object.fromEntries(
+      bundle.manifest.files.map((file) => [file.path.normalize("NFD"), file.sha256]),
+    );
+    assertSnapshotInventory(bundle, files);
+    files["assets/café.txt"] = hash("one");
+    expect(() => assertSnapshotInventory(bundle, files)).toThrow("PROJECTION_DIVERGED");
+    mkdirSync(join(project, "assets"));
+    for (const [path, bytes] of bundle.files) writeFileSync(join(project, path), bytes);
+    writeFileSync(join(project, "assets", ".skillplane-write-test"), "temporary");
+    writeFileSync(join(project, ".DS_Store"), "unrelated");
+    verifyResolvedFiles(bundle, project);
+    writeFileSync(join(project, "assets", "café.txt"), "changed");
+    expect(() => verifyResolvedFiles(bundle, project)).toThrow("PROJECTION_DIVERGED");
+  });
+
   it("checks the selected history entry on sync and live reads", async () => {
     const { runtime, store, project, cloud, version, cacheKey } =
       await publishedFixture(0);
@@ -623,8 +661,14 @@ describe("immutable cloud archive reads", () => {
     "skill.json",
     "digest",
   ])("refuses a mismatched %s before caching or projecting", async (fault) => {
-    const { runtime, store, project, transport, bundle, version: published } =
-      await publishedFixture(0);
+    const {
+      runtime,
+      store,
+      project,
+      transport,
+      bundle,
+      version: published,
+    } = await publishedFixture(0);
     // Publish the same incorrect digest consistently in every response.
     if (fault === "digest") {
       published.digest = `sha256:${"0".repeat(64)}`;

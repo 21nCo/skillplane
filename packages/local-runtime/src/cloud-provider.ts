@@ -363,11 +363,7 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
       throw new RuntimeError("ASSET_TOO_LARGE");
     const instructions = Buffer.from(output.instructions);
     const entry = output.files.find((file) => file.path === entrypoint);
-    if (
-      !entry ||
-      instructions.length !== entry.byteSize ||
-      hash(instructions) !== entry.sha256
-    )
+    if (instructions.length !== entry?.byteSize || hash(instructions) !== entry.sha256)
       throw new RuntimeError("DIGEST_MISMATCH");
     const files = new Map<string, Uint8Array>([[entrypoint, instructions]]);
     for (const descriptor of output.files) {
