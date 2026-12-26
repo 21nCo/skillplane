@@ -106,7 +106,23 @@ function titleAfter(text, destinationEnd) {
   const start = titleSpacing.lastIndex;
   linkTitle.lastIndex = start;
   const title = linkTitle.exec(text)?.[0];
-  if (title === undefined || /\r?\n[ \t]*\r?\n/.test(title)) return null;
+  // A multiline title cannot consume an interrupting block in the next paragraph.
+  if (
+    title === undefined ||
+    title
+      .split(/\r?\n/)
+      .slice(1)
+      .some(
+        (line) =>
+          endsParagraph(line) ||
+          blockQuote.test(line) ||
+          listItem.test(line) ||
+          openingComment.test(line) ||
+          fenceOpenedBy(line, false) ||
+          /^ {0,3}(?:=+|--)[ \t]*$/.test(line),
+      )
+  )
+    return null;
   return { text: title, end: start + title.length };
 }
 
@@ -139,10 +155,13 @@ function takeReferenceDefinitions(text, urls, literal) {
     const [, line] = match;
     const quote = blockQuote.test(line);
     const startsQuote = quote && !inQuote;
-    inQuote = quote;
+    // A lazy continuation can omit ">" without ending the quoted paragraph.
+    inQuote =
+      quote || (inQuote && !canStart && !endsParagraph(line) && !listItem.test(line));
     if (match.index < titleEnd) return "";
     const block = literalBlock(line, inList);
     if (block !== null) {
+      inQuote = false;
       if (block === "opens") inList = isInItem(line, inList);
       canStart = true;
       titleCanFollow = false;

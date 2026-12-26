@@ -242,15 +242,17 @@ for (const [form, markdown, expected] of [
     `[guide](${guide} "see <${other}.>")`,
     [guide, other],
   ],
+  ["a URL in a definition title", `[guide]: ${guide} "see ${other}"`, [guide, other]],
+  ["a multiline definition title", `[guide]: ${guide}_ "first\nsecond"`, [`${guide}_`]],
   [
-    "a URL in a definition title",
-    `[guide]: ${guide} "see ${other}"`,
-    [guide, other],
+    "a heading that interrupts an apparent definition title",
+    `[guide]: /local "title\n# <${guide}_>\nend"`,
+    [`${guide}_`],
   ],
   [
-    "a multiline definition title",
-    `[guide]: ${guide}_ "first\nsecond"`,
-    [`${guide}_`],
+    "a code span across a lazy blockquote continuation",
+    `> Run \`a\nlazy\n> <${guide}.> b\` now`,
+    [guide],
   ],
   [
     "backticks across a paragraph and a blockquote",
@@ -282,13 +284,11 @@ for (const [kind, separator] of [
 for (const fence of ["~~~", "```"]) {
   test(`an over-indented ${fence} marker stays inside the fence`, () => {
     const opening = `${fence}\n    ${fence}`;
-    assert.deepEqual(
-      failingLinks([], `${opening}\n${fence}\n<${guide}_>`),
-      [`${guide}_`],
-    );
-    assert.deepEqual(
-      failingLinks([], `${opening}\n[guide]: ${guide}_\n${fence}`),
-      [guide],
-    );
+    assert.deepEqual(failingLinks([], `${opening}\n${fence}\n<${guide}_>`), [
+      `${guide}_`,
+    ]);
+    assert.deepEqual(failingLinks([], `${opening}\n[guide]: ${guide}_\n${fence}`), [
+      guide,
+    ]);
   });
 }
