@@ -245,6 +245,11 @@ for (const [form, markdown, expected] of [
   ["a URL in a definition title", `[guide]: ${guide} "see ${other}"`, [guide, other]],
   ["a multiline definition title", `[guide]: ${guide}_ "first\nsecond"`, [`${guide}_`]],
   [
+    "an HTML block that interrupts an apparent definition title",
+    `[guide]: /local "title\n<pre></pre>\n<${guide}_>\nend"`,
+    [`${guide}_`],
+  ],
+  [
     "a heading that interrupts an apparent definition title",
     `[guide]: /local "title\n# <${guide}_>\nend"`,
     [`${guide}_`],

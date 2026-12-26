@@ -30,6 +30,9 @@ const linkTitle = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)/y;
 // A fence can open on the line of its list marker.
 const itemMarkers = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/;
 const openingFence = /^(?:`{3,}(?!.*`)|~{3,})/;
+// HTML blocks that, like comments and fences, interrupt an open paragraph.
+const htmlInterrupt =
+  /^ {0,3}(?:<\?|<![A-Z]|<!\[CDATA\[|<(?:script|pre|style|textarea)(?=[ \t>]|$)|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$))/i;
 const openingComment = /^ {0,3}<!--/;
 const indentedCode = /^(?: {4}| {0,3}\t)[ \t]*\S/;
 const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/;
@@ -118,6 +121,7 @@ function titleAfter(text, destinationEnd) {
           blockQuote.test(line) ||
           listItem.test(line) ||
           openingComment.test(line) ||
+          htmlInterrupt.test(line) ||
           fenceOpenedBy(line, false) ||
           /^ {0,3}(?:=+|--)[ \t]*$/.test(line),
       )
