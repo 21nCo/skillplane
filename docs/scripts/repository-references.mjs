@@ -242,12 +242,28 @@ function takeAngleBracketLinks(paragraph, urls) {
   return rest + paragraph.slice(index);
 }
 
+/** Only a closing bracket paired with an unescaped opener can introduce a title. */
+function linkLabelEnds(markdown) {
+  const ends = new Set();
+  let depth = 0;
+  for (const { 0: token, index } of markdown.matchAll(/\\.|\[|\]|\r?\n[ \t]*\r?\n/g)) {
+    if (token.startsWith("\\")) continue;
+    if (token === "[") depth += 1;
+    else if (token === "]") {
+      if (depth && markdown[index + 1] === "(") ends.add(index);
+      if (depth) depth -= 1;
+    } else depth = 0;
+  }
+  return ends;
+}
+
 /**
  * Every http(s) URL in a Markdown document. The destinations of inline links, `](url)` and
  * `](<url>)`, angle-bracket links and reference definitions are kept exactly (balanced
  * parentheses and trailing punctuation included); bare URLs are trimmed like GFM autolinks.
  */
 export function markdownUrls(markdown) {
+  const labelEnds = linkLabelEnds(markdown);
   const urls = [];
   const literal = [];
   let rest = "";
@@ -270,7 +286,9 @@ export function markdownUrls(markdown) {
     }
     const destination = markdown.slice(start, end);
     const destinationEnd = angled ? end + 1 : end;
-    const title = titleAfter(markdown, destinationEnd);
+    const title = labelEnds.has(match.index)
+      ? titleAfter(markdown, destinationEnd)
+      : null;
     const hasTitle = title && /^[ \t\r\n]*\)/.test(markdown.slice(title.end));
     const exact = /^https?:\/\//.test(destination);
     if (!exact && !hasTitle) continue;

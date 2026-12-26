@@ -233,6 +233,21 @@ const other = new URL("other", guide).href;
 
 for (const [form, markdown, expected] of [
   [
+    "an escaped opening bracket before a title-shaped phrase",
+    `\\[guide](/local "see <${guide}_>")`,
+    [`${guide}_`],
+  ],
+  [
+    "an unmatched closing bracket after a completed link label",
+    `[x](/page) guide](/local "see <${guide}_>")`,
+    [`${guide}_`],
+  ],
+  [
+    "a nested label and an escaped closing bracket",
+    `[a [guide] \\]](/local "see <${guide}_>")`,
+    [guide],
+  ],
+  [
     "a comment after a definition-shaped line",
     `[guide]: ${guide}. <!-- note -->`,
     [guide],
