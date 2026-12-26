@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { backgroundSync } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
 import { readFileSync, realpathSync } from "node:fs";
@@ -84,6 +85,9 @@ const commandHelp = new Map([
                                        and instruction files (never overwrites a file
                                        Skillplane did not write or that was hand-edited)`,
   ],
+  ["sync enable", "  sync enable                          Enable macOS background skill sync every 30 minutes"],
+  ["sync status", "  sync status                          Show the login agent and its last 20 runs"],
+  ["sync disable", "  sync disable                         Stop background sync and keep installed skills"],
   ["resolve", "  resolve PROJECTION_ID [--live-only|--cache-only] [--agent PRODUCT]"],
   [
     "approve-trust",
@@ -409,6 +413,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         );
         break;
       case "sync": {
+        if (rest.length) {
+          if (rest.length !== 1 || flags.size || target || gitExport)
+            throw new RuntimeError("ARGUMENT_INVALID");
+          result = await backgroundSync(runtime, project, required(0));
+          break;
+        }
         const synced = await runtime.syncTargets(project);
         // Instruction records carry kind "instructions"; skill records keep
         // their shape. Adopted targets awaiting publication follow, with state

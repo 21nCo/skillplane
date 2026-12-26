@@ -30,7 +30,7 @@ import {
   type ProjectionRecord,
 } from "./projections.js";
 import { UsageQueue } from "./analytics.js";
-import { readSafe, writeAtomic, safeDirectory } from "./files.js";
+import { hash, readSafe, writeAtomic, safeDirectory } from "./files.js";
 import { trustEnvelope, trustExpands } from "./trust.js";
 import {
   assertSelectedVersion,
@@ -1020,7 +1020,7 @@ export class Runtime {
     return { uninstalled: id, ...result };
   }
   /** Syncs skill projections and instruction files configured by the project. */
-  async syncTargets(project: string): Promise<{
+  async syncTargets(project: string, backgroundConfig?: string): Promise<{
     projections: ProjectionRecord[];
     instructions: InstructionRecord[];
     /** Adopted targets left as they are until their draft is published. */
@@ -1034,7 +1034,23 @@ export class Runtime {
     };
     this.applyUnconfigurations();
     const context = this.project(project);
+    if (backgroundConfig !== undefined && hash(JSON.stringify(context)) !== backgroundConfig)
+      throw new RuntimeError("BACKGROUND_CONFIG_CHANGED");
     const catalog = await this.catalog(context);
+    if (backgroundConfig !== undefined) {
+      // A revoked, renamed or partially returned catalog must not remove an installation.
+      const byName = new Map(catalog.map((item) => [item.name, item]));
+      for (const target of context.targets)
+        for (const name of target.skills ?? [])
+          if (!byName.has(name)) throw new RuntimeError("BACKGROUND_SKILL_MISSING");
+      for (const id of this.projections.projectIds(project)) {
+        const record = this.projections.get(id);
+        const source = byName.get(record.name);
+        if (!source || source.skillId !== record.skill.id ||
+          workspaceKey(source.provider.workspace) !== workspaceKey(record.workspace))
+          throw new RuntimeError("BACKGROUND_SOURCE_CHANGED");
+      }
+    }
     const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.

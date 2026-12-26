@@ -142,6 +142,30 @@ Global options:
 
 Run `skillplane --help` for the authoritative command summary.
 
+## Background skill sync on macOS
+
+Run these commands from the configured project with the same runtime home you
+use for foreground sync. Use a stable installation of Node and the CLI.
+
+```sh
+skillplane sync enable
+skillplane sync status
+skillplane sync disable
+```
+
+Enable installs a per-user launchd agent. It checks immediately, at login and
+every 30 minutes while logged in. You can close the terminal. The agent runs
+the normal skill sync without executing skill scripts. Omit the target’s
+`skills` list to discover the visible catalog, or list the names to limit it.
+Projects containing instruction file targets require foreground sync.
+
+Status shows registration and the last 20 local results. Successful registration
+alone does not mean a sync completed. For a trust request, review the pending
+digest with `skillplane doctor` and use the approval steps below. A missing
+selected skill, a changed source identity or a changed project stops automatic
+refresh. Disable and enable again to accept new project settings or a new
+Node or CLI path. Disabling keeps the installed skills and their cached versions.
+
 ## Trust and recovery
 
 Skillplane projects self-contained, immutable generations. Permission-expanding

@@ -1,0 +1,156 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { RuntimeError, requireValue } from "./contracts.js";
+import { hash, readSafe, safeDirectory, writeAtomic } from "./files.js";
+import type { Runtime } from "./runtime.js";
+
+const interval = 1800;
+type Job = { plist: string; config: string };
+type Run = { time: string; result: string; projections?: number };
+type Controller = (
+  action: "print" | "bootstrap" | "bootout",
+  target: string,
+  file?: string,
+) => boolean;
+
+function xml(s: string): string {
+  if (Array.from(s).some((char) => char.charCodeAt(0) < 32))
+    throw new RuntimeError("BACKGROUND_PATH_INVALID");
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/** Fixed executable and arguments. Neither a shell nor a credential enters the plist. */
+function manifest(label: string, args: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>${label}</string>
+<key>ProgramArguments</key><array>
+${args.map((s) => "<string>" + xml(s) + "</string>").join("\n")}
+</array>
+<key>StartInterval</key><integer>${interval}</integer>
+<key>RunAtLoad</key><true/>
+<key>ProcessType</key><string>Background</string>
+</dict></plist>
+`;
+}
+
+const launchctl: Controller = (action, target, file) => {
+  const child = spawnSync("/bin/launchctl", [action, target, ...(file ? [file] : [])], {
+    stdio: "ignore",
+    timeout: 15000,
+  });
+  if (child.status === 0) return true;
+  if (action === "print" && child.status === 113) return false;
+  throw new RuntimeError("LAUNCHCTL_FAILED", "launchctl " + action + " failed");
+};
+
+export function macAgent() {
+  if (process.platform !== "darwin" || !process.getuid || process.getuid() === 0)
+    throw new RuntimeError("BACKGROUND_REQUIRES_MACOS_USER");
+  return {
+    domain: "gui/" + process.getuid(),
+    directory: join(homedir(), "Library", "LaunchAgents"),
+    cli: realpathSync(requireValue(process.argv[1])),
+    control: launchctl,
+  };
+}
+
+/** One login agent per runtime home and project, independently of the active shell. */
+export async function backgroundSync(
+  runtime: Runtime,
+  project: string,
+  action: string,
+  agent = macAgent(),
+) {
+  const { store } = runtime;
+  project = resolve(project);
+  const label =
+    "dev.skillplane.sync." + hash(JSON.stringify([store.root, project])).slice(0, 32);
+  const service = agent.domain + "/" + label;
+  const path = join(agent.directory, label + ".plist");
+  const key = "background:" + label;
+  const logKey = "runs:" + label;
+  const history = () => store.get<Run[]>(logKey) ?? [];
+  function log(run: Run) {
+    store.transaction(() => store.set(logKey, [run, ...history()].slice(0, 20)));
+    return run;
+  }
+  if (action === "scheduled") {
+    const time = new Date().toISOString();
+    try {
+      const job = store.get<Job>(key);
+      if (!job) throw new RuntimeError("BACKGROUND_DISABLED");
+      const result = await runtime.syncTargets(project, job.config);
+      return log({ time, result: "ok", projections: result.projections.length });
+    } catch (error) {
+      // Server messages and raw failures can contain content. Store codes only.
+      const code =
+        error instanceof RuntimeError && /^[A-Z_]{1,64}$/.test(error.code)
+          ? error.code
+          : "SYNC_FAILED";
+      log({ time, result: code });
+      throw new RuntimeError(code);
+    }
+  }
+  if (!["enable", "status", "disable"].includes(action))
+    throw new RuntimeError("ARGUMENT_INVALID");
+  safeDirectory(dirname(path), action === "enable");
+  return store.transaction(() => {
+    const job = store.get<Job>(key);
+    let present = false;
+    try {
+      lstatSync(path);
+      present = true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+    if (present && (!job || readSafe(path).toString() !== job.plist))
+      throw new RuntimeError("BACKGROUND_AGENT_CHANGED");
+    const loaded = agent.control("print", service);
+    if (loaded && !job) throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
+    const status = (enabled: boolean, installed: boolean) => ({
+      label,
+      enabled,
+      installed,
+      intervalSeconds: interval,
+      runs: history(),
+    });
+    if (action === "status") return status(loaded, present);
+    if (action === "disable") {
+      if (loaded) agent.control("bootout", service);
+      if (present) unlinkSync(path);
+      store.delete(key);
+      return status(false, false);
+    }
+    const context = runtime.project(project);
+    if (!context.targets.length || context.instructions?.length)
+      throw new RuntimeError("BACKGROUND_SKILLS_ONLY");
+    const config = hash(JSON.stringify(context));
+    const plist = manifest(label, [
+      process.execPath,
+      agent.cli,
+      "--home",
+      store.root,
+      "--project",
+      project,
+      "sync",
+      "scheduled",
+    ]);
+    if (job && (job.config !== config || job.plist !== plist))
+      throw new RuntimeError(
+        "BACKGROUND_RECONFIGURE",
+        "Disable and re-enable to accept the new settings",
+      );
+    if (!present) writeAtomic(path, plist);
+    store.set(key, { config, plist });
+    try {
+      if (!loaded) agent.control("bootstrap", agent.domain, path);
+    } catch (e) {
+      if (!present && readSafe(path).toString() === plist) unlinkSync(path);
+      throw e;
+    }
+    return status(true, true);
+  });
+}
