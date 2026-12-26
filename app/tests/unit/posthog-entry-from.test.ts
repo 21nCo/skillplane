@@ -119,13 +119,23 @@ it.each([
   expect(location.href).toBe(cleanUrl);
   expect(history.state).toMatchObject({ "sveltekit:history": 1 });
   expect(config?.session_recording?.recordBody).toBe(false);
+  expect(config?.session_recording).toEqual({
+    blockClass: "ph-no-capture",
+    maskAllInputs: true,
+    recordBody: false,
+    maskCapturedNetworkRequestFn: expect.any(Function),
+  });
 });
 
 it("leaves the address and the replay settings alone without entry_from", async () => {
   location.href = cleanUrl;
   const { config } = await startWithRealSdk();
   expect(history.replaceState).not.toHaveBeenCalled();
-  expect(config?.session_recording).toEqual({ maskAllInputs: true });
+  expect(config?.session_recording).toEqual({
+    blockClass: "ph-no-capture",
+    maskAllInputs: true,
+    recordBody: false,
+  });
 });
 
 it("keeps the saved value on a refresh but not on a new visit", async () => {
@@ -166,11 +176,15 @@ it.each([
   const config = configure(
     explicitProductAnalyticsConfig("https://analytics.example.test"),
   );
-  const options = buildNetworkRequestOptions(config as never, { recordHeaders: true });
+  const options = buildNetworkRequestOptions(config as never, {
+    recordHeaders: true,
+    recordBody: true,
+  });
   const recorded = options.maskRequestFn?.({
     name: "https://app.example.test/api/v1/workspaces",
     requestHeaders: { [ENTRY_FROM_HEADER]: "chatgpt-ad-b" },
   } as never);
   expect(options.recordHeaders).toBe(true);
+  expect(options.recordBody).toBe(false);
   expect(recorded?.requestHeaders).toEqual({ [ENTRY_FROM_HEADER]: "redacted" });
 });
