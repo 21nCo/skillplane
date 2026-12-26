@@ -108,9 +108,13 @@ export function unrepresentableTreeProblem(
       return null;
     }
     if (existing.path === path && existing.directory && directory) return null;
-    return existing.directory !== directory
-      ? `${path} is both a file and a directory`
-      : `${existing.path} and ${path} differ only by case or Unicode normalization`;
+    if (existing.directory !== directory) {
+      if (existing.path === path) return `${path} is both a file and a directory`;
+      const filePath = directory ? existing.path : path;
+      const directoryPath = directory ? path : existing.path;
+      return `file ${filePath} and directory ${directoryPath} collide by case or Unicode normalization`;
+    }
+    return `${existing.path} and ${path} differ only by case or Unicode normalization`;
   };
   for (const path of paths) {
     const segments = path.split("/");

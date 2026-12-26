@@ -129,7 +129,7 @@ function validateTree(
   }
   const problem =
     unrepresentableTreeProblem(tree.keys()) ??
-    (platform === "win32"
+    (platform === "win32" || platform === "darwin"
       ? unrepresentableTreeProblem(tree.keys(), windowsPathCollisionKey)
       : null) ??
     [...tree.keys()]
