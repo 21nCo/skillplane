@@ -1,3 +1,4 @@
+import { accessToken } from "./oauth.js";
 import type { UsageEvent } from "./analytics.js";
 import { requireValue } from "./contracts.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -188,6 +189,7 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     >,
     readonly transport: CloudTransport,
     readonly caller: CallerDeclaration = declaredCaller(),
+    readonly serverDeclaresCaller = false,
   ) {}
   /** Connects with the credential of the profile the workspace names. */
   static fromProfiles(
@@ -204,14 +206,20 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     return new CloudWorkspaceProvider(
       workspace,
       new McpTransport(workspace.endpoint, () =>
-        profiles.secrets.get(profile.credentialRef),
+        profile.auth === "oauth"
+          ? accessToken(profiles, profile)
+          : profiles.secrets.get(profile.credentialRef),
       ),
       caller,
+      profile.auth === "oauth",
     );
   }
   private listsInstructions = true;
   private call(name: string, args: Record<string, unknown>): Promise<unknown> {
-    return this.transport.call(name, { ...args, caller: this.caller });
+    return this.transport.call(
+      name,
+      this.serverDeclaresCaller ? args : { ...args, caller: this.caller },
+    );
   }
   // Without a kind this lists skills only: skill projection, export and usage
   // membership never consider instructions documents, and skills_list keeps

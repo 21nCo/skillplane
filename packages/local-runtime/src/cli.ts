@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { login, logout } from "./oauth.js";
 import { backgroundSync } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
@@ -30,6 +31,14 @@ Global flags: --home DIR (private runtime state), --project DIR
   --                                   Treat remaining arguments as literal values`;
 const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI version";
 const commandHelp = new Map([
+  [
+    "login",
+    "  login [ALIAS]                        Sign in via browser for read-only skill access",
+  ],
+  [
+    "logout",
+    "  logout [ALIAS]                       Revoke the OAuth session and clear its credential",
+  ],
   [
     "init",
     "  init [NAME] [--target claude|codex]    Create an offline local workspace/project",
@@ -85,9 +94,18 @@ const commandHelp = new Map([
                                        and instruction files (never overwrites a file
                                        Skillplane did not write or that was hand-edited)`,
   ],
-  ["sync enable", "  sync enable                          Enable macOS background skill sync every 30 minutes"],
-  ["sync status", "  sync status                          Show the login agent and its last 20 runs"],
-  ["sync disable", "  sync disable                         Stop background sync and keep installed skills"],
+  [
+    "sync enable",
+    "  sync enable                          Enable macOS background skill sync every 30 minutes",
+  ],
+  [
+    "sync status",
+    "  sync status                          Show the login agent and its last 20 runs",
+  ],
+  [
+    "sync disable",
+    "  sync disable                         Stop background sync and keep installed skills",
+  ],
   ["resolve", "  resolve PROJECTION_ID [--live-only|--cache-only] [--agent PRODUCT]"],
   [
     "approve-trust",
@@ -263,6 +281,14 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         break;
       case "configure":
         result = runtime.configure(project, json(required(0)));
+        break;
+      case "login":
+      case "logout":
+        if (rest.length > 1) throw new RuntimeError("ARGUMENT_INVALID");
+        result = await (command === "login" ? login : logout)(
+          runtime.profiles,
+          rest[0],
+        );
         break;
       case "profile": {
         const profiles = new Profiles(store);

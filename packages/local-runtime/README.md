@@ -77,14 +77,26 @@ and remain reviewable instead of silently replacing existing content.
 
 ## Hosted workspaces
 
-Register a hosted profile by piping its bearer token from your secret manager:
+For interactive use, run `skillplane login work` on each computer and approve
+the browser prompt. Use the alias `work` in your cloud workspace configuration.
+Omitting the alias uses `default`. The CLI requests only `skills:read`, which
+follows the signed-in account's workspace memberships. Your project selects
+which workspace and skills to sync. The CLI uses a temporary loopback callback
+and PKCE, then keeps the session in macOS Keychain or Linux Secret Service.
+Background reads refresh expiring credentials without opening the browser.
+
+Run `skillplane logout work` online to revoke the session and clear its saved
+credential. If authorization expires, log out and sign in again. Logging out
+keeps local copies. Use `skillplane sync disable` to stop scheduled reads.
+
+For CI and headless automation, pipe an API key from your secret manager:
 
 ```bash
-secret-manager-command | skillplane profile add work https://mcp.skillplane.dev/mcp ACCOUNT_ID
+secret-manager-command | skillplane profile add ci https://mcp.skillplane.dev/mcp ACCOUNT_ID
 skillplane profile list
 ```
 
-Credentials pass through standard input and are stored in the operating system's
+API keys pass through standard input and are stored in the operating system's
 credential store. They are never accepted as command arguments or written to
 `skillplane.json` or the local SQLite database.
 

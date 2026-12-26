@@ -100,6 +100,7 @@ export interface AccountProfile {
   endpoint: string;
   accountId: string;
   credentialRef: string;
+  auth?: "oauth";
 }
 export class Profiles {
   constructor(
@@ -121,7 +122,9 @@ export class Profiles {
     const existing = this.store.get<AccountProfile>(`profile:${alias}`);
     if (
       existing &&
-      (existing.endpoint !== endpoint || existing.accountId !== accountId)
+      (existing.auth === "oauth" ||
+        existing.endpoint !== endpoint ||
+        existing.accountId !== accountId)
     )
       throw new RuntimeError(
         "PROFILE_IDENTITY_CONFLICT",
