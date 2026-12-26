@@ -52,12 +52,29 @@ function scratch(t) {
 }
 const vite = join(root, "packages/ui/node_modules/vite/bin/vite.js");
 
+const mitLicence = `MIT License
+
+Copyright (c) <year> Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`.replace(/\s+/g, " ");
+
 function assertPublished(output) {
   assert.deepEqual(
     readFileSync(join(output, config.spriteUrl)),
     readFileSync(join(root, target.outDir, "sprite.svg")),
   );
-  // The complete MIT text of the source file, whose own clauses are checked so that neither copy can lose one.
   const licence = readFileSync(
     join(output, dirname(config.spriteUrl), "LICENSE.txt"),
     "utf8",
@@ -66,22 +83,14 @@ function assertPublished(output) {
     licence,
     readFileSync(join(root, "packages/ui/phosphor-license.txt"), "utf8"),
   );
-  assert.match(
-    licence,
-    /Copyright \(c\) \d+ Phosphor Icons[^]*Permission is hereby granted, free of charge[^]*this permission notice shall be included[^]*WITHOUT WARRANTY OF ANY KIND/,
-  );
-  const warrantyAndLiability = [
-    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-    "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
-    "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
-    "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
-    "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
-    "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
-    "SOFTWARE.",
-  ].join(" ");
-  assert.ok(
-    licence.trimEnd().replace(/\s+/g, " ").endsWith(warrantyAndLiability),
-    "Published licence must include the full MIT warranty and liability terms",
+  // The copies could lose the same words, so the text is also compared with the whole MIT licence, in any line
+  // wrapping and with any copyright year.
+  assert.equal(
+    licence
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\(c\) \d{4} /, "(c) <year> "),
+    mitLicence,
   );
 }
 
