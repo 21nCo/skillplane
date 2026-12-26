@@ -79,7 +79,9 @@ and remain reviewable instead of silently replacing existing content.
 
 For interactive use, run `skillplane login work` on each computer and approve
 the browser prompt. Use the alias `work` in your cloud workspace configuration.
-Omitting the alias uses `default`. The CLI requests only `skills:read`, which
+Omitting the alias uses `default`. To open the sign-in link yourself, use
+`skillplane login work --no-browser` and open the link on the same computer
+within five minutes. The CLI requests only `skills:read`, which
 follows the signed-in account's workspace memberships. Your project selects
 which workspace and skills to sync. The CLI uses a temporary loopback callback
 and PKCE, then keeps the session in macOS Keychain or Linux Secret Service.

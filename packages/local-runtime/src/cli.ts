@@ -33,7 +33,7 @@ const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI v
 const commandHelp = new Map([
   [
     "login",
-    "  login [ALIAS]                        Sign in via browser for read-only skill access",
+    "  login [ALIAS] [--no-browser]         Sign in for read-only skill access or print a sign-in link",
   ],
   [
     "logout",
@@ -157,7 +157,13 @@ const commandHelp = new Map([
 ]);
 const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
-const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
+const booleanOptions = new Set([
+  "--no-browser",
+  "--live-only",
+  "--cache-only",
+  "--online",
+  "--force",
+]);
 
 /**
  * Prints usage for all commands or for the requested command or subcommand.
@@ -223,6 +229,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
 
   const [command, ...rest] = [...operands, ...literals];
   const optionCommand = operands[0];
+  if (flags.has("--no-browser") && command !== "login")
+    throw new RuntimeError("ARGUMENT_INVALID");
   if (!command || optionCommand === "help") {
     printHelp();
     return;
@@ -283,12 +291,22 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         result = runtime.configure(project, json(required(0)));
         break;
       case "login":
-      case "logout":
         if (rest.length > 1) throw new RuntimeError("ARGUMENT_INVALID");
-        result = await (command === "login" ? login : logout)(
+        result = await login(
           runtime.profiles,
           rest[0],
+          flags.has("--no-browser")
+            ? async (url) => {
+                console.error(
+                  "Open on this computer within five minutes:\n" + url.href,
+                );
+              }
+            : undefined,
         );
+        break;
+      case "logout":
+        if (rest.length > 1) throw new RuntimeError("ARGUMENT_INVALID");
+        result = await logout(runtime.profiles, rest[0]);
         break;
       case "profile": {
         const profiles = new Profiles(store);
