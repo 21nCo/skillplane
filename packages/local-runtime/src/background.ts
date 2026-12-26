@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { lstatSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { RuntimeError, requireValue } from "./contracts.js";
@@ -7,8 +7,15 @@ import { hash, readSafe, safeDirectory, writeAtomic } from "./files.js";
 import type { Runtime } from "./runtime.js";
 
 const interval = 1800;
-type Job = { plist: string; config: string };
-type Run = { time: string; result: string; projections?: number };
+interface Job {
+  plist: string;
+  config: string;
+}
+interface Run {
+  time: string;
+  result: string;
+  projections?: number;
+}
 type Controller = (
   action: "print" | "bootstrap" | "bootout",
   target: string,
@@ -29,7 +36,7 @@ function manifest(label: string, args: string[]): string {
 <key>ProgramArguments</key><array>
 ${args.map((s) => "<string>" + xml(s) + "</string>").join("\n")}
 </array>
-<key>StartInterval</key><integer>${interval}</integer>
+<key>StartInterval</key><integer>${String(interval)}</integer>
 <key>RunAtLoad</key><true/>
 <key>ProcessType</key><string>Background</string>
 </dict></plist>
@@ -50,7 +57,7 @@ export function macAgent() {
   if (process.platform !== "darwin" || !process.getuid || process.getuid() === 0)
     throw new RuntimeError("BACKGROUND_REQUIRES_MACOS_USER");
   return {
-    domain: "gui/" + process.getuid(),
+    domain: "gui/" + String(process.getuid()),
     directory: join(homedir(), "Library", "LaunchAgents"),
     cli: realpathSync(requireValue(process.argv[1])),
     control: launchctl,
@@ -106,7 +113,7 @@ export async function backgroundSync(
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
-    if (present && (!job || readSafe(path).toString() !== job.plist))
+    if (present && readSafe(path).toString() !== job?.plist)
       throw new RuntimeError("BACKGROUND_AGENT_CHANGED");
     const loaded = agent.control("print", service);
     if (loaded && !job) throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
