@@ -101,10 +101,47 @@ export function normalizeBundlePath(
   return withoutDirectorySuffix;
 }
 
+/** The key two paths share when they differ only by case or Unicode normalization. */
 export function bundlePathCollisionKey(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
 
+/**
+ * The key two paths share when Windows may store them under one name. NTFS
+ * compares names by their uppercase forms, so sigma and final sigma are equal
+ * there although their lowercase forms differ. Only single-unit mappings
+ * count, since NTFS never expands a character such as sharp s.
+ */
+export function windowsPathCollisionKey(path: string): string {
+  return Array.from(bundlePathCollisionKey(path), (character) => {
+    const upper = character.toUpperCase();
+    return upper.length === character.length ? upper : character;
+  }).join("");
+}
+
+// LPT0 is included because Git for Windows refuses to add it.
+// Windows ignores ASCII spaces after a device name, but no other whitespace.
+const WINDOWS_DEVICE_NAME =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]) *$/iu;
+
+/**
+ * Whether Windows cannot store a slash-separated path under exactly its own
+ * name. A colon names an alternate data stream of another file, trailing dots
+ * and spaces are dropped, and a device name is reserved with any extension.
+ * Bundles may hold such paths; whether an export can write them depends on the
+ * target file system.
+ */
+export function isWindowsUnwritablePath(path: string): boolean {
+  return path.split("/").some(
+    (segment) =>
+      // eslint-disable-next-line no-control-regex -- Windows forbids control characters
+      /[<>:"\\|?*\x00-\x1f]/u.test(segment) ||
+      /[. ]$/u.test(segment) ||
+      WINDOWS_DEVICE_NAME.test(segment.split(".")[0] ?? ""),
+  );
+}
+
+/** Orders paths by their UTF-8 bytes, as Git does, independent of locale. */
 export function bytewisePathCompare(left: string, right: string): number {
   const a = encoder.encode(left);
   const b = encoder.encode(right);

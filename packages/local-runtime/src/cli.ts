@@ -137,6 +137,7 @@ const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
 const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
 
+/** Prints the usage of all commands or of one, and returns false for an unknown one. */
 function printHelp(path: readonly string[] = []): boolean {
   const [command, subcommand] = path;
   const nested =
@@ -154,6 +155,10 @@ function printHelp(path: readonly string[] = []): boolean {
   return true;
 }
 
+/**
+ * Runs one command line and prints its result. Options are read only before a
+ * `--` separator, and failures are thrown for the caller to report.
+ */
 export async function main(args = process.argv.slice(2)): Promise<void> {
   const separator = args.indexOf("--");
   const options = args.slice(0, separator === -1 ? args.length : separator);

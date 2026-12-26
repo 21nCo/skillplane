@@ -70,7 +70,7 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
-// True when the server's input schema rejected an undeclared top-level argument.
+/** True when the server's input schema rejected an undeclared top-level argument. */
 export function rejectsArgument(error: unknown, property: string): boolean {
   if (!(error instanceof RuntimeError) || error.code !== "CLOUD_REQUEST_REJECTED")
     return false;
@@ -172,6 +172,7 @@ export class McpTransport implements CloudTransport {
     }
   }
 }
+/** A hosted workspace, read and changed through its MCP tools. */
 export class CloudWorkspaceProvider implements WorkspaceProvider {
   constructor(
     readonly workspace: Extract<
@@ -183,6 +184,7 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     readonly transport: CloudTransport,
     readonly caller: CallerDeclaration = declaredCaller(),
   ) {}
+  /** Connects with the credential of the profile the workspace names. */
   static fromProfiles(
     workspace: Extract<
       WorkspaceRef,
@@ -223,8 +225,10 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
       return [];
     }
   }
-  // Every active skill the credential can read, in any visibility; the listing
-  // reports each skill's current published version.
+  /**
+   * Every active skill the credential can read, in any visibility; the listing
+   * reports each skill's current published version.
+   */
   async publishedSkills(): Promise<PublishedSkill[]> {
     return (await this.listed("skill")).flatMap((s) =>
       s.archivedAt === null && s.currentVersion
@@ -239,6 +243,7 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
         : [],
     );
   }
+  /** Lists one kind, reduced to the fields every provider reports. */
   private async listKind(kind: SkillInfo["kind"]): Promise<SkillInfo[]> {
     return (await this.listed(kind)).map((s) => ({
       id: s.id,
@@ -248,6 +253,10 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
       kind: s.kind ?? ("skill" as const),
     }));
   }
+  /**
+   * Reads every page of the workspace's listing, and fails on an entry of
+   * another workspace or kind or on a repeated cursor.
+   */
   private async listed(kind: SkillInfo["kind"]): Promise<SkillsListOutput["skills"]> {
     const items: SkillsListOutput["skills"] = [];
     let cursor: string | null = null;

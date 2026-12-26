@@ -391,6 +391,62 @@ describe("skillplane export --git", () => {
     }
   });
 
+  it("refuses paths Windows cannot write only on Windows, before touching the target", async () => {
+    const { base, provider } = await workspace();
+    const tree = await workspaceRepository(provider);
+    const cases = [
+      ["x", "skills/x/assets/report.txt:notes"],
+      ["con", "skills/con/SKILL.md"],
+      ["x", "skills/x/assets/aux.txt"],
+    ] as const;
+    const occupied = join(base, "occupied");
+    mkdirSync(occupied);
+    writeFileSync(join(occupied, "README.md"), "x");
+    for (const [index, [slug, path]] of cases.entries()) {
+      const input = new Map([...tree, [path, new TextEncoder().encode("x")]]);
+      const out = join(base, `windows-${String(index)}`);
+      expect(() => writeWorkspaceRepository(out, input, false, "win32")).toThrow(
+        expect.objectContaining({
+          code: "EXPORT_INVALID",
+          message: `Skill ${slug} cannot be exported because Windows cannot write ${path}`,
+        }),
+      );
+      expect(existsSync(out)).toBe(false);
+      // The occupied target is refused only after the tree is accepted, so
+      // this holds on a host whose file system cannot store these names.
+      expect(() => writeWorkspaceRepository(occupied, input, false, "linux")).toThrow(
+        expect.objectContaining({ code: "EXPORT_EXISTS" }),
+      );
+    }
+    const out = join(base, "windows-writable");
+    writeWorkspaceRepository(out, tree, false, "win32");
+    expect(files(out)).toEqual([...tree.keys()]);
+  });
+
+  it("refuses directories Windows would merge, before touching the target", async () => {
+    const { base, provider } = await workspace();
+    const input = new Map([
+      ...(await workspaceRepository(provider)),
+      ["skills/x/assets/\u03c3/a.txt", new TextEncoder().encode("a")] as const,
+      ["skills/x/assets/\u03c2/b.txt", new TextEncoder().encode("b")] as const,
+    ]);
+    const out = join(base, "windows-merged");
+    expect(() => writeWorkspaceRepository(out, input, false, "win32")).toThrow(
+      expect.objectContaining({
+        code: "EXPORT_INVALID",
+        message:
+          "Export cannot be written because skills/x/assets/\u03c3 and skills/x/assets/\u03c2 differ only by case or Unicode normalization",
+      }),
+    );
+    expect(existsSync(out)).toBe(false);
+    const occupied = join(base, "occupied");
+    mkdirSync(occupied);
+    writeFileSync(join(occupied, "README.md"), "x");
+    expect(() => writeWorkspaceRepository(occupied, input, false, "linux")).toThrow(
+      expect.objectContaining({ code: "EXPORT_EXISTS" }),
+    );
+  });
+
   it("refuses to export skills that would not read back unchanged through Git and the importer", async () => {
     // Every fixture is committed to its own repository with real Git, which
     // can exceed the default timeout when the whole suite runs in parallel.
