@@ -58,7 +58,7 @@ async function authorize(open: (url: URL) => Promise<void>): Promise<Session> {
     const address = server.address();
     if (!address || typeof address === "string")
       throw new RuntimeError("LOGIN_CALLBACK_UNAVAILABLE");
-    const host = "127.0.0.1:" + address.port;
+    const host = "127.0.0.1:" + String(address.port);
     const redirectUrl = "http://" + host + "/callback";
     const provider = new McpFnOAuthClientProvider({
       redirectUrl,

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ const endpoint = "https://mcp.skillplane.dev/mcp";
 const browserFetch = globalThis.fetch;
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "skillplane-oauth-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "skillplane-oauth-"));
   const store = new LocalStore(root);
   const secrets = new Map<string, string>();
   const profiles = new Profiles(store, {
