@@ -44,6 +44,7 @@ test("every icon named in the app and the UI kit is in the config", () => {
 
 // Builds a one-page site in a scratch folder with each workspace's own build config. The checkout's files and build
 // output stay untouched, so builds can run next to this test.
+// Folder links in it are junctions, which Windows creates without extra privileges; other systems ignore the type.
 function scratch(t) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-icons-test-")));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -56,9 +57,18 @@ function assertPublished(output) {
     readFileSync(join(output, config.spriteUrl)),
     readFileSync(join(root, target.outDir, "sprite.svg")),
   );
+  // The complete MIT text of the source file, whose own clauses are checked so that neither copy can lose one.
+  const licence = readFileSync(
+    join(output, dirname(config.spriteUrl), "LICENSE.txt"),
+    "utf8",
+  );
+  assert.equal(
+    licence,
+    readFileSync(join(root, "packages/ui/phosphor-license.txt"), "utf8"),
+  );
   assert.match(
-    readFileSync(join(output, dirname(config.spriteUrl), "LICENSE.txt"), "utf8"),
-    /Copyright \(c\) \d+ Phosphor Icons[^]*this permission notice shall be included/,
+    licence,
+    /Copyright \(c\) \d+ Phosphor Icons[^]*Permission is hereby granted, free of charge[^]*this permission notice shall be included[^]*WITHOUT WARRANTY OF ANY KIND/,
   );
 }
 
@@ -78,7 +88,7 @@ test("the workbench build publishes the sprite and its licence", (t) => {
 
 test("@skillplane/ui/icons exports the component, which renders from the sprite", (t) => {
   const folder = scratch(t);
-  symlinkSync(join(root, "app/node_modules"), join(folder, "node_modules"));
+  symlinkSync(join(root, "app/node_modules"), join(folder, "node_modules"), "junction");
   writeFileSync(join(folder, "package.json"), '{ "type": "module" }');
   writeFileSync(
     join(folder, "entry.js"),
@@ -100,7 +110,7 @@ test("the app build publishes the sprite and its licence", (t) => {
   const app = join(folder, "app");
   mkdirSync(join(app, "src/routes"), { recursive: true });
   for (const path of ["packages", "deployment", "app/node_modules"])
-    symlinkSync(join(root, path), join(folder, path));
+    symlinkSync(join(root, path), join(folder, path), "junction");
   for (const file of [
     "package.json",
     "svelte.config.js",

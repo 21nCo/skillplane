@@ -40,8 +40,8 @@ catalogs:
       specifier: 0.5.1
       version: 0.5.1
     '@iconfn/cli':
-      specifier: 0.1.0
-      version: 0.1.0
+      specifier: 0.2.0
+      version: 0.2.0
     '@iconify-json/ph':
       specifier: 1.2.2
       version: 1.2.2
@@ -181,7 +181,7 @@ importers:
         version: 10.0.1(eslint@10.8.0(jiti@2.7.0))
       '@iconfn/cli':
         specifier: 'catalog:'
-        version: 0.1.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))
+        version: 0.2.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))
       '@iconify-json/ph':
         specifier: 'catalog:'
         version: 1.2.2
@@ -2180,8 +2180,8 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@iconfn/cli@0.1.0':
-    resolution: {integrity: sha512-XPNxwGgJYQUdBuiskwGG64r6CVRgeJ19MwZovGM6swoKWenNXKimY2m0FkSOLnG53yuf5ruGf6inXwa4XQ9low==}
+  '@iconfn/cli@0.2.0':
+    resolution: {integrity: sha512-ew6rQnxLmEcPPzu9EXvOqlpdMfM8IZVtybk7Z9ellrXUbSjrbRcH6BKEs4BxN6/Vn8ee9sSb1XHdwMo7dwlcYQ==}
     engines: {node: '>=18.18.0'}
     hasBin: true
     peerDependencies:
@@ -8400,7 +8400,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@iconfn/cli@0.1.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))':
+  '@iconfn/cli@0.2.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))':
     dependencies:
       '@iconify/utils': 3.1.7
       ajv: 8.20.0

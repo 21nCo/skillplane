@@ -42,7 +42,7 @@ catalog:
   "@datafn/client": 0.1.12
   "@datafn/core": 0.1.5
   "@datafn/server": 0.5.1
-  "@iconfn/cli": 0.1.0
+  "@iconfn/cli": 0.2.0
   "@iconify-json/ph": 1.2.2
   "@sveltejs/adapter-cloudflare": 7.2.9
   "@sveltejs/kit": 2.70.1
