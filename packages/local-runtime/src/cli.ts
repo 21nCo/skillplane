@@ -137,7 +137,11 @@ const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
 const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
 
-/** Prints the usage of all commands or of one, and returns false for an unknown one. */
+/**
+ * Prints usage for all commands or for the requested command or subcommand.
+ * An unknown subcommand falls back to its parent command's help. Returns
+ * false when no help entry matches.
+ */
 function printHelp(path: readonly string[] = []): boolean {
   const [command, subcommand] = path;
   const nested =
