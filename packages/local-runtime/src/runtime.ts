@@ -49,6 +49,32 @@ type CachedSnapshot = Omit<Snapshot, "bundle"> & {
   digest: string;
 };
 type CatalogEntry = Awaited<ReturnType<Runtime["catalog"]>>[number];
+
+/** Bind retrieval to the exact published version selected from version history. */
+async function retrieveSelected(
+  provider: WorkspaceProvider,
+  skillId: string,
+  selected: Snapshot["version"],
+  kind: SkillInfo["kind"],
+): Promise<Snapshot> {
+  const snapshot = await provider.retrieve(skillId, selected.id);
+  const { version, bundle } = snapshot;
+  if (
+    workspaceKey(snapshot.workspace) !== workspaceKey(provider.workspace) ||
+    snapshot.skill.id !== skillId ||
+    snapshot.skill.kind !== kind ||
+    bundleKind(bundle.skill) !== kind ||
+    version.id !== selected.id ||
+    version.state !== "published" ||
+    version.semanticVersion !== selected.semanticVersion ||
+    version.createdAt !== selected.createdAt
+  )
+    throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
+  if (version.digest !== selected.digest || bundle.digest !== selected.digest)
+    throw new RuntimeError("DIGEST_MISMATCH");
+  return snapshot;
+}
+
 /**
  * The artifact each instructions target resolved to at the project's last
  * sync, so an offline doctor can apply sync's ownership rule to a cloud
@@ -386,7 +412,12 @@ export class Runtime {
         const selected = selectVersion(versions, policySchema.parse({}));
         plans.push({
           target,
-          snapshot: await item.provider.retrieve(item.skillId, selected.id),
+          snapshot: await retrieveSelected(
+            item.provider,
+            item.skillId,
+            selected,
+            "instructions",
+          ),
           published: new Set(
             versions.filter((v) => v.state === "published").map((v) => v.id),
           ),
@@ -979,7 +1010,12 @@ export class Runtime {
           await item.provider.versions(item.skillId),
           target.policy,
         );
-        const snapshot = await item.provider.retrieve(item.skillId, selected.id);
+        const snapshot = await retrieveSelected(
+          item.provider,
+          item.skillId,
+          selected,
+          "skill",
+        );
         assertProjectionSupported(snapshot.bundle);
         plans.push({ target, item, snapshot });
       }
@@ -1025,8 +1061,8 @@ export class Runtime {
     const previous = this.projections.projectIds(project);
     const records = [];
     for (const { target, item, snapshot } of plans) {
-      this.cache(snapshot);
       records.push(this.projections.sync(snapshot, target, project, item.name));
+      this.cache(snapshot);
     }
     const installed = new Set(records.map((record) => record.id));
     for (const id of previous) {
@@ -1109,7 +1145,7 @@ export class Runtime {
           await provider.versions(record.skill.id),
           policy,
         );
-        snapshot = await provider.retrieve(record.skill.id, selected.id);
+        snapshot = await retrieveSelected(provider, record.skill.id, selected, "skill");
       } catch (error) {
         const unavailable =
           error instanceof RuntimeError &&

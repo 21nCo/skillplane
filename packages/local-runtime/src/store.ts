@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
   canonicalizeBundle,
   stableJson,
+  verifyBundleDigest,
   type CanonicalBundle,
 } from "@skillplane/storage";
 import { safeDirectory, readSafe, writeAtomic, hash } from "./files.js";
@@ -113,8 +114,9 @@ export class LocalStore {
   async bundle(digest: string): Promise<CanonicalBundle> {
     const bytes = readSafe(this.bundlePath(digest));
     if (hash(bytes) !== digest.slice(7)) throw new RuntimeError("DIGEST_MISMATCH");
-    const bundle = await canonicalizeBundle(bytes);
-    if (bundle.digest !== digest) throw new RuntimeError("DIGEST_MISMATCH");
+    const bundle = await verifyBundleDigest(await canonicalizeBundle(bytes), digest);
+    if (!bundle || !bytes.equals(bundle.bytes))
+      throw new RuntimeError("DIGEST_MISMATCH");
     return bundle;
   }
 }

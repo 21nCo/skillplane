@@ -1,6 +1,7 @@
 import { requireValue } from "./contracts.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { bundleEntrypoint } from "@skillplane/storage";
+import type { SkillRetrieveOutput } from "@skillplane/mcp-schema";
+import { hash } from "./files.js";
 import {
   CloudWorkspaceProvider,
   LocalWorkspaceProvider,
@@ -364,6 +367,202 @@ const rejection = (property: string) =>
       },
     ]),
   );
+// Change just the DOS time in each local and central header of a canonical ZIP.
+function archiveAtTime(bytes: Uint8Array, time: number) {
+  const zip = Buffer.from(bytes);
+  const end = zip.length - 22;
+  let central = zip.readUInt32LE(end + 16);
+  while (central < end) {
+    expect(zip.readUInt32LE(central)).toBe(0x02014b50);
+    const local = zip.readUInt32LE(central + 42);
+    expect(zip.readUInt32LE(local)).toBe(0x04034b50);
+    zip.writeUInt16LE(time, local + 10);
+    zip.writeUInt16LE(time, central + 12);
+    central += 46 + zip.readUInt16LE(central + 28);
+  }
+  return zip;
+}
+
+async function publishedFixture(time: number, input = request) {
+  const { local, cloud, workspace, transport, calls } = fixture();
+  onTestFinished(() => rmSync(local.store.root, { recursive: true, force: true }));
+  const { skillId, versionId } = await local.create(input);
+  const original = await local.retrieve(skillId);
+  const bytes = archiveAtTime(original.bundle.bytes, time);
+  const digest = `sha256:${hash(bytes)}` as const;
+  const manifest = { ...original.bundle.manifest, digest };
+  const bundle = { ...original.bundle, bytes, digest, manifest };
+  const version = { ...original.version, digest };
+  local.retrieve = async () => ({ ...original, version, bundle });
+  local.versions = async () => [version];
+
+  // Keep the client empty even when the server fixture uses the current ZIP.
+  const store = new LocalStore(join(local.store.root, "client"));
+  stores.push(store);
+  const runtime = new Runtime(store, () => cloud);
+  const project = join(local.store.root, "project");
+  mkdirSync(project);
+  runtime.configure(project, {
+    formatVersion: 1,
+    primary: workspace,
+    targets: [{ adapter: "generic", directory: "out" }],
+  });
+  return {
+    store,
+    runtime,
+    project,
+    cloud,
+    transport,
+    calls,
+    original,
+    bundle,
+    version,
+    cacheKey: `cache:${workspaceKey(workspace)}:${skillId}:${versionId}`,
+  };
+}
+
+describe("immutable cloud archive reads", () => {
+  it.each([0, (5 << 11) | (30 << 5)])(
+    "preserves ZIP time %i through sync, live resolution and offline reads",
+    async (time) => {
+      const { store, runtime, project, calls, original, bundle, version, cacheKey } =
+        await publishedFixture(time);
+      expect(original.bundle.digest === bundle.digest).toBe(time !== 0);
+      const record = requireValue((await runtime.sync(project))[0]);
+      expect(record.digest).toBe(bundle.digest);
+      expect(store.get(cacheKey)).toMatchObject({ digest: bundle.digest, version });
+      expect(readFileSync(store.bundlePath(bundle.digest))).toEqual(bundle.bytes);
+      expect(
+        readFileSync(join(record.path, "snapshot", "references/detail.txt"), "utf8"),
+      ).toBe("Details");
+      await expect(
+        runtime.resolve(record.id, { liveOnly: true }),
+      ).resolves.toMatchObject({ source: "live-cli", version, useEmbedded: true });
+      calls.length = 0;
+      await expect(
+        runtime.resolve(record.id, { cacheOnly: true }),
+      ).resolves.toMatchObject({ source: "cached-cli", version, useEmbedded: true });
+      expect(calls).toEqual([]);
+      const cached = await store.bundle(bundle.digest);
+      expect(cached.manifest).toEqual(bundle.manifest);
+      expect(Buffer.from(cached.bytes)).toEqual(bundle.bytes);
+      if (time === 0) {
+        expect(existsSync(store.bundlePath(original.bundle.digest))).toBe(false);
+        writeFileSync(store.bundlePath(bundle.digest), original.bundle.bytes);
+        await expect(store.bundle(bundle.digest)).rejects.toThrow("DIGEST_MISMATCH");
+      }
+    },
+  );
+
+  it("rejects a different ZIP time even with its own matching digest", async () => {
+    const { runtime, store, project, bundle } = await publishedFixture(1 << 11);
+    await expect(runtime.sync(project)).rejects.toThrow("DIGEST_MISMATCH");
+    expect(store.entries("cache:")).toEqual([]);
+    expect(store.entries("projection:")).toEqual([]);
+    store.putBundle(bundle);
+    await expect(store.bundle(bundle.digest)).rejects.toThrow("DIGEST_MISMATCH");
+  });
+
+  it("checks the selected history entry on sync and live reads", async () => {
+    const { runtime, store, project, cloud, version, cacheKey } =
+      await publishedFixture(0);
+    const listed = { ...version };
+    cloud.versions = async () => [listed];
+    listed.digest = `sha256:${"0".repeat(64)}`;
+    await expect(runtime.sync(project)).rejects.toThrow("DIGEST_MISMATCH");
+    expect(store.get(cacheKey)).toBeUndefined();
+    expect(store.entries("projection:")).toEqual([]);
+    listed.digest = version.digest;
+    listed.semanticVersion = "2.0.0";
+    await expect(runtime.sync(project)).rejects.toThrow("SNAPSHOT_IDENTITY_MISMATCH");
+    expect(store.get(cacheKey)).toBeUndefined();
+    listed.semanticVersion = version.semanticVersion;
+    const record = requireValue((await runtime.sync(project))[0]);
+    store.delete(cacheKey);
+    listed.digest = `sha256:${"0".repeat(64)}`;
+    await expect(runtime.resolve(record.id)).rejects.toThrow("DIGEST_MISMATCH");
+    expect(store.get(cacheKey)).toBeUndefined();
+  });
+
+  it.each([
+    "skill",
+    "version",
+    "entrypoint",
+    "duplicate",
+    "extra file",
+    "manifest",
+    "size",
+    "asset",
+    "asset metadata",
+    "skill.json",
+    "digest",
+  ])("refuses a mismatched %s before caching or projecting", async (fault) => {
+    const { runtime, store, project, transport, bundle, version: published } =
+      await publishedFixture(0);
+    // Publish the same incorrect digest consistently in every response.
+    if (fault === "digest") {
+      published.digest = `sha256:${"0".repeat(64)}`;
+      bundle.manifest.digest = published.digest;
+    }
+    const call = transport.call.bind(transport);
+    const json = Buffer.from(requireValue(bundle.files.get("skill.json"))).toString();
+    // Valid JSON with unchanged semantics but different bytes and a matching
+    // descriptor. Regenerating skill.json alone would hide the change.
+    const altered = json.trimEnd() + " ";
+    transport.call = async (name, args) => {
+      const result = await call(name, args);
+      if (name === "skill_asset_retrieve") {
+        if (fault === "asset") return { ...(result as object), text: "Changed" };
+        if (fault === "asset metadata")
+          return { ...(result as object), mediaType: "test/other" };
+        if (fault === "skill.json" && args.path === "skill.json")
+          return { ...(result as object), text: altered, sha256: hash(altered) };
+      }
+      if (name !== "skill_retrieve") return result;
+      const output = structuredClone(result as SkillRetrieveOutput);
+      const { version, files } = output;
+      if (fault === "skill") output.skill.id = "skill:other";
+      if (fault === "version") version.id = "version:other";
+      if (fault === "entrypoint") output.instructions = "Changed";
+      if (fault === "duplicate") files.push(requireValue(files[0]));
+      if (fault === "extra file")
+        output.files = [
+          ...files,
+          { ...requireValue(files[0]), path: "references/extra.txt" },
+        ];
+      if (fault === "manifest") version.manifest.expandedByteSize++;
+      if (fault === "size") version.byteSize++;
+      if (fault === "skill.json") {
+        requireValue(files.find((file) => file.path === "skill.json")).sha256 =
+          hash(altered);
+        version.manifest.files = files;
+      }
+      return output;
+    };
+    await expect(runtime.sync(project)).rejects.toMatchObject({
+      code: ["skill", "version"].includes(fault)
+        ? "WORKSPACE_MISMATCH"
+        : "DIGEST_MISMATCH",
+    });
+    expect(store.entries("cache:")).toEqual([]);
+    expect(store.entries("projection:")).toEqual([]);
+    expect(existsSync(store.bundlePath(bundle.digest))).toBe(false);
+    expect(existsSync(join(project, "out", request.slug))).toBe(false);
+  });
+
+  it("keeps the trust gate ahead of caching a historical skill", async () => {
+    const { runtime, store, project } = await publishedFixture(0, {
+      ...request,
+      assets: [{ path: "scripts/run.sh", content: "echo test" }],
+    });
+    await expect(runtime.sync(project)).rejects.toMatchObject({
+      code: "TRUST_APPROVAL_REQUIRED",
+    });
+    expect(store.entries("cache:")).toEqual([]);
+    expect(store.entries("projection:")).toEqual([]);
+  });
+});
+
 describe("cloud provider transport contract", () => {
   it("rebuilds an instructions document from its AGENTS.md entrypoint", async () => {
     const { local, cloud, calls, listArgs } = fixture();
