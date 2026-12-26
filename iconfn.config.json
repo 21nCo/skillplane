@@ -1,0 +1,58 @@
+{
+  "$schema": "https://raw.githubusercontent.com/21nCo/superfunctions/dev/iconfn/typescript/schema/iconfn.config.schema.json",
+  "icons": [
+    "ph:archive",
+    "ph:archive-bold",
+    "ph:archive-duotone",
+    "ph:arrow-clockwise-bold",
+    "ph:arrow-counter-clockwise-bold",
+    "ph:arrow-left-bold",
+    "ph:arrow-right-bold",
+    "ph:arrow-square-out-duotone",
+    "ph:arrows-clockwise-bold",
+    "ph:arrows-left-right-bold",
+    "ph:arrows-out-line-vertical-bold",
+    "ph:book-open-text-duotone",
+    "ph:buildings-duotone",
+    "ph:caret-down-bold",
+    "ph:caret-up-down",
+    "ph:chart-line-up-duotone",
+    "ph:check-bold",
+    "ph:check-circle-duotone",
+    "ph:check-circle-fill",
+    "ph:clock-countdown-duotone",
+    "ph:clock-counter-clockwise-bold",
+    "ph:clock-counter-clockwise-duotone",
+    "ph:clock-duotone",
+    "ph:columns-bold",
+    "ph:command-bold",
+    "ph:copy-bold",
+    "ph:cube-duotone",
+    "ph:dots-three-bold",
+    "ph:download-simple-bold",
+    "ph:envelope-open-duotone",
+    "ph:envelope-simple-duotone",
+    "ph:file-code-duotone",
+    "ph:file-duotone",
+    "ph:file-text-duotone",
+    "ph:file-zip-duotone",
+    "ph:fingerprint-duotone",
+    "ph:flask-bold",
+    "ph:folder-open-duotone",
+    "ph:funnel-duotone",
+    "ph:gauge-duotone",
+    "ph:gear",
+    "ph:git-branch-duotone"
+  ],
+  "targets": [
+    {
+      "framework": "sprite",
+      "outDir": "packages/ui/src/icons",
+      "importPath": "@skillplane/ui/icons/"
+    }
+  ],
+  "spriteUrl": "/icons/sprite.svg",
+  "check": {
+    "include": ["app/src/**/*.{ts,js,svelte}", "packages/ui/src/**/*.{ts,js,svelte}"]
+  }
+}

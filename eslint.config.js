@@ -12,6 +12,8 @@ export default tseslint.config(
       // Generated Entire agent integrations are outside the workspace TS projects.
       ".opencode/plugins/entire.ts",
       ".pi/extensions/entire/**",
+      // Written by `pnpm exec iconfn generate`.
+      "packages/ui/src/icons/**",
       "**/.svelte-kit/**",
       "**/.next/**",
       "**/.open-next/**",
