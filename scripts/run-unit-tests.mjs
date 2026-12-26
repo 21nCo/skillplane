@@ -43,6 +43,7 @@ const localRuntimeTests = spawnSync(
     "scripts/datafn-ticket-keys.test.mjs",
     "scripts/ui-kit-components.test.mjs",
     "scripts/merge-queue-workflows.test.mjs",
+    "scripts/icons-setup.test.mjs",
   ],
   {
     cwd: repoRoot,

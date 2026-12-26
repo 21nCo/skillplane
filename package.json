@@ -105,6 +105,8 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260722.1",
     "@eslint/js": "10.0.1",
+    "@iconfn/cli": "catalog:",
+    "@iconify-json/ph": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "22.20.1",
