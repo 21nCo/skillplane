@@ -834,6 +834,23 @@ function assertDirectory(path: string, recorded: DirectoryIdentity | null): void
       `${path} appeared while Skillplane was using it; nothing was changed there`,
     );
 }
+/** Refuses unless path is still that file with those bytes, or absent for null. */
+function assertFile(
+  path: string,
+  digest: string | null,
+  file: FileIdentity | null,
+): Observed {
+  const observed = observe(path, true);
+  if (
+    digest === null
+      ? observed.kind !== "absent"
+      : observed.kind !== "file" ||
+        observed.digest !== digest ||
+        !sameFile(identity(path), file)
+  )
+    throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
+  return observed;
+}
 /** The bytes and mode of a regular, singly linked instructions file. */
 function readInstruction(path: string): { bytes: Buffer; mode: number } {
   const stat = lstatSync(path);
@@ -1980,9 +1997,9 @@ export class InstructionProjections {
       if (prior && directory) this.abandon({ ...prior, directory });
       this.store.set(`${UNINSTALL_PREFIX}${id}`, marker);
       const restored = adoption?.original ?? null;
-      return { marker, backup, original, restored, prior, directory };
+      return { marker, backup, original, restored, prior, directory, file };
     });
-    const { backup, original, restored, prior, directory } = planned;
+    const { backup, original, restored, prior, directory, file: checked } = planned;
     let { marker } = planned;
     if (prior && directory)
       this.discard(this.uninstallCleanupKey(prior), prior.temp, directory);
@@ -1994,14 +2011,7 @@ export class InstructionProjections {
     /** Refuses unless the target, too, is still what the checks saw. */
     const targetUnchanged = (): Observed => {
       unchanged();
-      const observed = observe(marker.path, true);
-      if (
-        marker.observed === null
-          ? observed.kind !== "absent"
-          : observed.kind !== "file" || observed.digest !== marker.observed
-      )
-        throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
-      return observed;
+      return assertFile(marker.path, marker.observed ?? null, checked);
     };
     const replace = (point: ProjectionFault, act: () => void) => {
       progress.replacing = true;
@@ -2010,6 +2020,9 @@ export class InstructionProjections {
       // cleanup runs as for any refusal before the replacement.
       try {
         targetUnchanged();
+        // The staged file, too, must still be the one that was prepared.
+        if (point === "before-swap")
+          assertFile(marker.temp, marker.restore, marker.file ?? null);
       } catch (error) {
         progress.replacing = false;
         throw error;
@@ -2207,17 +2220,18 @@ export class InstructionProjections {
             this.abandon(current);
             return false;
           }
-          assertDirectory(parent, directory);
-          const observed = observeLinked(marker.path, current.file);
           // A restore landed only when the file the checked uninstall staged
           // or kept is at the path: matching bytes alone may be a hand-edit.
-          const done =
-            (record?.eventId ?? null) === marker.eventId &&
-            (marker.restore === null
+          const landed = () => {
+            assertDirectory(parent, directory);
+            const observed = observeLinked(marker.path, current.file);
+            return marker.restore === null
               ? observed.kind === "absent"
               : observed.kind === "file" &&
-                observed.digest === marker.restore &&
-                sameFile(identity(marker.path), current.file ?? null));
+                  observed.digest === marker.restore &&
+                  sameFile(identity(marker.path), current.file ?? null);
+          };
+          const done = landed() && (record?.eventId ?? null) === marker.eventId;
           if (done) {
             // The uninstall may have stopped before making its rename or
             // unlink durable, or before restoring the saved mode. A failure
@@ -2230,7 +2244,8 @@ export class InstructionProjections {
             if (marker.restore !== null && adoption)
               setMode(marker.path, adoption.original.mode, requireValue(current.file));
             syncParent(marker.path);
-            assertDirectory(parent, directory);
+            // A file put there since then keeps everything for the next run.
+            if (!landed()) return false;
             this.forget(marker.id);
             // As uninstall does: the target holds the original bytes, so its
             // copy goes, under the lock. Edited files backed up by force stay.

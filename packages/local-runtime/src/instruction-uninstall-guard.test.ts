@@ -226,6 +226,55 @@ describe.skipIf(!posix)("a target replaced during an uninstall", () => {
       uninstall(f, true);
       expectUninstalled(f, after);
     });
+
+  for (const { point, setup, before, after } of cases.slice(1))
+    it(`keeps another file with the same bytes put there at ${point}`, async () => {
+      const f = fixture();
+      await setup(f);
+      const kept = ownership(f);
+      const mine = join(f.dir, "mine");
+      writeFileSync(mine, before, { mode: statSync(f.claude).mode & 0o777 });
+      const { ino, mode } = statSync(mine);
+      const resume = faultAt(f, point, () => {
+        renameSync(mine, f.claude);
+      });
+      expect(() => uninstall(f)).toThrow(refusal("PROJECTION_CHANGED"));
+      resume();
+      expect(statSync(f.claude)).toMatchObject({ ino, mode });
+      expect(readFileSync(f.claude, "utf8")).toBe(before);
+      expect(ownership(f)).toEqual(kept);
+      expect(temps(f.dir)).toEqual([]);
+      uninstall(f);
+      expectUninstalled(f, after);
+    });
+
+  it.each([
+    { change: "edited", bytes: "# Not the original\n", replace: false },
+    { change: "replaced", bytes: "# Not the original\n", replace: true },
+    { change: "replaced by a copy", bytes: original, replace: true },
+  ])(
+    "never restores from a staged file that was $change",
+    async ({ bytes, replace }) => {
+      const f = fixture();
+      await updated(f);
+      const kept = ownership(f);
+      const { ino } = statSync(f.claude);
+      const resume = faultAt(f, "before-swap", () => {
+        const staged = join(f.dir, requireValue(temps(f.dir)[0]));
+        const path = replace ? join(f.dir, "mine") : staged;
+        writeFileSync(path, bytes);
+        if (replace) renameSync(path, staged);
+      });
+      expect(() => uninstall(f)).toThrow(refusal("PROJECTION_CHANGED"));
+      resume();
+      expect(readFileSync(f.claude, "utf8")).toBe(v2);
+      expect(statSync(f.claude).ino).toBe(ino);
+      expect(ownership(f)).toEqual(kept);
+      expect(markers(f)).toEqual([]);
+      uninstall(f);
+      expectUninstalled(f, original);
+    },
+  );
 });
 
 describe.skipIf(!posix)("a hard link an uninstall would use", () => {
@@ -295,6 +344,27 @@ describe.skipIf(!posix)("recovery of an interrupted uninstall", () => {
       expectUninstalled(f, after);
     },
   );
+
+  it("keeps a file that comes back before a removal is confirmed", async () => {
+    const f = fixture();
+    await created(f);
+    stopAt(f, "before-unlink", () => {
+      unlinkSync(f.claude);
+    });
+    const { record, owners } = ownership(f);
+    const resume = faultAt(f, "before-recover-sync", () => {
+      writeFileSync(f.claude, v2, { mode: 0o600 });
+    });
+    expect(recover(f)).toEqual([]);
+    expect(ownership(f)).toMatchObject({ record, owners });
+    resume();
+    expect(recover(f)).toEqual([]);
+    expect(markers(f)).toEqual([]);
+    expect(readFileSync(f.claude, "utf8")).toBe(v2);
+    expect(ownership(f)).toMatchObject({ record, owners });
+    uninstall(f);
+    expectUninstalled(f, null);
+  });
 
   it("completes one whose absent directory is still absent", async () => {
     const f = fixture();
