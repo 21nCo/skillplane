@@ -326,7 +326,11 @@ export async function accessToken(profiles: Profiles, profile: AccountProfile) {
       },
       refreshToken: saved.tokens.refresh_token,
       resource,
-      fetchFn,
+      fetchFn: async (url, init) => {
+        const response = await fetchFn(url, init);
+        if (response.status === 429 || response.status >= 500) throw new Unreachable();
+        return response;
+      },
     })
       .then((value) => tokens.parse(value))
       .catch((error: unknown) => {

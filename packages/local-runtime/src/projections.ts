@@ -519,6 +519,13 @@ export class Projections {
     if (pending?.digest !== digest) throw new RuntimeError("TRUST_APPROVAL_STALE");
     this.store.set(`trust:${id}`, digest);
   }
+  /** Whether the installed version is one that someone rolled back to. */
+  rolledBack({ id, version, target: { policy } }: ProjectionRecord): boolean {
+    return (
+      policy.mode === "pinned" &&
+      this.store.get<string>(`rollback:${id}`) === version.id
+    );
+  }
   async rollback(id: string): Promise<ProjectionRecord> {
     const current = this.get(id);
     const owners = this.owners(current);
@@ -544,6 +551,9 @@ export class Projections {
     // Explicit rollback selects an already-reviewed immutable version. Pin the
     // restored snapshot so the next invocation cannot immediately advance again.
     this.store.set(`trust:${id}`, previous.digest);
+    // Tells this pin from a configured one. Set first: it counts only once the
+    // installed record is pinned to this version.
+    this.store.set(`rollback:${id}`, previous.version.id);
     return this.sync(
       {
         workspace: previous.workspace,

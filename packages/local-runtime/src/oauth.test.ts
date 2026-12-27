@@ -190,7 +190,7 @@ test("signing in again replaces a session whose credential is gone", async () =>
 });
 
 test("an API key never overwrites a sign-in that finished first", async () => {
-  const { profiles, browser } = fixture();
+  const { profiles, browser, secrets } = fixture();
   const set = profiles.secrets.set.bind(profiles.secrets);
   vi.spyOn(profiles.secrets, "set").mockImplementationOnce(async (k, v) => {
     await login(profiles, "work", browser);
@@ -199,6 +199,7 @@ test("an API key never overwrites a sign-in that finished first", async () => {
   await expect(
     profiles.add("work", endpoint, "test-account", "test-api-token"),
   ).rejects.toMatchObject({ code: "PROFILE_IDENTITY_CONFLICT" });
+  expect([...secrets.keys()].every((k) => k.startsWith("oauth-"))).toBe(true);
   expect(profiles.get("work", endpoint).auth).toBe("oauth");
 });
 
@@ -230,6 +231,7 @@ test("an unreachable server and a refused sign-in are different errors", async (
     answer,
     async () => new Response("<html>test</html>", { status: 502 }),
     async () => new Response("<html>test</html>"),
+    async () => Response.json({ error: "invalid_grant" }, { status: 503 }),
     async () => Response.json({ error: "temporarily_unavailable" }, { status: 429 }),
   ];
   for (answer of unreachable)
@@ -242,7 +244,7 @@ test("an unreachable server and a refused sign-in are different errors", async (
     code: "OAUTH_REFUSED",
     message: expect.stringContaining("skillplane login work"),
   });
-  expect(renewals).toHaveBeenCalledTimes(5);
+  expect(renewals).toHaveBeenCalledTimes(6);
   expect([...secrets]).toEqual(stored);
 });
 

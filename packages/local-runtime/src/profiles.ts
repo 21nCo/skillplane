@@ -137,12 +137,17 @@ export class Profiles {
     if ((await this.secrets.get(credentialRef)) !== token)
       throw new RuntimeError("CREDENTIAL_WRITE_FAILED");
     const profile = { alias, endpoint, accountId, credentialRef };
-    this.store.transaction(() => {
+    const taken = this.store.transaction(() => {
       // A browser sign-in may have taken the alias while the key was stored.
       if (this.store.get<AccountProfile>(`profile:${alias}`)?.auth === "oauth")
-        throw new RuntimeError("PROFILE_IDENTITY_CONFLICT", "Use a new alias");
+        return true;
       this.store.set(`profile:${alias}`, profile);
+      return false;
     });
+    if (taken) {
+      await this.secrets.delete(credentialRef);
+      throw new RuntimeError("PROFILE_IDENTITY_CONFLICT", "Use a new alias");
+    }
     return profile;
   }
   get(alias: string, endpoint: string): AccountProfile {

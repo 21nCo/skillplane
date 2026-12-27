@@ -135,7 +135,8 @@ export async function backgroundSync(
         `The background agent's file was edited by hand. Delete ${path}, then run skillplane sync disable and skillplane sync enable.`,
       );
     const loaded = agent.control("print", service);
-    if (loaded && !job) throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
+    if (loaded && !job && action !== "disable")
+      throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
     return { job, present, loaded };
   };
   // Record the exact agent before creating it, so an interrupted enable can be

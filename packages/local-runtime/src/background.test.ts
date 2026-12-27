@@ -214,8 +214,10 @@ it("removes an agent whose registration timed out after it was loaded", async ()
   });
 });
 
-it("keeps a rolled back version until a sync someone starts", async () => {
-  const { run, add, runtime, project, context } = fixture();
+/** A scheduled skill at its first version, with a newer version published after it. */
+async function upgraded() {
+  const base = fixture();
+  const { run, add, runtime, project, context } = base;
   const created = await add("example");
   await run("enable");
   await run("scheduled");
@@ -256,6 +258,26 @@ it("keeps a rolled back version until a sync someone starts", async () => {
     "Reviewed content",
     "approve-newer",
   );
+  const current = () => {
+    const id = runtime.projections.projectIds(project)[0] ?? "";
+    return runtime.projections.get(id);
+  };
+  const pin = (id: string) => {
+    runtime.configure(project, {
+      ...context,
+      targets: [
+        {
+          adapter: "codex",
+          policy: { mode: "pinned", version: { kind: "pinned", id } },
+        },
+      ],
+    });
+  };
+  return { ...base, created, amended, current, pin };
+}
+
+it("keeps a rolled back version until a sync someone starts", async () => {
+  const { run, runtime, project, created, amended } = await upgraded();
   await run("scheduled");
   const id = runtime.projections.projectIds(project)[0] ?? "";
   expect(runtime.projections.get(id).version.id).toBe(amended.versionId);
@@ -350,4 +372,66 @@ it("names the commands that accept changed settings", async () => {
     message:
       "The project settings or the Skillplane installation changed since background sync was switched on. Run skillplane sync disable, then skillplane sync enable.",
   });
+});
+
+it("keeps a rollback when the project pins the newer version", async () => {
+  const { run, runtime, created, amended, current, pin } = await upgraded();
+  pin(amended.versionId);
+  await run("disable");
+  await run("enable");
+  await run("scheduled");
+  expect(current().version.id).toBe(amended.versionId);
+  await runtime.projections.rollback(current().id);
+  await run("scheduled");
+  expect(current().version.id).toBe(created.versionId);
+});
+
+it("follows the configuration again when its own pin is removed", async () => {
+  const { run, runtime, project, context, created, amended, current, pin } =
+    await upgraded();
+  pin(created.versionId);
+  await runtime.sync(project);
+  runtime.configure(project, context);
+  await run("disable");
+  await run("enable");
+  await run("scheduled");
+  expect(current().version.id).toBe(amended.versionId);
+});
+
+it("keeps a rollback made while a run is downloading", async () => {
+  const { run, runtime, created, current } = await upgraded();
+  await run("scheduled");
+  const retrieve = LocalWorkspaceProvider.prototype.retrieve;
+  const download = vi
+    .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
+    .mockImplementationOnce(async function (this: LocalWorkspaceProvider, ...args) {
+      await runtime.projections.rollback(current().id);
+      return retrieve.apply(this, args);
+    });
+  onTestFinished(() => download.mockRestore());
+  await expect(run("scheduled")).rejects.toThrow("BACKGROUND_SKILLS_CHANGED");
+  expect(current().version.id).toBe(created.versionId);
+});
+
+it("disables an agent whose record is gone", async () => {
+  const { run, runtime, path } = fixture();
+  await run("enable");
+  for (const [key] of runtime.store.entries("background:")) runtime.store.delete(key);
+  rmSync(path());
+  await expect(run("enable")).rejects.toThrow("BACKGROUND_AGENT_COLLISION");
+  await run("disable");
+  await expect(run("enable")).resolves.toMatchObject({ enabled: true });
+});
+
+it("leaves instruction clean-up to a sync someone starts", async () => {
+  const { run, runtime, project } = fixture();
+  await run("enable");
+  const queued = vi.spyOn(runtime.projections.instructions, "unconfigurations");
+  const release = vi.spyOn(runtime.projections.instructions, "release");
+  await run("scheduled");
+  expect(queued).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+  await runtime.sync(project);
+  expect(queued).toHaveBeenCalled();
+  expect(release).toHaveBeenCalled();
 });

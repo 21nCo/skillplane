@@ -1035,7 +1035,9 @@ export class Runtime {
     const plan: InstructionPlan = {
       releases: this.projections.instructions.releases(),
     };
-    this.applyUnconfigurations();
+    // A background run handles skills only. Instruction files and changes to a
+    // project's configuration wait for a sync that someone starts.
+    if (backgroundConfig === undefined) this.applyUnconfigurations();
     const context = this.project(project);
     if (
       backgroundConfig !== undefined &&
@@ -1060,12 +1062,13 @@ export class Runtime {
       }
     }
     // A rollback pins its version. Only a sync someone starts may move past it.
+    const readInstalled = () =>
+      this.projections.projectIds(project).map((id) => this.projections.get(id));
+    const before = readInstalled();
     const rolledBack = new Map<string, ProjectionRecord>();
     if (backgroundConfig !== undefined)
-      for (const id of this.projections.projectIds(project)) {
-        const record = this.projections.get(id);
-        if (record.target.policy.mode === "pinned") rolledBack.set(record.path, record);
-      }
+      for (const record of before)
+        if (this.projections.rolledBack(record)) rolledBack.set(record.path, record);
     const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.
@@ -1076,10 +1079,7 @@ export class Runtime {
         const pin = rolledBack.get(
           join(targetDirectory(configured, project), item.name),
         );
-        const target =
-          pin && configured.policy.mode !== "pinned"
-            ? { ...configured, policy: pin.target.policy }
-            : configured;
+        const target = pin ? { ...configured, policy: pin.target.policy } : configured;
         if (target.skills && !target.skills.includes(item.name)) continue;
         const selected = selectVersion(
           await item.provider.versions(item.skillId),
@@ -1151,6 +1151,13 @@ export class Runtime {
       hash(JSON.stringify(this.project(project))) !== backgroundConfig
     )
       throw new RuntimeError("BACKGROUND_CONFIG_CHANGED");
+    const versions = (records: ProjectionRecord[]) =>
+      JSON.stringify(records.map(({ id, generation }) => [id, generation]));
+    if (
+      backgroundConfig !== undefined &&
+      versions(readInstalled()) !== versions(before)
+    )
+      throw new RuntimeError("BACKGROUND_SKILLS_CHANGED");
     const previous = this.projections.projectIds(project);
     const records = [];
     // A concurrent read may have populated the cache during retrieval.
@@ -1171,7 +1178,9 @@ export class Runtime {
     }
     if (pendingApproval) throw pendingApproval;
     for (const { target, item, snapshot } of plans) {
-      records.push(this.projections.sync(snapshot, target, project, item.name));
+      const record = this.projections.sync(snapshot, target, project, item.name);
+      if (backgroundConfig === undefined) this.store.delete(`rollback:${record.id}`);
+      records.push(record);
     }
     const installed = new Set(records.map((record) => record.id));
     for (const id of previous) {
@@ -1223,10 +1232,11 @@ export class Runtime {
     // record; only the project's claim on it is released.
     // A configured adoption awaiting review keeps its claim too, as a
     // concurrent sync may have taken the file over since it was set aside.
-    this.projections.instructions.release(
-      project,
-      new Set([...instructions, ...pending].map((entry) => entry.id)),
-    );
+    if (backgroundConfig === undefined)
+      this.projections.instructions.release(
+        project,
+        new Set([...instructions, ...pending].map((entry) => entry.id)),
+      );
     return { projections: records, instructions, pending };
   }
   async resolve(
