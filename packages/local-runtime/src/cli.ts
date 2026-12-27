@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { login, logout } from "./oauth.js";
+import { backgroundSync, syncUsage } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
 import { readFileSync, realpathSync } from "node:fs";
@@ -15,12 +17,12 @@ import {
   projectSchema,
   workspaceKey,
   instructionTargetId,
+  snapshotInstructions,
   type CreateRequest,
   type AmendRequest,
 } from "./index.js";
 import { readSafe } from "./files.js";
 import { workspaceRepository, writeWorkspaceRepository } from "./git-export.js";
-import { bundleEntrypoint } from "@skillplane/storage";
 declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
@@ -29,6 +31,14 @@ Global flags: --home DIR (private runtime state), --project DIR
   --                                   Treat remaining arguments as literal values`;
 const rootVersionHelp = "  skillplane --version, skillplane -v   Print the CLI version";
 const commandHelp = new Map([
+  [
+    "login",
+    "  login [ALIAS] [--no-browser]         Sign in for read-only skill access or print a sign-in link",
+  ],
+  [
+    "logout",
+    "  logout [ALIAS]                       Revoke the OAuth session and clear its credential",
+  ],
   [
     "init",
     "  init [NAME] [--target claude|codex]    Create an offline local workspace/project",
@@ -84,6 +94,18 @@ const commandHelp = new Map([
                                        and instruction files (never overwrites a file
                                        Skillplane did not write or that was hand-edited)`,
   ],
+  [
+    "sync enable",
+    "  sync enable                          Enable macOS background skill sync every 30 minutes",
+  ],
+  [
+    "sync status",
+    "  sync status                          Show the login agent and its last 20 runs",
+  ],
+  [
+    "sync disable",
+    "  sync disable                         Stop background sync and keep installed skills",
+  ],
   ["resolve", "  resolve PROJECTION_ID [--live-only|--cache-only] [--agent PRODUCT]"],
   [
     "approve-trust",
@@ -135,9 +157,19 @@ const commandHelp = new Map([
 ]);
 const helpFooter =
   "All writes route only to skillplane.json primary. Mounted sources are read-only.";
-const booleanOptions = new Set(["--live-only", "--cache-only", "--online", "--force"]);
+const booleanOptions = new Set([
+  "--no-browser",
+  "--live-only",
+  "--cache-only",
+  "--online",
+  "--force",
+]);
 
-/** Prints the usage of all commands or of one, and returns false for an unknown one. */
+/**
+ * Prints usage for all commands or for the requested command or subcommand.
+ * An unknown subcommand falls back to its parent command's help. Returns
+ * false when no help entry matches.
+ */
 function printHelp(path: readonly string[] = []): boolean {
   const [command, subcommand] = path;
   const nested =
@@ -197,6 +229,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
 
   const [command, ...rest] = [...operands, ...literals];
   const optionCommand = operands[0];
+  if (flags.has("--no-browser") && command !== "login")
+    throw new RuntimeError("ARGUMENT_INVALID");
   if (!command || optionCommand === "help") {
     printHelp();
     return;
@@ -255,6 +289,25 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         break;
       case "configure":
         result = runtime.configure(project, json(required(0)));
+        break;
+      case "login":
+        if (rest.length > 1) throw new RuntimeError("ARGUMENT_INVALID");
+        result = await login(
+          runtime.profiles,
+          rest[0],
+          flags.has("--no-browser")
+            ? (url) => {
+                console.error(
+                  "Open on this computer within five minutes:\n" + url.href,
+                );
+                return Promise.resolve();
+              }
+            : undefined,
+        );
+        break;
+      case "logout":
+        if (rest.length > 1) throw new RuntimeError("ARGUMENT_INVALID");
+        result = await logout(runtime.profiles, rest[0]);
         break;
       case "profile": {
         const profiles = new Profiles(store);
@@ -364,9 +417,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           workspace: snapshot.workspace,
           skill: snapshot.skill,
           version: snapshot.version,
-          instructions: new TextDecoder().decode(
-            snapshot.bundle.files.get(bundleEntrypoint(snapshot.bundle.skill)),
-          ),
+          instructions: snapshotInstructions(snapshot),
           manifest: snapshot.bundle.manifest,
         };
         break;
@@ -407,6 +458,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         );
         break;
       case "sync": {
+        if (rest.length) {
+          if (rest.length !== 1 || flags.size || target || gitExport)
+            throw new RuntimeError("ARGUMENT_INVALID", syncUsage);
+          result = await backgroundSync(runtime, project, required(0));
+          break;
+        }
         const synced = await runtime.syncTargets(project);
         // Instruction records carry kind "instructions"; skill records keep
         // their shape. Adopted targets awaiting publication follow, with state
@@ -535,7 +592,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         result = {
           source: "live-cli",
           version: snapshot.version,
-          instructions: new TextDecoder().decode(snapshot.bundle.files.get("SKILL.md")),
+          instructions: snapshotInstructions(snapshot),
         };
         break;
       }

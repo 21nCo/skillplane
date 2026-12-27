@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.21n.org/skillplane/social/v1/github/banner-dark.png">
+  <img src="https://cdn.21n.org/skillplane/social/v1/github/banner-light.png" alt="Skillplane: Skills that self-improve" width="100%">
+</picture>
+
 # Skillplane
 
 Skillplane is a management and delivery platform for versioned AI-agent skills.

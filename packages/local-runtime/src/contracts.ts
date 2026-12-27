@@ -175,6 +175,27 @@ export interface Snapshot {
   version: VersionInfo;
   bundle: CanonicalBundle;
 }
+export interface SelectedVersion {
+  kind: SkillInfo["kind"];
+  version: VersionInfo;
+}
+export function assertSelectedVersion(
+  expected: SelectedVersion,
+  kind: SkillInfo["kind"],
+  version: VersionInfo,
+): void {
+  if (
+    kind !== expected.kind ||
+    version.id !== expected.version.id ||
+    version.state !== expected.version.state ||
+    version.state !== "published" ||
+    version.semanticVersion !== expected.version.semanticVersion ||
+    version.createdAt !== expected.version.createdAt
+  )
+    throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
+  if (version.digest !== expected.version.digest)
+    throw new RuntimeError("DIGEST_MISMATCH");
+}
 export type CreateRequest = Omit<SkillCreateInput, "workspace" | "caller" | "kind"> & {
   kind?: SkillCreateInput["kind"];
 };
@@ -189,7 +210,11 @@ export interface WorkspaceProvider {
   /** Non-archived skills (never instructions) that have a published version. */
   publishedSkills(): Promise<PublishedSkill[]>;
   versions(skillId: string): Promise<VersionInfo[]>;
-  retrieve(skillId: string, versionId?: string): Promise<Snapshot>;
+  retrieve(
+    skillId: string,
+    versionId?: string,
+    expected?: SelectedVersion,
+  ): Promise<Snapshot>;
   create(request: CreateRequest): Promise<{
     skillId: string;
     versionId: string;

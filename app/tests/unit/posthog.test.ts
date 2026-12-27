@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { autocapturePropertiesForElement } from "posthog-js/lib/src/autocapture.js";
 import { describe, expect, it, vi } from "vitest";
 import type * as PostHogSdk from "posthog-js/dist/module.full.no-external";
 import {
@@ -42,9 +44,56 @@ describe("PostHog browser configuration", () => {
       person_profiles: "identified_only",
       rageclick: true,
       session_recording: {
+        blockClass: "ph-no-capture",
         maskAllInputs: true,
+        recordBody: false,
       },
     });
+  });
+
+  it("blocks the credential and both copy states in the shared reveal", () => {
+    const page = readFileSync(
+      new URL("../../src/routes/(app)/settings/agents/+page.svelte", import.meta.url),
+      "utf8",
+    );
+    const reveal = page.split("{#snippet secretBody()}")[1];
+    const [snippet, dialog] = reveal.split("<Dialog");
+    const wrapper = snippet.match(/<div class="([^"]+)">([\s\S]*?)<\/div>/u);
+    const config = explicitProductAnalyticsConfig(undefined);
+    expect(wrapper?.[1]).toBe(`secret ${config.session_recording?.blockClass}`);
+    expect(wrapper?.[2]).toContain("<code>{issuance.credential}</code>");
+    expect(wrapper?.[2].match(/void copyCredential\(\)/gu)).toHaveLength(2);
+    expect(page.match(/\{issuance\.credential\}/gu)).toHaveLength(1);
+    expect(page.match(/\{@render secretBody\(\)\}/gu)).toHaveLength(2);
+    expect(dialog.split("</Dialog>")[0]).toContain("{@render secretBody()}");
+    expect(dialog.split("{#if !secretOpen}")[1]).toContain("{@render secretBody()}");
+  });
+
+  it("suppresses click properties inside the replay block and keeps safe clicks", () => {
+    const { session_recording: replay } = explicitProductAnalyticsConfig(undefined);
+    function click(tagName: string, textContent: string, className: string) {
+      const element = { nodeType: 1, attributes: [], getAttribute: () => null };
+      const target = {
+        ...element,
+        tagName,
+        childNodes: [{ nodeType: 3, textContent }],
+        parentNode: { ...element, tagName: "DIV", className },
+      };
+      return autocapturePropertiesForElement(target as unknown as Element, {
+        e: new Event("click"),
+        maskAllElementAttributes: false,
+        maskAllText: false,
+        elementsChainAsString: true,
+        disableCaptureUrlHashes: false,
+      });
+    }
+
+    const blocked = { explicitNoCapture: true, props: {} };
+    const classes = `secret ${replay?.blockClass}`;
+    expect(click("CODE", "test-api-token", classes)).toEqual(blocked);
+    expect(click("BUTTON", "Copy", classes)).toEqual(blocked);
+    expect(click("BUTTON", "Copied", classes)).toEqual(blocked);
+    expect(click("BUTTON", "Rotate", "row-actions").props.$el_text).toBe("Rotate");
   });
 
   it("uses PostHog US cloud when no browser host is configured", () => {

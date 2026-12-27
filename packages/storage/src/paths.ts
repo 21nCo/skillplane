@@ -125,9 +125,10 @@ const WINDOWS_DEVICE_NAME =
   /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]) *$/iu;
 
 /**
- * Whether Windows cannot store a slash-separated path under exactly its own
- * name. A colon names an alternate data stream of another file, trailing dots
- * and spaces are dropped, and a device name is reserved with any extension.
+ * Whether the Windows export rules reject a slash-separated path. A colon
+ * names an alternate data stream of another file, and trailing dots and spaces
+ * are dropped. To cover all Windows versions, the check conservatively refuses
+ * device names with or without extensions.
  * Bundles may hold such paths; whether an export can write them depends on the
  * target file system.
  */

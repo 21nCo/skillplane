@@ -76,6 +76,11 @@ jobs:
       - name: Check AuthFn schema lock
         run: pnpm authfn-schema:check
 
+      - name: Check the generated icons
+        run: |
+          pnpm exec iconfn generate --check
+          pnpm exec iconfn check
+
       - name: Lint
         run: pnpm lint
 

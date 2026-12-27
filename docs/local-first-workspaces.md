@@ -283,7 +283,12 @@ rollback or uninstall replaces the file. Uninstall restores the original's saved
 and syncs the file and its directory before the original's backup goes. An uninstall interrupted after it
 replaced the file is finished by the next `sync` or `doctor`, which first makes the
 replacement or removal durable and otherwise keeps the target managed for a retry; it
-also removes the original's backup. Uninstall waits for every write to the file that
+also removes the original's backup. While another directory is at the path of the one
+the uninstall checked, or the restored file has another hard link, the uninstall stays
+pending and `sync`, `adopt` and `rollback` are refused with `PROJECTION_BUSY`. They are
+also refused after an interrupted uninstall that recorded no directory and cannot be
+confirmed; run `uninstall` again to finish it. Uninstall refuses a file, or a saved
+original, that is a hard link to another file with `UNSAFE_FILE`. Uninstall waits for every write to the file that
 may still land: it is refused with `PROJECTION_BUSY` while another process's write is
 in flight, and with `RECOVERY_PENDING` until an interrupted one is recovered. A write
 recovered after an uninstall released the file records and claims nothing. Uninstall, and a
