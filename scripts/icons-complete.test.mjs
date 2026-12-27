@@ -158,6 +158,21 @@ function renderedIcons(path, ast) {
   return pairs;
 }
 
+function isCommonJsRequire(callee) {
+  if (ts.isIdentifier(callee)) return callee.text === "require";
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) {
+    return false;
+  }
+  if (!ts.isIdentifier(callee.expression) || callee.expression.text !== "module") {
+    return false;
+  }
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === "require";
+  return (
+    ts.isStringLiteralLike(callee.argumentExpression) &&
+    callee.argumentExpression.text === "require"
+  );
+}
+
 function iconsInSource(path, source) {
   if (path.endsWith(".svelte")) return renderedIcons(path, parse(source, { modern: true }));
 
@@ -172,7 +187,7 @@ function iconsInSource(path, source) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         const argument = node.arguments[0];
         checkDynamicImport(path, argument && ts.isStringLiteralLike(argument) ? argument.text : undefined);
-      } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
+      } else if (isCommonJsRequire(node.expression)) {
         specifier = node.arguments[0];
       }
     }
@@ -242,6 +257,21 @@ test("the coverage check distinguishes non-Svelte module references from mention
     'const icons = require("phosphor-svelte");',
   ]) {
     assert.throws(() => iconsInSource(path, source), /cannot resolve Phosphor usage outside Svelte/u);
+  }
+});
+
+test("the coverage check rejects literal Phosphor loads through module.require", () => {
+  const path = "example.cts";
+  assert.deepEqual(iconsInSource(path, 'module.require("./unrelated");'), []);
+  for (const source of [
+    'exports.HorseIcon = module.require("phosphor-svelte").HorseIcon;',
+    'module["require"]("phosphor-svelte/lib/HorseIcon");',
+  ]) {
+    assert.throws(
+      () => iconsInSource(path, source),
+      /example\.cts: cannot resolve Phosphor usage outside Svelte/u,
+      source,
+    );
   }
 });
 
