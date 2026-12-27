@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -339,32 +346,73 @@ test("signing in again keeps a key that the credential store refuses to show", a
   expect(profiles.get("work", endpoint).credentialRef).not.toBe(old.credentialRef);
 });
 
+/** A stand-in for the credential program of a platform; it notes each question. */
+function secretProgram(platform: string, lookup: string, search: string) {
+  const bin = mkdtempSync(join(realpathSync(tmpdir()), "skillplane-secret-"));
+  const log = join(bin, "asked");
+  const script = `#!/bin/sh
+echo "$*" >> "${log}"
+if [ "$1" = search ]; then ${search || "exit 9"}; else ${lookup}; fi
+`;
+  const program = platform === "darwin" ? "security" : "secret-tool";
+  writeFileSync(join(bin, program), script, { mode: 0o755 });
+  const actual = process.platform;
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", { value: actual });
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true, force: true });
+  });
+  vi.stubEnv("PATH", bin);
+  Object.defineProperty(process, "platform", { value: platform });
+  return { asked: () => readFileSync(log, "utf8").trimEnd().split("\n") };
+}
+
+// The answers of secret-tool were read on Debian 13 (0.21.7) and Ubuntu 22.04 (0.20.5).
+const noService = "echo 'no such service' >&2; exit 1";
 test.each([
-  ["darwin", "security", "echo 'not found' >&2; exit 44", true],
-  ["darwin", "security", "echo 'not allowed' >&2; exit 128", false],
-  ["linux", "secret-tool", "exit 1", true],
-  ["linux", "secret-tool", "echo 'cannot connect' >&2; exit 1", false],
-])(
-  "%s: %s tells a missing key from a refused one (%s)",
-  async (platform, program, script, missing) => {
-    const bin = mkdtempSync(join(realpathSync(tmpdir()), "skillplane-secret-"));
-    writeFileSync(join(bin, program), "#!/bin/sh\n" + script + "\n", { mode: 0o755 });
-    const actual = process.platform;
-    onTestFinished(() => {
-      Object.defineProperty(process, "platform", { value: actual });
-      vi.unstubAllEnvs();
-      rmSync(bin, { recursive: true, force: true });
-    });
-    vi.stubEnv("PATH", bin);
-    Object.defineProperty(process, "platform", { value: platform });
-    const error: unknown = await new OsSecretStore().get("test-key").catch((e) => e);
-    expect(error).toMatchObject({
-      code: "CREDENTIAL_UNAVAILABLE",
-      message: "CREDENTIAL_UNAVAILABLE",
-    });
-    expect(error instanceof CredentialMissing).toBe(missing);
-  },
-);
+  ["security: no such key", "darwin", "echo 'not found' >&2; exit 44", "", true],
+  ["security: refused", "darwin", "echo 'not allowed' >&2; exit 128", "", false],
+  ["secret-tool: no such key", "linux", "exit 1", "exit 0", true],
+  [
+    "secret-tool: keyring locked",
+    "linux",
+    "exit 1",
+    "echo 'label = Skillplane'; echo 'Cannot get secret of a locked object' >&2; exit 0",
+    false,
+  ],
+  [
+    "secret-tool: unlocked between the two questions",
+    "linux",
+    "exit 1",
+    "echo 'secret = test-secret-value'; echo 'attribute' >&2; exit 0",
+    false,
+  ],
+  [
+    "secret-tool: only a complaint",
+    "linux",
+    "exit 1",
+    "echo 'test' >&2; exit 0",
+    false,
+  ],
+  ["secret-tool: search fails silently", "linux", "exit 1", "exit 1", false],
+  ["secret-tool: no secret service", "linux", noService, noService, false],
+])("%s", async (_, platform, lookup, search, missing) => {
+  const { asked } = secretProgram(platform, lookup, search);
+  const error: unknown = await new OsSecretStore().get("test-key").catch((e) => e);
+  expect(error).toMatchObject({
+    code: "CREDENTIAL_UNAVAILABLE",
+    message: "CREDENTIAL_UNAVAILABLE",
+  });
+  expect(error instanceof CredentialMissing).toBe(missing);
+  const item = " service dev.skillplane.client account test-key";
+  if (platform === "linux") expect(asked()).toEqual(["lookup" + item, "search" + item]);
+});
+
+test("secret-tool: a key that is there is read with one question", async () => {
+  const { asked } = secretProgram("linux", "echo test-value", "exit 9");
+  await expect(new OsSecretStore().get("test-key")).resolves.toBe("test-value");
+  expect(asked()).toHaveLength(1);
+});
 
 test("an API key never overwrites a sign-in that finished first", async () => {
   const { profiles, browser, secrets } = fixture();

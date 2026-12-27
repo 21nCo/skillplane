@@ -14,33 +14,31 @@ export class CredentialMissing extends RuntimeError {
     super("CREDENTIAL_UNAVAILABLE");
   }
 }
-function command(program: string, args: string[], input?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
-    let output = "";
-    let complaint = false;
-    child.stdout.on("data", (chunk) => {
-      output += String(chunk);
-    });
-    child.stderr.on("data", () => {
-      complaint = true;
-    });
-    child.on("error", () => reject(new RuntimeError("SECRET_SERVICE_UNAVAILABLE")));
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolve(output.trimEnd());
-        return;
-      }
-      // security exits with 44 (errSecItemNotFound). secret-tool exits with 1 for
-      // everything, but stays silent only when there is no such item.
-      const missing =
-        program === "security" ? code === 44 : code === 1 && !complaint && !output;
-      reject(
-        missing ? new CredentialMissing() : new RuntimeError("CREDENTIAL_UNAVAILABLE"),
-      );
-    });
-    child.stdin.end(input);
-  });
+function run(program: string, args: string[], input?: string) {
+  return new Promise<{ code: number | null; output: string; silent: boolean }>(
+    (resolve, reject) => {
+      const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
+      let output = "";
+      let silent = true;
+      child.stdout.on("data", (chunk) => {
+        output += String(chunk);
+        silent = false;
+      });
+      child.stderr.on("data", () => {
+        silent = false;
+      });
+      child.on("error", () => reject(new RuntimeError("SECRET_SERVICE_UNAVAILABLE")));
+      child.on("close", (code) => resolve({ code, output, silent }));
+      child.stdin.end(input);
+    },
+  );
+}
+async function command(program: string, args: string[], input?: string) {
+  const { code, output } = await run(program, args, input);
+  if (code === 0) return output.trimEnd();
+  // security exits with 44 (errSecItemNotFound) only when there is no such item.
+  if (program === "security" && code === 44) throw new CredentialMissing();
+  throw new RuntimeError("CREDENTIAL_UNAVAILABLE");
 }
 /** No file fallback: macOS Keychain and Linux Secret Service. Tokens travel on
  * stdin (never process arguments, logs, project files, or SQLite). */
@@ -55,14 +53,18 @@ export class OsSecretStore implements SecretStore {
         key,
         "-w",
       ]);
-    if (process.platform === "linux")
-      return command("secret-tool", [
-        "lookup",
-        "service",
-        "dev.skillplane.client",
-        "account",
-        key,
-      ]);
+    if (process.platform === "linux") {
+      const item = ["service", "dev.skillplane.client", "account", key];
+      return command("secret-tool", ["lookup", ...item]).catch(async () => {
+        // lookup exits with 1 and says nothing both for a missing item and for one
+        // in a locked keyring. search asks nobody to unlock and lists a locked item
+        // too; it exits with 0 and says nothing only when there is no such item.
+        // Its output can hold the secret, so nothing of it is used or passed on.
+        const { code, silent } = await run("secret-tool", ["search", ...item]);
+        if (code === 0 && silent) throw new CredentialMissing();
+        throw new RuntimeError("CREDENTIAL_UNAVAILABLE");
+      });
+    }
     throw new RuntimeError(
       "SECRET_SERVICE_UNAVAILABLE",
       "Provide a protected SecretStore integration for this platform",
