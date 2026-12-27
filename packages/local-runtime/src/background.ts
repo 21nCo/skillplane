@@ -52,7 +52,14 @@ const launchctl: Controller = (action, target, file) => {
   });
   if (child.status === 0) return true;
   if (action === "print" && child.status === 113) return false;
-  throw new RuntimeError("LAUNCHCTL_FAILED", "launchctl " + action + " failed");
+  const messages = {
+    print: "launchctl print failed",
+    bootstrap:
+      "macOS did not start the background sync, so it is not running. Run skillplane sync enable again.",
+    bootout:
+      "macOS did not stop the background sync, so it is still on. Run skillplane sync disable again.",
+  };
+  throw new RuntimeError("LAUNCHCTL_FAILED", messages[action]);
 };
 
 export function macAgent() {
@@ -172,7 +179,7 @@ export async function backgroundSync(
     if (job && (job.config !== config || job.plist !== plist))
       throw new RuntimeError(
         "BACKGROUND_RECONFIGURE",
-        "Disable and re-enable to accept the new settings",
+        "The project settings or the Skillplane installation changed since background sync was switched on. Run skillplane sync disable, then skillplane sync enable.",
       );
     store.set(key, { config, plist });
     return { plist, fresh: !job };

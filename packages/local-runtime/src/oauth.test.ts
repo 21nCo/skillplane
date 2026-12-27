@@ -379,6 +379,21 @@ test("sign-in and sign-out errors say what happened and what to do", async () =>
     code: "LOGIN_DENIED",
     message: "The server did not complete the sign-in. Run skillplane login again.",
   });
+  await expect(
+    login(profiles, "work", () => Promise.reject(new Error("spawn xdg-open ENOENT"))),
+  ).rejects.toMatchObject({
+    code: "LOGIN_FAILED",
+    message:
+      "The sign-in was not completed. Run skillplane login again, or skillplane login --no-browser to open the link yourself.",
+  });
+  const server = globalThis.fetch;
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")));
+  await expect(login(profiles, "work", browser)).rejects.toMatchObject({
+    code: "LOGIN_FAILED",
+    message:
+      "Could not reach the sign-in server. Try again later with skillplane login.",
+  });
+  vi.stubGlobal("fetch", server);
   await expect(logout(profiles, "work")).rejects.toMatchObject({
     code: "PROFILE_IDENTITY_CONFLICT",
     message:

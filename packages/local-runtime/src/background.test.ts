@@ -6,11 +6,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type * as ChildProcess from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { hash } from "./files.js";
-import { backgroundSync, type macAgent } from "./background.js";
+import { backgroundSync, macAgent } from "./background.js";
 import {
   LocalStore,
   LocalWorkspaceProvider,
@@ -18,6 +19,12 @@ import {
   RuntimeError,
   targetSchema,
 } from "./index.js";
+
+const spawnSync = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcess>()),
+  spawnSync,
+}));
 
 function fixture() {
   const project = realpathSync(mkdtempSync(join(tmpdir(), "skillplane & background-")));
@@ -315,5 +322,32 @@ it("records an unreachable server and a refused sign-in as different results", a
   }
   await expect(run("status")).resolves.toMatchObject({
     runs: [{ result: "OAUTH_REFUSED" }, { result: "OAUTH_UNAVAILABLE" }],
+  });
+});
+
+it("says what to run when macOS does not start or stop the agent", () => {
+  spawnSync.mockReturnValue({ status: 5 });
+  vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  vi.spyOn(process, "getuid").mockReturnValue(501);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const { control } = macAgent();
+  expect(() => control("bootstrap", "gui/501")).toThrow(
+    "macOS did not start the background sync, so it is not running. Run skillplane sync enable again.",
+  );
+  expect(() => control("bootout", "gui/501")).toThrow(
+    "macOS did not stop the background sync, so it is still on. Run skillplane sync disable again.",
+  );
+});
+
+it("names the commands that accept changed settings", async () => {
+  const { run, runtime, project, context } = fixture();
+  await run("enable");
+  runtime.configure(project, { ...context, targets: [{ adapter: "claude" }] });
+  await expect(run("enable")).rejects.toMatchObject({
+    code: "BACKGROUND_RECONFIGURE",
+    message:
+      "The project settings or the Skillplane installation changed since background sync was switched on. Run skillplane sync disable, then skillplane sync enable.",
   });
 });

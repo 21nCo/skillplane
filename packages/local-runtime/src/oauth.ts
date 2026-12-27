@@ -35,8 +35,15 @@ const metadata = {
   code_challenge_methods_supported: ["S256"],
   token_endpoint_auth_methods_supported: ["none"],
 };
+class Unreachable extends Error {}
 const fetchFn: typeof fetch = (url, init) =>
-  fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15000) });
+  fetch(url, {
+    ...init,
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => {
+    throw new Unreachable();
+  });
 const tokens = z.object({
   access_token: z.string().min(1),
   refresh_token: z.string().min(1),
@@ -216,7 +223,12 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
     throw new RuntimeError("PROFILE_EXISTS", "Use another alias.");
   const data = await authorize(open).catch((error: unknown) => {
     if (error instanceof RuntimeError) throw error;
-    throw new RuntimeError("LOGIN_FAILED", "Could not complete browser authorization.");
+    throw new RuntimeError(
+      "LOGIN_FAILED",
+      error instanceof Unreachable
+        ? "Could not reach the sign-in server. Try again later with skillplane login."
+        : "The sign-in was not completed. Run skillplane login again, or skillplane login --no-browser to open the link yourself.",
+    );
   });
   const profile: AccountProfile = {
     alias,
