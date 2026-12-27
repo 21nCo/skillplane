@@ -73,6 +73,9 @@ async function visit(
         display: inline-block !important;
         width: 16rem !important;
       }
+      .audit-page time {
+        width: 6rem !important;
+      }
       *,
       *::before,
       *::after {
