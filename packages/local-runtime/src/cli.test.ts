@@ -302,6 +302,52 @@ describe("packaged global CLI", () => {
     expect(overwrite.status).not.toBe(0);
     // This packaged-CLI flow launches multiple Node processes under concurrent CI.
   }, 30_000);
+  it("keeps a leading BOM in retrieved, read and exported instructions", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-bom-")));
+    roots.push(root);
+    const run = (...args: string[]) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [cli, "--home", join(root, "state"), "--project", root, ...args],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        ),
+      );
+    run("init", "Local");
+    const instructions = "\uFEFFRead the supplied document.";
+    const file = join(root, "create.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        slug: "read",
+        name: "Read",
+        instructions,
+        idempotencyKey: "create",
+      }),
+    );
+    const { skillId } = run("create", file);
+    expect(run("retrieve", skillId).instructions).toBe(instructions);
+    expect(run("read").instructions).toBe(instructions);
+    const repository = join(root, "repository");
+    run("export", "--git", repository);
+    expect(readFileSync(join(repository, "skills/read/SKILL.md"), "utf8")).toBe(
+      instructions,
+    );
+  }, 30_000);
+
+  it.each(["login", "logout", "sync enable", "sync status", "sync disable"])(
+    "prints scoped help for %s without creating state",
+    async (command) => {
+      const { main } = await import("./cli.js");
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      onTestFinished(() => log.mockRestore());
+      const state = join(tmpdir(), "skillplane-cli-help-unused");
+      await main(["--home", state, ...command.split(" "), "--help"]);
+      expect(String(log.mock.calls[0]?.[0])).toContain(`  ${command} `);
+      expect(existsSync(state)).toBe(false);
+    },
+  );
+
   it("syncs instruction files across concurrent processes and exits non-zero on a collision", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-instr-")));
     roots.push(root);

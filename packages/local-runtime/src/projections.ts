@@ -9,6 +9,7 @@ import {
   lstatSync,
   openSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -23,9 +24,11 @@ import {
   bundleEntrypoint,
   bundleKind,
   stableJson,
+  unrepresentableTreeProblem,
+  windowsPathCollisionKey,
   type CanonicalBundle,
 } from "@skillplane/storage";
-import { type LocalStore } from "./store.js";
+import { projectionLinked, type LocalStore } from "./store.js";
 import {
   directoryIdentity,
   hash,
@@ -87,7 +90,10 @@ export interface ProjectionRecord {
   trust: TrustEnvelope;
   files: Record<string, string>;
 }
-export function assertProjectionSupported(bundle: CanonicalBundle): void {
+export function assertProjectionSupported(
+  bundle: CanonicalBundle,
+  platform: NodeJS.Platform = process.platform,
+): void {
   if (bundleKind(bundle.skill) !== "skill")
     throw new RuntimeError(
       "PROJECTION_KIND_UNSUPPORTED",
@@ -98,6 +104,52 @@ export function assertProjectionSupported(bundle: CanonicalBundle): void {
       "COMPOSITION_RESOLUTION_REQUIRED",
       "Use native MCP skill_resolve for composed skills; local projections cannot materialize dependency closures",
     );
+  if (platform === "darwin") {
+    const problem = unrepresentableTreeProblem(
+      bundle.files.keys(),
+      windowsPathCollisionKey,
+    );
+    if (problem) throw new RuntimeError("PROJECTION_COLLISION", problem);
+  }
+}
+/** A filesystem alias must not turn a partial snapshot into a trusted inventory. */
+export function assertSnapshotInventory(
+  bundle: CanonicalBundle,
+  files: Record<string, string>,
+  prefix = "",
+): void {
+  // HFS+ can list a decomposed spelling for a manifest path stored in NFC.
+  const actual = new Map<string, string>();
+  for (const [path, digest] of Object.entries(files)) {
+    if (!path.startsWith(prefix)) continue;
+    const name = path.slice(prefix.length).normalize("NFC");
+    if (actual.has(name)) throw new RuntimeError("PROJECTION_DIVERGED");
+    actual.set(name, digest);
+  }
+  if (
+    actual.size !== bundle.manifest.fileCount ||
+    bundle.manifest.files.some((file) => actual.get(file.path) !== file.sha256)
+  )
+    throw new RuntimeError("PROJECTION_DIVERGED");
+}
+/** A reused resolve directory may also contain agent output or another writer's temp. */
+export function verifyResolvedFiles(bundle: CanonicalBundle, root: string): void {
+  const listings = new Map<string, Set<string>>();
+  for (const { path, sha256 } of bundle.manifest.files) {
+    let current = root;
+    for (const part of path.split("/")) {
+      let names = listings.get(current);
+      if (!names) {
+        safeDirectory(current, false);
+        names = new Set(readdirSync(current).map((name) => name.normalize("NFC")));
+        listings.set(current, names);
+      }
+      if (!names.has(part)) throw new RuntimeError("PROJECTION_DIVERGED");
+      current = join(current, part);
+    }
+    if (hash(readSafe(current)) !== sha256)
+      throw new RuntimeError("PROJECTION_DIVERGED");
+  }
 }
 function validateVersion(snapshot: Snapshot): void {
   if (
@@ -223,7 +275,7 @@ export class Projections {
     if (stableJson(inventory(record.generation)) !== stableJson(record.files))
       throw new RuntimeError("PROJECTION_DIVERGED");
   }
-  recover(): string[] {
+  recover(instructions = true): string[] {
     const recovered: string[] = [];
     for (const [, record] of this.store.entries<ProjectionRecord>(
       "uninstall-journal:",
@@ -233,12 +285,9 @@ export class Projections {
     }
     this.store.transaction(() => {
       for (const [key, record] of this.store.entries<ProjectionRecord>("journal:")) {
-        if (
-          existsSync(record.path) &&
-          lstatSync(record.path).isSymbolicLink() &&
-          resolve(dirname(record.path), readlinkSync(record.path)) === record.generation
-        ) {
+        if (projectionLinked(record)) {
           this.verify(record);
+          this.store.bindSnapshot(record);
           const prior = this.store.get<ProjectionRecord>(`projection:${record.id}`);
           if (prior && prior.generation !== record.generation)
             this.store.set(`history:${record.id}:${prior.eventId}`, prior);
@@ -251,7 +300,7 @@ export class Projections {
         this.store.delete(key);
       }
     });
-    return [...recovered, ...this.instructions.recover()];
+    return instructions ? [...recovered, ...this.instructions.recover()] : recovered;
   }
   private validateSnapshot(snapshot: Snapshot): void {
     assertProjectionSupported(snapshot.bundle);
@@ -295,20 +344,40 @@ export class Projections {
     }
     throw new RuntimeError("PROJECTION_COLLISION", `Unowned target exists: ${path}`);
   }
+  private destination(
+    snapshot: Snapshot,
+    target: Target,
+    project: string,
+    name: string,
+  ) {
+    this.validateSnapshot(snapshot);
+    projectionName(name, target);
+    const root = targetDirectory(target, project);
+    const path = join(root, name);
+    const id = hash(
+      `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
+    ).slice(0, 32);
+    const old = this.store.get<ProjectionRecord>(`projection:${id}`);
+    return { path, id, old };
+  }
+  /** Gather every exact approval before the first installation. sync rechecks at write time. */
+  checkTrust(snapshot: Snapshot, target: Target, project: string, name: string) {
+    const { id, old } = this.destination(snapshot, target, project, name);
+    this.approvedTrust(snapshot, id, old);
+  }
   sync(
     snapshot: Snapshot,
     target: Target,
     project: string,
     name = snapshot.skill.slug,
   ): ProjectionRecord {
-    this.validateSnapshot(snapshot);
-    projectionName(name, target);
-    const root = safeDirectory(targetDirectory(target, project));
-    const path = join(root, name);
-    const id = hash(
-      `${path}\0${workspaceKey(snapshot.workspace)}\0${snapshot.skill.id}`,
-    ).slice(0, 32);
-    const old = this.store.get<ProjectionRecord>(`projection:${id}`);
+    const { path, id, old } = this.destination(snapshot, target, project, name);
+    const root = safeDirectory(dirname(path));
+    if (
+      old?.version.id === snapshot.version.id &&
+      old.digest !== snapshot.bundle.digest
+    )
+      throw new RuntimeError("DIGEST_MISMATCH");
     const replaced = old
       ? undefined
       : this.store
@@ -329,8 +398,10 @@ export class Projections {
     if (!existing) this.assertVacant(path);
     const trust = this.approvedTrust(snapshot, id, old);
     if (present && sameState) {
+      this.store.putBundle(snapshot.bundle);
       return this.store.transaction(() => {
         this.assertCurrent(old);
+        this.store.bindSnapshot(old);
         // Content was hashed before acquiring the writer lock. Protocol writers
         // replace generations, so only identity and the owned link need rechecking.
         this.verifyLink(old);
@@ -396,6 +467,8 @@ export class Projections {
       }),
     );
     record.files = inventory(generation);
+    if (process.platform === "darwin")
+      assertSnapshotInventory(snapshot.bundle, record.files, "snapshot/");
     this.store.set(`journal:${id}:${record.eventId}`, record);
     this.fault?.("before-swap");
     this.store.transaction(() => {
@@ -403,6 +476,7 @@ export class Projections {
       if (changing) this.assertReplacementOwner(changing, project);
       if (existing) this.verifyForSync(existing);
       else this.assertVacant(path);
+      this.store.bindSnapshot(record);
       const link = join(root, `.skillplane-link-${randomUUID()}`);
       symlinkSync(relative(root, generation), link, "dir");
       renameSync(link, path);
@@ -445,6 +519,13 @@ export class Projections {
     if (pending?.digest !== digest) throw new RuntimeError("TRUST_APPROVAL_STALE");
     this.store.set(`trust:${id}`, digest);
   }
+  /** Whether the installed version is one that someone rolled back to. */
+  rolledBack({ id, version, target: { policy } }: ProjectionRecord): boolean {
+    return (
+      policy.mode === "pinned" &&
+      this.store.get<string>(`rollback:${id}`) === version.id
+    );
+  }
   async rollback(id: string): Promise<ProjectionRecord> {
     const current = this.get(id);
     const owners = this.owners(current);
@@ -470,6 +551,9 @@ export class Projections {
     // Explicit rollback selects an already-reviewed immutable version. Pin the
     // restored snapshot so the next invocation cannot immediately advance again.
     this.store.set(`trust:${id}`, previous.digest);
+    // Tells this pin from a configured one. Set first: it counts only once the
+    // installed record is pinned to this version.
+    this.store.set(`rollback:${id}`, previous.version.id);
     return this.sync(
       {
         workspace: previous.workspace,

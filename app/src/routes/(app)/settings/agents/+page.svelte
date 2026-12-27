@@ -419,7 +419,7 @@
 {#if issuance.credential}
   {#snippet secretBody()}
     <p class="section-label">One-time secret</p>
-    <div class="secret">
+    <div class="secret ph-no-capture">
       <code>{issuance.credential}</code>
       {#if copied}
         <Button size="sm" variant="ghost" onclick={() => void copyCredential()}>

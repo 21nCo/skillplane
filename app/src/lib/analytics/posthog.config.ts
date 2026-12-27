@@ -34,7 +34,11 @@ export function explicitProductAnalyticsConfig(
     person_profiles: "identified_only",
     rageclick: true,
     session_recording: {
+      // Use the same subtree exclusion as autocapture, including the copy button.
+      blockClass: "ph-no-capture",
       maskAllInputs: true,
+      // Issuance responses contain the one-time credential even before it renders.
+      recordBody: false,
     },
   };
 }

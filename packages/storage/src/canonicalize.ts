@@ -1,5 +1,6 @@
 import { zipSync, type Zippable } from "fflate";
 import {
+  bundleKind,
   canonicalSkillJson,
   stableJson,
   type BundleJsonIdentity,
@@ -23,8 +24,47 @@ import {
 // ZIP stores local calendar fields, not an instant. Preserve the original v1
 // fixture bytes (05:30, generated in Asia/Kolkata) in every runtime timezone.
 const CANONICAL_MTIME = "1980-01-01T05:30:00";
+const LEGACY_SKILL_MTIME = "1980-01-01T00:00:00";
 const REGULAR_FILE_MODE = 0o100644 << 16;
 const encoder = new TextEncoder();
+
+function packFiles(
+  files: ReadonlyMap<string, Uint8Array>,
+  mtime: typeof CANONICAL_MTIME | typeof LEGACY_SKILL_MTIME,
+) {
+  const paths = [...files.keys()].sort(bytewisePathCompare);
+  const options = { attrs: REGULAR_FILE_MODE, level: 9, mtime, os: 3 } as const;
+  const zippable: Zippable = {};
+  for (const path of paths) {
+    const content = files.get(path);
+    if (content) zippable[path] = [content, options];
+  }
+  return { paths, bytes: zipSync(zippable, options) };
+}
+
+/**
+ * Matches a freshly canonicalized, validated bundle to an immutable digest.
+ * Only historical v1 skills also used midnight for every ZIP entry.
+ */
+export async function verifyBundleDigest(
+  current: CanonicalBundle,
+  expectedDigest: string,
+): Promise<CanonicalBundle | undefined> {
+  // canonicalizeBundle has already hashed the complete current archive.
+  if (current.digest === expectedDigest) return current;
+  if (current.skill.formatVersion !== 1 || bundleKind(current.skill) !== "skill")
+    return undefined;
+
+  const { bytes } = packFiles(current.files, LEGACY_SKILL_MTIME);
+  const digest = `sha256:${await sha256Hex(bytes)}` as const;
+  if (digest !== expectedDigest) return undefined;
+  return {
+    ...current,
+    bytes,
+    digest,
+    manifest: { ...current.manifest, digest, byteSize: bytes.byteLength },
+  };
+}
 
 /** Validates either artifact kind and repacks it with normalized metadata and stable ZIP ordering. */
 export async function canonicalizeBundle(
@@ -38,27 +78,7 @@ export async function canonicalizeBundle(
   });
   canonicalFiles.set("skill.json", encoder.encode(`${stableJson(normalizedSkill)}\n`));
 
-  const paths = [...canonicalFiles.keys()].sort(bytewisePathCompare);
-  const zippable: Zippable = {};
-  for (const path of paths) {
-    const content = canonicalFiles.get(path);
-    if (!content) continue;
-    zippable[path] = [
-      content,
-      {
-        attrs: REGULAR_FILE_MODE,
-        level: 9,
-        mtime: CANONICAL_MTIME,
-        os: 3,
-      },
-    ];
-  }
-  const bytes = zipSync(zippable, {
-    attrs: REGULAR_FILE_MODE,
-    level: 9,
-    mtime: CANONICAL_MTIME,
-    os: 3,
-  });
+  const { paths, bytes } = packFiles(canonicalFiles, CANONICAL_MTIME);
   if (bytes.byteLength > BUNDLE_LIMITS.compressedBytes) {
     throw new BundleValidationError(
       "SKILL_BUNDLE_TOO_LARGE",
@@ -137,26 +157,5 @@ export async function canonicalizeBundleFiles(options: {
   const skill = canonicalSkillJson({ ...options.skill, files: manifestFiles });
   const archiveFiles = new Map(contentFiles);
   archiveFiles.set("skill.json", encoder.encode(`${stableJson(skill)}\n`));
-  const zippable: Zippable = {};
-  for (const path of [...archiveFiles.keys()].sort(bytewisePathCompare)) {
-    const content = archiveFiles.get(path);
-    if (!content) continue;
-    zippable[path] = [
-      content,
-      {
-        attrs: REGULAR_FILE_MODE,
-        level: 9,
-        mtime: CANONICAL_MTIME,
-        os: 3,
-      },
-    ];
-  }
-  return canonicalizeBundle(
-    zipSync(zippable, {
-      attrs: REGULAR_FILE_MODE,
-      level: 9,
-      mtime: CANONICAL_MTIME,
-      os: 3,
-    }),
-  );
+  return canonicalizeBundle(packFiles(archiveFiles, CANONICAL_MTIME).bytes);
 }

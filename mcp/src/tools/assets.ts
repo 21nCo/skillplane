@@ -112,7 +112,10 @@ export function skillAssetRetrieve(
         if (text) {
           let decoded: string;
           try {
-            decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+            decoded = new TextDecoder("utf-8", {
+              fatal: true,
+              ignoreBOM: true,
+            }).decode(bytes);
           } catch {
             throw new McpToolError(
               "R2_OBJECT_MISMATCH",
