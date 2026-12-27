@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import type * as Timers from "node:timers/promises";
 import { expect, test, vi, onTestFinished } from "vitest";
 import { LocalStore } from "./store.js";
 import { Profiles } from "./profiles.js";
@@ -13,7 +14,7 @@ import { Runtime } from "./runtime.js";
 // Lets one test skip the pauses between two looks at the lease.
 const sleeps = vi.hoisted(() => ({ instant: false }));
 vi.mock("node:timers/promises", async (original) => {
-  const real = await original<typeof import("node:timers/promises")>();
+  const real = await original<typeof Timers>();
   return {
     ...real,
     setTimeout: (ms: number) =>
