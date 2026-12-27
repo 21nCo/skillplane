@@ -190,8 +190,12 @@ test("signing in again replaces a session whose credential is gone", async () =>
 });
 
 /** Signs in twice under one name; the answer applies to ending the first one. */
-async function signInAgain(answer: () => Promise<Response>) {
-  const { profiles, browser, secrets } = fixture();
+async function signInAgain(
+  answer: () => Promise<Response>,
+  exchange?: () => Promise<Response>,
+  deny = false,
+) {
+  const { profiles, browser, secrets, grants } = fixture();
   await login(profiles, "work", browser);
   const old = profiles.get("work", endpoint);
   const name = "oauth-" + old.credentialRef;
@@ -202,12 +206,15 @@ async function signInAgain(answer: () => Promise<Response>) {
   secrets.set(name, Buffer.from(JSON.stringify(stored)).toString("base64url"));
   const before = [...secrets];
   const server = globalThis.fetch;
-  const ended: (string | null)[] = [];
+  const calls: (string | null)[] = [];
+  grants.deny = deny;
   vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) => {
+    if (String(url).endsWith("/token")) {
+      calls.push("exchange");
+      return exchange ? exchange() : server(url, init);
+    }
     if (!String(url).endsWith("/revoke")) return server(url, init);
-    const token = new URLSearchParams(String(init.body)).get("token");
-    ended.push(token);
-    if (token !== "test-refresh-old") return server(url, init);
+    calls.push(new URLSearchParams(String(init.body)).get("token"));
     // Until the server has answered, the old sign-in is still the stored one.
     expect(profiles.get("work", endpoint)).toEqual(old);
     expect(secrets.has(name)).toBe(true);
@@ -215,21 +222,22 @@ async function signInAgain(answer: () => Promise<Response>) {
   });
   const result = login(profiles, "work", browser);
   await result.catch(() => undefined);
-  return { result, profiles, secrets, old, before, ended };
+  vi.stubGlobal("fetch", server);
+  return { result, profiles, secrets, old, before, calls, browser };
 }
 
 test.each([
   ["ended", () => new Response(null, { status: 200 })],
   ["unknown", () => Response.json({ error: "invalid_client" }, { status: 401 })],
 ])("signing in again replaces a session the server calls %s", async (_, answer) => {
-  const { result, profiles, secrets, old, ended } = await signInAgain(async () =>
+  const { result, profiles, secrets, old, calls } = await signInAgain(async () =>
     answer(),
   );
   await expect(result).resolves.toMatchObject({ alias: "work" });
   const current = profiles.get("work", endpoint);
   expect(current.credentialRef).not.toBe(old.credentialRef);
   expect([...secrets.keys()]).toEqual(["oauth-" + current.credentialRef]);
-  expect(ended).toEqual(["test-refresh-old"]);
+  expect(calls).toEqual(["test-refresh-old", "exchange"]);
 });
 
 test.each([
@@ -243,16 +251,63 @@ test.each([
 ])(
   "signing in again keeps the old session when it cannot be ended: %s",
   async (_, code, answer: () => Promise<Response>) => {
-    const { result, profiles, secrets, old, before, ended } = await signInAgain(answer);
+    const { result, profiles, secrets, old, before, calls } = await signInAgain(answer);
     await expect(result).rejects.toMatchObject({
       code,
       message: expect.stringContaining("Try again later."),
     });
     expect(profiles.get("work", endpoint)).toEqual(old);
     expect([...secrets]).toEqual(before);
-    expect(ended).toEqual(["test-refresh-old", "test-refresh-0"]);
+    // Without an exchange the server made no second session.
+    expect(calls).toEqual(["test-refresh-old"]);
   },
 );
+
+test.each([
+  [
+    "no network",
+    "Could not reach the sign-in server.",
+    () => Promise.reject(new TypeError("fetch failed")),
+  ],
+  [
+    "a refusal",
+    "The sign-in was not completed.",
+    async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+  ],
+])(
+  "an exchange that fails after the old session ended leaves the way free: %s",
+  async (_, message, exchange: () => Promise<Response>) => {
+    const { result, profiles, secrets, old, before, calls, browser } =
+      await signInAgain(async () => new Response(null, { status: 200 }), exchange);
+    await expect(result).rejects.toMatchObject({
+      code: "LOGIN_FAILED",
+      message: expect.stringContaining(message),
+    });
+    expect(calls).toEqual(["test-refresh-old", "exchange"]);
+    expect([...secrets]).toEqual(before);
+    const server = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) =>
+      new URLSearchParams(String(init.body)).get("token") === "test-refresh-old"
+        ? Promise.resolve(new Response(null, { status: 200 }))
+        : server(url, init),
+    );
+    await login(profiles, "work", browser);
+    expect(profiles.get("work", endpoint).credentialRef).not.toBe(old.credentialRef);
+    expect(secrets.size).toBe(1);
+  },
+);
+
+test("cancelling in the browser does not end the old session", async () => {
+  const { result, profiles, secrets, old, before, calls } = await signInAgain(
+    () => Promise.reject(new Error("must not be called")),
+    undefined,
+    true,
+  );
+  await expect(result).rejects.toMatchObject({ code: "LOGIN_DENIED" });
+  expect(profiles.get("work", endpoint)).toEqual(old);
+  expect([...secrets]).toEqual(before);
+  expect(calls).toEqual([]);
+});
 
 test("signing in again keeps a key that the credential store refuses to show", async () => {
   const { profiles, browser, secrets } = fixture();
@@ -265,9 +320,18 @@ test("signing in again keeps a key that the credential store refuses to show", a
   vi.spyOn(profiles.secrets, "get").mockImplementation((k) =>
     k === name ? Promise.reject(refusal) : get(k),
   );
-  await expect(login(profiles, "work", browser)).rejects.toMatchObject({
+  const server = vi.mocked(globalThis.fetch);
+  server.mockClear();
+  const refused = {
     code: "CREDENTIAL_UNAVAILABLE",
-  });
+    message:
+      "The keychain did not give access to the saved sign-in, so it was left as it is. Allow access and try again.",
+  };
+  await expect(login(profiles, "work", browser)).rejects.toMatchObject(refused);
+  expect(server.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/auth/oauth/register",
+  ]);
+  await expect(logout(profiles, "work")).rejects.toMatchObject(refused);
   expect(profiles.get("work", endpoint)).toEqual(old);
   expect([...secrets]).toEqual(before);
   refusal = new CredentialMissing();

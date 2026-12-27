@@ -74,7 +74,11 @@ async function openBrowser(url: URL) {
   child.unref();
 }
 
-async function authorize(open: (url: URL) => Promise<void>): Promise<Session> {
+/** The server creates the session only when finish calls exchange. */
+async function authorize(
+  open: (url: URL) => Promise<void>,
+  finish: (exchange: () => Promise<Session>) => Promise<void>,
+) {
   const server = createServer();
   server.listen(0, "127.0.0.1");
   try {
@@ -158,22 +162,24 @@ async function authorize(open: (url: URL) => Promise<void>): Promise<Session> {
           ? "The sign-in was cancelled in the browser. Run skillplane login again to sign in."
           : "The server did not complete the sign-in. Run skillplane login again.",
       );
-    const result = tokens.parse(
-      await exchangeAuthorization(issuer, {
-        metadata,
-        clientInformation,
-        authorizationCode,
-        codeVerifier: await provider.codeVerifier(),
-        redirectUri: redirectUrl,
-        resource,
-        fetchFn,
-      }),
-    );
-    return {
-      clientId: clientInformation.client_id,
-      tokens: result,
-      expiresAt: Date.now() + result.expires_in * 1000,
-    };
+    await finish(async () => {
+      const result = tokens.parse(
+        await exchangeAuthorization(issuer, {
+          metadata,
+          clientInformation,
+          authorizationCode,
+          codeVerifier: await provider.codeVerifier(),
+          redirectUri: redirectUrl,
+          resource,
+          fetchFn,
+        }),
+      );
+      return {
+        clientId: clientInformation.client_id,
+        tokens: result,
+        expiresAt: Date.now() + result.expires_in * 1000,
+      };
+    });
   } finally {
     server.close();
     server.closeAllConnections();
@@ -192,7 +198,18 @@ async function save(profiles: Profiles, profile: AccountProfile, data: Session) 
     throw new RuntimeError("CREDENTIAL_WRITE_FAILED");
 }
 async function read(profiles: Profiles, profile: AccountProfile) {
-  const value = await profiles.secrets.get(key(profile));
+  const value = await profiles.secrets.get(key(profile)).catch((error: unknown) => {
+    if (
+      error instanceof RuntimeError &&
+      error.code === "CREDENTIAL_UNAVAILABLE" &&
+      !(error instanceof CredentialMissing)
+    )
+      throw new RuntimeError(
+        error.code,
+        "The keychain did not give access to the saved sign-in, so it was left as it is. Allow access and try again.",
+      );
+    throw error;
+  });
   const saved = session.parse(JSON.parse(Buffer.from(value, "base64url").toString()));
   if (saved.clientId !== profile.accountId)
     throw new RuntimeError("PROFILE_IDENTITY_CONFLICT");
@@ -233,7 +250,46 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
   const previous = profiles.store.get<AccountProfile>("profile:" + alias);
   if (previous && previous.auth !== "oauth")
     throw new RuntimeError("PROFILE_EXISTS", "Use another alias.");
-  const data = await authorize(open).catch((error: unknown) => {
+  const install = async (exchange: () => Promise<Session>) => {
+    const data = await exchange();
+    const profile: AccountProfile = {
+      alias,
+      endpoint,
+      auth: "oauth",
+      accountId: data.clientId,
+      credentialRef: randomUUID(),
+    };
+    try {
+      await save(profiles, profile, data);
+      profiles.store.transaction(() => {
+        const current = profiles.store.get<AccountProfile>("profile:" + alias);
+        if (current?.credentialRef !== previous?.credentialRef)
+          throw new RuntimeError("PROFILE_EXISTS");
+        profiles.store.set("profile:" + alias, profile);
+      });
+    } catch (error) {
+      await revoke(data).catch(() => undefined);
+      await profiles.secrets.delete(key(profile)).catch(() => undefined);
+      throw error;
+    }
+  };
+  // The stored key is the only way to end the old session, so the server ends
+  // that one before the exchange creates a new one. Only a key that is missing or
+  // damaged is given up; one that the credential store refuses to show is kept.
+  const replace = (old: AccountProfile, exchange: () => Promise<Session>) =>
+    exclusive(profiles, old, async () => {
+      const saved = await read(profiles, old).catch((error: unknown) => {
+        if (error instanceof RuntimeError && !(error instanceof CredentialMissing))
+          throw error;
+        return undefined;
+      });
+      if (saved) await revoke(saved, true);
+      await install(exchange);
+      await profiles.secrets.delete(key(old)).catch(() => undefined);
+    });
+  await authorize(open, (exchange) =>
+    previous ? replace(previous, exchange) : install(exchange),
+  ).catch((error: unknown) => {
     if (error instanceof RuntimeError) throw error;
     throw new RuntimeError(
       "LOGIN_FAILED",
@@ -242,42 +298,6 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
         : "The sign-in was not completed. Run skillplane login again, or skillplane login --no-browser to open the link yourself.",
     );
   });
-  const profile: AccountProfile = {
-    alias,
-    endpoint,
-    auth: "oauth",
-    accountId: data.clientId,
-    credentialRef: randomUUID(),
-  };
-  try {
-    await save(profiles, profile, data);
-    const install = () =>
-      profiles.store.transaction(() => {
-        const current = profiles.store.get<AccountProfile>("profile:" + alias);
-        if (current?.credentialRef !== previous?.credentialRef)
-          throw new RuntimeError("PROFILE_EXISTS");
-        profiles.store.set("profile:" + alias, profile);
-      });
-    if (previous)
-      await exclusive(profiles, previous, async () => {
-        // The stored key is the only way to end the old session, so it stays
-        // until the server has ended it. Only a key that is missing or damaged
-        // is given up; one that the credential store refuses to show is kept.
-        const old = await read(profiles, previous).catch((error: unknown) => {
-          if (error instanceof RuntimeError && !(error instanceof CredentialMissing))
-            throw error;
-          return undefined;
-        });
-        if (old) await revoke(old, true);
-        install();
-        await profiles.secrets.delete(key(previous)).catch(() => undefined);
-      });
-    else install();
-  } catch (error) {
-    await revoke(data).catch(() => undefined);
-    await profiles.secrets.delete(key(profile)).catch(() => undefined);
-    throw error;
-  }
   return { alias, endpoint, scope };
 }
 
