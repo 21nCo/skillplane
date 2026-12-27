@@ -92,6 +92,12 @@ describe("internal session request", () => {
     expect(headers.get("cookie")).toBe("session=test-session");
   });
 
+  it("returns the session of the internal answer", async () => {
+    const session = { user: { id: "test-user" } };
+    internal.fetch.mockResolvedValue(Response.json({ ok: true, data: { session } }));
+    await expect(visit({ "cf-connecting-ip": "192.0.2.1" })).resolves.toEqual(session);
+  });
+
   it("passes the address on without surrounding spaces", async () => {
     // Headers trims HTTP whitespace itself, so use a space it keeps.
     const headers = await passedOn({ "cf-connecting-ip": "\u00a0192.0.2.1\u00a0" });
@@ -116,20 +122,22 @@ describe("internal session request", () => {
     await expect(visit(headers)).rejects.toMatchObject({ status: 503 });
   });
 
-  it.each(["x-forwarded-for", "x-real-ip", "true-client-ip", "forwarded"])(
-    "does not read the address from %s",
-    async (name) => {
-      const alone = await passedOn({ [name]: "198.51.100.7" });
-      expect([...alone.keys()]).toEqual(["accept"]);
+  it.each([
+    ["x-forwarded-for", "198.51.100.7"],
+    ["x-real-ip", "198.51.100.7"],
+    ["true-client-ip", "198.51.100.7"],
+    ["forwarded", "for=198.51.100.7"],
+  ])("does not read the address from %s", async (name, value) => {
+    const alone = await passedOn({ [name]: value });
+    expect([...alone.keys()]).toEqual(["accept"]);
 
-      const both = await passedOn({
-        [name]: "198.51.100.7",
-        "cf-connecting-ip": "192.0.2.1",
-      });
-      expect([...both.keys()]).toEqual(["accept", "cf-connecting-ip"]);
-      expect(both.get("cf-connecting-ip")).toBe("192.0.2.1");
-    },
-  );
+    const both = await passedOn({
+      [name]: value,
+      "cf-connecting-ip": "192.0.2.1",
+    });
+    expect([...both.keys()]).toEqual(["accept", "cf-connecting-ip"]);
+    expect(both.get("cf-connecting-ip")).toBe("192.0.2.1");
+  });
 
   it.each<Record<string, string>>([
     {},

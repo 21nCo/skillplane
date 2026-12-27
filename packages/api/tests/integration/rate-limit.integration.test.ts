@@ -128,6 +128,7 @@ it("keeps a separate count for each address", async () => {
     );
     expect(same.filter((status) => status === 200)).toHaveLength(5);
     expect(same.filter((status) => status === 429)).toHaveLength(15);
+    expect(await visit("198.51.100.2")).toBe(200);
   } finally {
     vi.useRealTimers();
     await pool.end();
