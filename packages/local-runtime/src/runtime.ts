@@ -1029,7 +1029,8 @@ export class Runtime {
     /** Adopted targets left as they are until their draft is published. */
     pending: PendingAdoption[];
   }> {
-    this.projections.recover();
+    // A background run leaves interrupted instruction writes to the next command.
+    this.projections.recover(backgroundConfig === undefined);
     // Read before queued removals are applied and the configuration is read,
     // so an uninstall that commits after either is never undone.
     const plan: InstructionPlan = {

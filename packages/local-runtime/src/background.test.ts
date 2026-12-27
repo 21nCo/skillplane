@@ -428,10 +428,13 @@ it("leaves instruction clean-up to a sync someone starts", async () => {
   await run("enable");
   const queued = vi.spyOn(runtime.projections.instructions, "unconfigurations");
   const release = vi.spyOn(runtime.projections.instructions, "release");
+  const recover = vi.spyOn(runtime.projections.instructions, "recover");
   await run("scheduled");
+  expect(recover).not.toHaveBeenCalled();
   expect(queued).not.toHaveBeenCalled();
   expect(release).not.toHaveBeenCalled();
   await runtime.sync(project);
+  expect(recover).toHaveBeenCalled();
   expect(queued).toHaveBeenCalled();
   expect(release).toHaveBeenCalled();
 });

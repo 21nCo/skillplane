@@ -18,7 +18,7 @@ import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { RuntimeError, safeName } from "./contracts.js";
-import type { AccountProfile, Profiles } from "./profiles.js";
+import { CredentialMissing, type AccountProfile, type Profiles } from "./profiles.js";
 
 // Hosted login only. A project cannot choose an issuer or redirect token requests.
 const issuer = "https://app.skillplane.dev";
@@ -261,10 +261,13 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
     if (previous)
       await exclusive(profiles, previous, async () => {
         // The stored key is the only way to end the old session, so it stays
-        // until the server has ended it. The credential store works at this
-        // point (the new key was just read back), so a failed read means that
-        // there is no usable old key.
-        const old = await read(profiles, previous).catch(() => undefined);
+        // until the server has ended it. Only a key that is missing or damaged
+        // is given up; one that the credential store refuses to show is kept.
+        const old = await read(profiles, previous).catch((error: unknown) => {
+          if (error instanceof RuntimeError && !(error instanceof CredentialMissing))
+            throw error;
+          return undefined;
+        });
         if (old) await revoke(old, true);
         install();
         await profiles.secrets.delete(key(previous)).catch(() => undefined);

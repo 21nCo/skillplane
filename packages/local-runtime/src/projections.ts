@@ -275,7 +275,7 @@ export class Projections {
     if (stableJson(inventory(record.generation)) !== stableJson(record.files))
       throw new RuntimeError("PROJECTION_DIVERGED");
   }
-  recover(): string[] {
+  recover(instructions = true): string[] {
     const recovered: string[] = [];
     for (const [, record] of this.store.entries<ProjectionRecord>(
       "uninstall-journal:",
@@ -300,7 +300,7 @@ export class Projections {
         this.store.delete(key);
       }
     });
-    return [...recovered, ...this.instructions.recover()];
+    return instructions ? [...recovered, ...this.instructions.recover()] : recovered;
   }
   private validateSnapshot(snapshot: Snapshot): void {
     assertProjectionSupported(snapshot.bundle);

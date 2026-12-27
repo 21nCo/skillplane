@@ -8,19 +8,37 @@ export interface SecretStore {
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
+/** The store answered that it has no such item, unlike a refused or failed read. */
+export class CredentialMissing extends RuntimeError {
+  constructor() {
+    super("CREDENTIAL_UNAVAILABLE");
+  }
+}
 function command(program: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
     let output = "";
+    let complaint = false;
     child.stdout.on("data", (chunk) => {
       output += String(chunk);
     });
+    child.stderr.on("data", () => {
+      complaint = true;
+    });
     child.on("error", () => reject(new RuntimeError("SECRET_SERVICE_UNAVAILABLE")));
-    child.on("close", (code) =>
-      code === 0
-        ? resolve(output.trimEnd())
-        : reject(new RuntimeError("CREDENTIAL_UNAVAILABLE")),
-    );
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(output.trimEnd());
+        return;
+      }
+      // security exits with 44 (errSecItemNotFound). secret-tool exits with 1 for
+      // everything, but stays silent only when there is no such item.
+      const missing =
+        program === "security" ? code === 44 : code === 1 && !complaint && !output;
+      reject(
+        missing ? new CredentialMissing() : new RuntimeError("CREDENTIAL_UNAVAILABLE"),
+      );
+    });
     child.stdin.end(input);
   });
 }
