@@ -354,6 +354,100 @@ describe("OAuth connection listing and revocation", () => {
     expect(await revocationAudits(consentId)).toHaveLength(1);
   });
 
+  it("records a disconnect only once its tokens are revoked", async () => {
+    const client = await environment.registerClient({
+      name: "Unfinished Agent",
+      network: "203.0.113.7",
+    });
+    const tokens = await connect(client);
+    const { consentId } = await consentFor(client);
+    const failed = await beforeGrantRevocation(
+      () => Promise.reject(new Error("database unavailable")),
+      () => revoke(consentId),
+    );
+    expect(failed.status).toBe(500);
+
+    // Any OAuth request copies the events that are waiting.
+    expect((await refresh(client, "unknown-token")).status).toBe(400);
+    await expect(
+      verifyTestAccessToken(environment, tokens.access_token),
+    ).resolves.not.toBeNull();
+    expect(await revocationAudits(consentId)).toHaveLength(0);
+
+    expect((await revoke(consentId)).status).toBe(204);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
+  });
+
+  describe("deleting an account with an event that was not copied", () => {
+    const suffix = `oauth-deletion-${crypto.randomUUID().slice(0, 8)}`;
+    let fixture: TenantFixture;
+    let user: OAuthTestUser;
+
+    beforeAll(async () => {
+      fixture = await seedTenantFixture(environment.databaseUrl, suffix);
+      user = { cookie: sessionCookie(fixture), csrfToken: fixture.csrfToken };
+      const client = await environment.registerClient({
+        name: "Deleted User Agent",
+        network: "203.0.113.7",
+      });
+      await whileLedgerIsDown(() => connect(client, user));
+    });
+
+    afterAll(() => purgeTenantFixture(environment.databaseUrl, suffix));
+
+    async function whileLedgerIsDown<T>(operation: () => Promise<T>): Promise<T> {
+      const { pool } = environment.services.database;
+      const query = pool.query.bind(pool) as (...input: unknown[]) => unknown;
+      const spy = vi
+        .spyOn(pool, "query")
+        .mockImplementation(((...input: unknown[]) =>
+          String(input[0]).includes("INSERT INTO control_plane_audit_events")
+            ? Promise.reject(new Error("audit ledger unavailable"))
+            : query(...input)) as never);
+      try {
+        return await operation();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    const deleteAccount = () =>
+      environment.app.fetch(
+        new Request(`${OAUTH_ISSUER}/auth/account`, {
+          method: "DELETE",
+          headers: { cookie: user.cookie, [AUTH_CSRF_HEADER]: user.csrfToken },
+        }),
+      );
+
+    async function rows(sql: string): Promise<number> {
+      const { pool } = environment.services.database;
+      return (await pool.query(sql, [fixture.userId])).rows.length;
+    }
+    const events = () =>
+      rows("SELECT 1 FROM authfn_oauth_provider_events WHERE user_id = $1");
+    const audits = () =>
+      rows(`SELECT 1 FROM control_plane_audit_events
+             WHERE user_id = $1 AND event_type = 'oauth.consent.granted'`);
+
+    it("refuses with 503 and deletes nothing while it cannot be copied", async () => {
+      expect(await events()).toBe(1);
+      const refused = await whileLedgerIsDown(deleteAccount);
+      expect(refused.status, await refused.clone().text()).toBe(503);
+      expect(await events()).toBe(1);
+      expect(await audits()).toBe(0);
+      expect(await rows("SELECT 1 FROM authfn_users WHERE id = $1")).toBe(1);
+      expect(await list(user)).toHaveLength(1);
+    });
+
+    it("copies it before it deletes the account", async () => {
+      const deleted = await deleteAccount();
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await audits()).toBe(1);
+      expect(await events()).toBe(0);
+      expect(await rows("SELECT 1 FROM authfn_users WHERE id = $1")).toBe(0);
+    });
+  });
+
   it("ends a connection whose approval stopped before its code was stored", async () => {
     const client = await environment.registerClient({
       name: "Half-approved Agent",

@@ -23,6 +23,7 @@ import { createAuthApplication } from "./app.js";
 import type { OtpRateLimiter } from "./rate-limit.js";
 import { AUTH_COOKIE_CONFIG } from "./session.js";
 import type { TurnstileVerifier } from "./turnstile.js";
+import { copyOAuthEventsBeforeDeletion } from "./oauth-audit.js";
 import { createOtpPolicyHook } from "./otp-policy.js";
 import {
   SERVICE_PRINCIPAL_API_KEY_PREFIX,
@@ -201,6 +202,8 @@ export function createSkillplaneAuthServer(
     },
     hooks: {
       beforeChallengeSend: createOtpPolicyHook(input),
+      beforeAccountDelete: (_context, { userId }) =>
+        copyOAuthEventsBeforeDeletion(oauthRuntime, userId as string),
     },
     observability: {
       events: (event) => emit(safeEvent(event)),

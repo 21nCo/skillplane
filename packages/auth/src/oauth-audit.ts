@@ -4,6 +4,7 @@ import {
   type OAuthLifecycleEvent,
   type OAuthLifecycleEventKind,
 } from "@authfn/oauth-provider";
+import { AuthFnError } from "authfn";
 import {
   redactAuditMetadata,
   writeControlPlaneAuditEvent,
@@ -152,6 +153,23 @@ async function auditId(
   return `audit:${event.id}`;
 }
 
+/** Whether a disconnect has stored its event while its tokens still work. */
+async function isUnfinishedDisconnect(
+  runtime: OAuthRuntime,
+  event: OAuthLifecycleEvent,
+): Promise<boolean> {
+  if (event.kind !== "oauth.consent.revoked") return false;
+  const live = await runtime.pool.query(
+    `SELECT 1
+       FROM authfn_oauth_provider_grants
+      WHERE user_id = $1 AND client_id = $2 AND resource = $3 AND created_at <= $4
+        AND revoked_at IS NULL
+      LIMIT 1`,
+    [event.userId, event.clientId, event.resource, event.occurredAt],
+  );
+  return live.rows.length > 0;
+}
+
 async function copyEvent(
   runtime: OAuthRuntime,
   event: OAuthLifecycleEvent,
@@ -188,9 +206,13 @@ const COPY_LIMIT = 25;
  * Copies the provider's undelivered lifecycle events into the audit ledger. The
  * provider keeps each event until it is acknowledged, so events left by an
  * earlier failure or a stopped request are copied by a later call. An event that
- * cannot be copied does not hold back the others.
+ * cannot be copied does not hold back the others. With a `userId` it copies all
+ * events of that user, and fails when one has to stay.
  */
-export async function copyOAuthLifecycleEvents(runtime: OAuthRuntime): Promise<void> {
+export async function copyOAuthLifecycleEvents(
+  runtime: OAuthRuntime,
+  userId?: string,
+): Promise<void> {
   let after: string | undefined;
   let copiedCount = 0;
   do {
@@ -201,8 +223,15 @@ export async function copyOAuthLifecycleEvents(runtime: OAuthRuntime): Promise<v
     });
     const copied: string[] = [];
     const failures: unknown[] = [];
-    for (const event of page.events.slice(0, COPY_LIMIT - copiedCount)) {
+    const due = userId
+      ? page.events.filter((event) => event.userId === userId)
+      : page.events.slice(0, COPY_LIMIT - copiedCount);
+    for (const event of due) {
       try {
+        if (await isUnfinishedDisconnect(runtime, event)) {
+          if (userId) failures.push(new Error("A disconnect is unfinished"));
+          continue;
+        }
         await copyEvent(runtime, event);
         copied.push(event.id);
       } catch (error) {
@@ -215,7 +244,23 @@ export async function copyOAuthLifecycleEvents(runtime: OAuthRuntime): Promise<v
     }
     copiedCount += copied.length;
     after = page.nextCursor ?? undefined;
-  } while (after && copiedCount < COPY_LIMIT);
+  } while (after && (userId || copiedCount < COPY_LIMIT));
+}
+
+/** Deleting an account erases its events, so it is refused until they are copied. */
+export async function copyOAuthEventsBeforeDeletion(
+  runtime: OAuthRuntime,
+  userId: string,
+): Promise<void> {
+  try {
+    await copyOAuthLifecycleEvents(runtime, userId);
+  } catch {
+    throw new AuthFnError(
+      "SKILLPLANE_AUDIT_UNAVAILABLE",
+      "The account cannot be deleted until its connection history is recorded",
+      { status: 503 },
+    );
+  }
 }
 
 /**
