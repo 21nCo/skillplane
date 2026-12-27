@@ -66,6 +66,10 @@ async function checkAppVersion(worker, version) {
 }
 
 async function appWorker() {
+  // The local adapter requires both fields even for an unreachable test database.
+  const unavailable = new URL("postgres://127.0.0.1:9/skillplane");
+  unavailable.username = "smoke";
+  unavailable.password = "test-password";
   const version = {
     tag: "skillplane-cloudflare-v0.0.0-test",
     commit: "a".repeat(40),
@@ -81,8 +85,7 @@ async function appWorker() {
         Object.entries({
           RUNTIME_ENV: "local",
           DATABASE_ADAPTER: "postgres",
-          DATABASE_URL:
-            database ?? "postgres://smoke:test-password@127.0.0.1:9/skillplane",
+          DATABASE_URL: database ?? unavailable.href,
           AUTH_MODE: "disabled",
           SKILLPLANE_RELEASE_TAG: version.tag,
           SKILLPLANE_SOURCE_COMMIT: version.commit,
@@ -92,6 +95,18 @@ async function appWorker() {
     },
     async (worker) => {
       await checkAppVersion(worker, version);
+      const signInRedirect = await worker.fetch(
+        "http://localhost/sign-in/?next=/workspaces",
+        { redirect: "manual" },
+      );
+      const location = signInRedirect.headers.get("location");
+      const robotsTag = signInRedirect.headers.get("x-robots-tag");
+      check(
+        signInRedirect.status === 308 &&
+          location === "/sign-in?next=/workspaces" &&
+          robotsTag === "noindex",
+        `app Worker GET /sign-in/?next=/workspaces -> ${signInRedirect.status}, Location ${location}, X-Robots-Tag ${robotsTag}`,
+      );
       // A Worker that fails at module load or throws past the app answers with
       // workerd's plain "Internal Error" (Cloudflare 1101), never an app envelope.
       const handled = (status, body) =>

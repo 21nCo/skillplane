@@ -1,10 +1,73 @@
 import fc from "fast-check";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import goldenDigests from "../tests/fixtures/canonical-digests.json" with { type: "json" };
 import { createTestBundle } from "../tests/support/bundle-fixture.js";
-import { canonicalizeBundle } from "./canonicalize.js";
+import {
+  canonicalizeBundle,
+  canonicalizeBundleFiles,
+  verifyBundleDigest,
+} from "./canonicalize.js";
+import { sha256Hex } from "./validate.js";
+
+function midnightArchive(bytes: Uint8Array) {
+  return zipSync(unzipSync(bytes), {
+    attrs: 0o100644 << 16,
+    level: 9,
+    mtime: "1980-01-01T00:00:00",
+    os: 3,
+  });
+}
 
 describe("canonical bundle", () => {
+  it("recovers the exact midnight v1 archive only on a full digest match", async () => {
+    const current = await canonicalizeBundle(
+      await createTestBundle({ "SKILL.md": "# Read\n", "assets/data.txt": "test" }),
+    );
+    const bytes = midnightArchive(current.bytes);
+    const digest = `sha256:${await sha256Hex(bytes)}`;
+    expect(digest).not.toBe(current.digest);
+    expect(await verifyBundleDigest(current, current.digest)).toBe(current);
+    const legacy = await verifyBundleDigest(current, digest);
+    expect(legacy?.bytes).toEqual(bytes);
+    expect(legacy?.digest).toBe(digest);
+    expect(legacy?.manifest).toEqual({ ...current.manifest, digest });
+    expect((await canonicalizeBundle(bytes)).bytes).toEqual(current.bytes);
+
+    // A single altered local timestamp must not match either encoding.
+    bytes[10] = 1;
+    expect(
+      await verifyBundleDigest(current, `sha256:${await sha256Hex(bytes)}`),
+    ).toBeUndefined();
+  });
+
+  it("never accepts midnight for v2 skills or v1 instructions", async () => {
+    const metadata = { name: "Test", slug: "test", description: "", tags: [] };
+    const composed = await canonicalizeBundleFiles({
+      skill: {
+        ...metadata,
+        formatVersion: 2,
+        entrypoints: { execute: "SKILL.md" },
+        dependencies: [],
+      },
+      files: new Map([["SKILL.md", strToU8("# Skill")]]),
+    });
+    const document = await canonicalizeBundleFiles({
+      skill: {
+        ...metadata,
+        formatVersion: 1,
+        kind: "instructions",
+        entrypoint: "AGENTS.md",
+      },
+      files: new Map([["AGENTS.md", strToU8("# Instructions")]]),
+    });
+    for (const current of [composed, document]) {
+      const digest = `sha256:${await sha256Hex(midnightArchive(current.bytes))}`;
+      expect(await verifyBundleDigest(current, current.digest)).toBe(current);
+      expect(await verifyBundleDigest(current, digest)).toBeUndefined();
+    }
+  });
+
   it("matches the versioned canonical fixture digests", async () => {
     const minimal = await canonicalizeBundle(
       await createTestBundle(

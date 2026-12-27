@@ -1,14 +1,58 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, chmodSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, chmodSync, lstatSync, readlinkSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { ProjectionRecord } from "./projections.js";
 import { randomUUID } from "node:crypto";
 import {
   canonicalizeBundle,
   stableJson,
+  verifyBundleDigest,
   type CanonicalBundle,
 } from "@skillplane/storage";
 import { safeDirectory, readSafe, writeAtomic, hash } from "./files.js";
-import { RuntimeError } from "./contracts.js";
+import {
+  RuntimeError,
+  workspaceKey,
+  type Snapshot,
+  type VersionInfo,
+  type WorkspaceRef,
+} from "./contracts.js";
+
+export type CachedSnapshot = Omit<Snapshot, "bundle"> & {
+  digest: string;
+};
+
+export function cacheKey(
+  workspace: WorkspaceRef,
+  skillId: string,
+  versionId: string,
+): string {
+  return `cache:${workspaceKey(workspace)}:${skillId}:${versionId}`;
+}
+
+export function assertCachedDigest(
+  store: LocalStore,
+  key: string,
+  version: VersionInfo,
+): void {
+  const cached = store.get<CachedSnapshot>(key);
+  if (
+    cached &&
+    (cached.version.id !== version.id ||
+      cached.version.digest !== version.digest ||
+      cached.digest !== version.digest)
+  )
+    throw new RuntimeError("DIGEST_MISMATCH");
+}
+
+/** A link can survive an interrupted SQLite commit. */
+export function projectionLinked(record: ProjectionRecord): boolean {
+  return (
+    existsSync(record.path) &&
+    lstatSync(record.path).isSymbolicLink() &&
+    resolve(dirname(record.path), readlinkSync(record.path)) === record.generation
+  );
+}
 
 export class LocalStore {
   readonly db: DatabaseSync;
@@ -70,6 +114,22 @@ export class LocalStore {
       .all(prefix.length, prefix)
       .map((r) => [String(r.key), JSON.parse(String(r.value)) as T]);
   }
+  /** Bind a verified snapshot inside the caller's write transaction. */
+  bindSnapshot({ workspace, skill, version, digest }: CachedSnapshot): void {
+    const key = cacheKey(workspace, skill.id, version.id);
+    if (digest !== version.digest) throw new RuntimeError("DIGEST_MISMATCH");
+    assertCachedDigest(this, key, version);
+    // An interrupted install can own the link before recovery commits its binding.
+    for (const [, pending] of this.entries<ProjectionRecord>("journal:")) {
+      if (
+        pending.digest !== digest &&
+        cacheKey(pending.workspace, pending.skill.id, pending.version.id) === key &&
+        projectionLinked(pending)
+      )
+        throw new RuntimeError("DIGEST_MISMATCH");
+    }
+    this.set(key, { workspace, skill, version, digest });
+  }
   transaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -113,8 +173,9 @@ export class LocalStore {
   async bundle(digest: string): Promise<CanonicalBundle> {
     const bytes = readSafe(this.bundlePath(digest));
     if (hash(bytes) !== digest.slice(7)) throw new RuntimeError("DIGEST_MISMATCH");
-    const bundle = await canonicalizeBundle(bytes);
-    if (bundle.digest !== digest) throw new RuntimeError("DIGEST_MISMATCH");
+    const bundle = await verifyBundleDigest(await canonicalizeBundle(bytes), digest);
+    if (!bundle || !bytes.equals(bundle.bytes))
+      throw new RuntimeError("DIGEST_MISMATCH");
     return bundle;
   }
 }

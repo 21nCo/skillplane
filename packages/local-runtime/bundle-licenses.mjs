@@ -58,6 +58,24 @@ export function bundledLicenseNotices(metafile, packageRoot, repoRoot) {
         text: readFileSync(join(dir, file), "utf8").trimEnd(),
       }))
       .filter(({ text }) => text.length > 0);
+    // These MIT packages publish without the monorepo's root LICENSE.
+    if (
+      [
+        "@mcpfn/auth@0.1.0",
+        "@superfunctions/oauth-core@0.1.1",
+        "@superfunctions/oauth-storage@0.1.1",
+      ].includes(`${name}@${version}`) &&
+      license === "MIT" &&
+      !notices.length
+    ) {
+      notices.push({
+        file: "LICENSE",
+        text: readFileSync(
+          join(packageRoot, "notices/superfunctions-LICENSE"),
+          "utf8",
+        ).trimEnd(),
+      });
+    }
     if (
       !notices.some(({ file }) => /^(?:licen[cs]e|copying)(?:$|[-_. ])/i.test(file))
     ) {

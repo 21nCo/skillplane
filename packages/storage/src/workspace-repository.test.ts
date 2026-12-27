@@ -480,6 +480,15 @@ describe("workspace repository serializer", () => {
     );
   });
 
+  it("reports the file and directory spellings in either path order", () => {
+    const file = "skills/É";
+    const directory = "skills/é";
+    const child = `${directory}/SKILL.md`;
+    const message = `file ${file} and directory ${directory} collide by case or Unicode normalization`;
+    expect(unrepresentableTreeProblem([file, child])).toBe(message);
+    expect(unrepresentableTreeProblem([child, file])).toBe(message);
+  });
+
   it("serializes an empty workspace as a manifest without skills", async () => {
     const tree = await serializeWorkspaceRepository([]);
     expect([...tree.keys()]).toEqual([".gitattributes", "skillplane.workspace.json"]);

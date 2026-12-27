@@ -77,14 +77,31 @@ and remain reviewable instead of silently replacing existing content.
 
 ## Hosted workspaces
 
-Register a hosted profile by piping its bearer token from your secret manager:
+For interactive use, run `skillplane login work` on each computer and approve
+the browser prompt. Use the alias `work` in your cloud workspace configuration.
+Omitting the alias uses `default`. To open the sign-in link yourself, use
+`skillplane login work --no-browser` and open the link on the same computer
+within five minutes. The CLI requests only `skills:read`, which
+follows the signed-in account's workspace memberships. Your project selects
+which workspace and skills to sync. The CLI uses a temporary loopback callback
+and PKCE, then keeps the session in macOS Keychain or Linux Secret Service.
+Background reads refresh expiring credentials without opening the browser.
+
+Run `skillplane logout work` online to revoke the session and clear its saved
+credential. If the server refuses the saved session (`oauth_refused`), run
+`skillplane login work` again. It replaces the saved session. If the server
+cannot be reached (`oauth_unavailable`), the session stays saved and the next
+run tries again. Logging out keeps local copies. Use `skillplane sync disable`
+to stop scheduled reads.
+
+For CI and headless automation, pipe an API key from your secret manager:
 
 ```bash
-secret-manager-command | skillplane profile add work https://mcp.skillplane.dev/mcp ACCOUNT_ID
+secret-manager-command | skillplane profile add ci https://mcp.skillplane.dev/mcp ACCOUNT_ID
 skillplane profile list
 ```
 
-Credentials pass through standard input and are stored in the operating system's
+API keys pass through standard input and are stored in the operating system's
 credential store. They are never accepted as command arguments or written to
 `skillplane.json` or the local SQLite database.
 
@@ -141,6 +158,31 @@ Global options:
   the [workspace repository layout](https://github.com/21nCo/skillplane/blob/HEAD/docs/content/docs/reference/workspace-repository.mdx).
 
 Run `skillplane --help` for the authoritative command summary.
+
+## Background skill sync on macOS
+
+Run these commands from the configured project with the same runtime home you
+use for foreground sync. Use a stable installation of Node and the CLI.
+
+```sh
+skillplane sync enable
+skillplane sync status
+skillplane sync disable
+```
+
+Enable installs a per-user launchd agent. It checks immediately, at login and
+every 30 minutes while logged in. You can close the terminal. The agent runs
+the normal skill sync without executing skill scripts. Omit the target’s
+`skills` list to discover the visible catalog, or list the names to limit it.
+Projects containing instruction file targets require foreground sync.
+
+Status shows registration and the last 20 local results. Successful registration
+alone does not mean a sync completed. For a trust request, review the pending
+digest with `skillplane doctor` and use the approval steps below. A missing
+selected skill, a changed source identity or a changed project stops automatic
+refresh. A version pinned by `skillplane rollback` stays until you run
+`skillplane sync` yourself. Disable and enable again to accept new project settings or a new
+Node or CLI path. Disabling keeps the installed skills and their cached versions.
 
 ## Trust and recovery
 
