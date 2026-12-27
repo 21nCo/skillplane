@@ -25,6 +25,7 @@ function environment(globalConfig: string): NodeJS.ProcessEnv {
   };
 }
 
+/** Runs one Git command in a repository and returns its raw output. */
 function git(
   repository: string,
   args: string[],

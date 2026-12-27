@@ -258,7 +258,7 @@ export async function buildApiServices(
                 expiresAt: Date.parse(context.expiresAt),
               };
             },
-            authorize: () => ["query", "search"],
+            authorize: () => ["query"],
             resolveEndpoint: (placement) => {
               const endpoint = runtime.deployment.topology.cells.find(
                 (cell) => cell.regionId === placement.regionId,

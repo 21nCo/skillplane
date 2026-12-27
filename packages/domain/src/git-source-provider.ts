@@ -106,8 +106,10 @@ export function gitSourceConfig(input: Record<string, unknown>): GitSourceConfig
           : path,
   };
 }
-// Repository paths locate a skill directory; files inside it are validated
-// separately with the canonical bundle-relative path rules.
+/**
+ * Whether a repository path can locate a skill directory. Files inside it are
+ * validated separately with the canonical bundle-relative path rules.
+ */
 function safePath(path: string) {
   return (
     path === "" ||
@@ -141,9 +143,11 @@ const MAX_SNAPSHOT_BYTES = GIT_IMPORT_LIMITS.snapshotBytes,
   MAX_REQUESTS = GIT_IMPORT_LIMITS.requests,
   // Ref, commit and tree requests leave this many distinct blob fetches for one skill.
   MAX_SKILL_FILES = GIT_IMPORT_LIMITS.skillFiles;
-// Reads a repository snapshot through the GitHub REST API. Subclasses decide
-// how a request is sent (anonymously or with an installation token) and what
-// an unknown repository or ref means for them.
+/**
+ * Reads a repository snapshot through the GitHub REST API. Subclasses decide
+ * how a request is sent (anonymously or with an installation token) and what
+ * an unknown repository or ref means for them.
+ */
 abstract class GitHubSnapshotProvider implements GitSourceProvider {
   protected abstract readonly apiBaseUrl: string;
   protected abstract send(

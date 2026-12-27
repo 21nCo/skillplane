@@ -169,6 +169,10 @@ function runRecord(r: RunRow) {
     appliedAt: r.applied_at?.toISOString() ?? null,
   };
 }
+/**
+ * Manages a workspace's Git sources: their settings, the skills bound to their
+ * directories, and the previews and applies that import from them.
+ */
 export class GitSourceService {
   constructor(
     private readonly pool: Pool,

@@ -33,8 +33,8 @@ The deployment preflight verifies that the active private key matches the
 regional public keyring before uploading Workers. Never copy the private key
 to a cell or to a public DataFn Worker.
 
-The public regional Workers accept only `POST /datafn/query` and
-`POST /datafn/search` from the canonical app origin. They reject cookies,
+The public regional Workers accept only `POST /datafn/query`
+from the canonical app origin. They reject cookies,
 bearer headers, and internal routing assertions, apply an edge rate limit,
 and forward to the private cell, where the signature, audience, region,
 workspace, placement epoch, scope, expiry, live membership, and a second

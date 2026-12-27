@@ -49,6 +49,7 @@ function version(row: Row): VersionInfo {
     createdAt: String(row.created),
   };
 }
+/** A workspace whose skills and versions live in the local store. */
 export class LocalWorkspaceProvider implements WorkspaceProvider {
   readonly workspace: Extract<
     WorkspaceRef,
@@ -64,6 +65,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
       throw new RuntimeError("WORKSPACE_NOT_FOUND");
     this.workspace = { provider: "local", id: workspaceId };
   }
+  /** Opens the local workspace with this name, creating it when there is none. */
   static create(store: LocalStore, name: string): LocalWorkspaceProvider {
     if (!name.trim() || name.length > 120)
       throw new RuntimeError("WORKSPACE_NAME_INVALID");
@@ -84,8 +86,10 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
       .all(this.workspace.id, this.workspace.id) as unknown as SkillInfo[];
     return kind ? all.filter((item) => item.kind === kind) : all;
   }
-  // Local workspaces have no sharing settings or archive state, so every skill
-  // whose current version is published exports as private.
+  /**
+   * Local workspaces have no sharing settings or archive state, so every skill
+   * whose current version is published exports as private.
+   */
   async publishedSkills(): Promise<PublishedSkill[]> {
     return this.store.db
       .prepare(

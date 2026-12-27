@@ -92,12 +92,16 @@ function sortKeys(value: unknown): unknown {
  * The first reason a set of slash-separated file paths cannot be written as a
  * directory tree, or null. A path that is also another path's ancestor, or two
  * entries that differ only by Unicode normalization or case, cannot coexist on
- * disk or in Git on case-insensitive file systems.
+ * disk or in Git on case-insensitive file systems. `collisionKey` maps the
+ * paths that count as the same entry to one key.
  */
-export function unrepresentableTreeProblem(paths: Iterable<string>): string | null {
+export function unrepresentableTreeProblem(
+  paths: Iterable<string>,
+  collisionKey: (path: string) => string = bundlePathCollisionKey,
+): string | null {
   const entries = new Map<string, { path: string; directory: boolean }>();
   const claim = (path: string, directory: boolean) => {
-    const key = bundlePathCollisionKey(path);
+    const key = collisionKey(path);
     const existing = entries.get(key);
     if (!existing) {
       entries.set(key, { path, directory });

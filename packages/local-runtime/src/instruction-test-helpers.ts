@@ -20,8 +20,10 @@ import {
   InstructionProjections,
   LocalStore,
   LocalWorkspaceProvider,
+  Projections,
   Runtime,
   requireValue,
+  type ProjectionFault,
 } from "./index.js";
 
 const claudeTarget = { adapter: "claude", artifact: "global-agents" };
@@ -148,6 +150,25 @@ export async function managed(
   await approve(f.provider, draft.skill.id, draft.versionId);
   await f.runtime.sync(f.project);
   return draft.skill.id;
+}
+
+/**
+ * Runs act once, when a command of the runtime first reaches point. Returns the
+ * step that ends the faults; an act that throws stops the command there.
+ */
+export function faultAt(
+  f: Pick<InstructionFixture, "runtime" | "store">,
+  point: ProjectionFault,
+  act: () => void,
+): () => void {
+  const runtime = f.runtime as unknown as { projections: Projections };
+  const pending = new Set([point]);
+  runtime.projections = new Projections(f.store, (reached) => {
+    if (pending.delete(reached)) act();
+  });
+  return () => {
+    runtime.projections = new Projections(f.store);
+  };
 }
 
 interface FileState {

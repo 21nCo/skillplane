@@ -13,3 +13,5 @@ playwright-report/
 test-results/
 __snapshots__/
 pnpm-lock.yaml
+iconfn.lock.json
+packages/ui/src/icons/
