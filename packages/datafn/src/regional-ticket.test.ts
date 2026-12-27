@@ -48,6 +48,41 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
+describe("Skillplane DataFn actions", () => {
+  it.each([
+    ["status", "GET", undefined, 200],
+    ["query", "POST", payload, 200],
+    ["search", "POST", { query: "review", resources: ["skills"] }, 403],
+  ] as const)("answers %s over %s", async (action, method, body, status) => {
+    const server = await createSkillplaneDatafnServer({
+      database: database(),
+      auth: {
+        authenticate: async () => ({
+          type: "session",
+          id: "session:regional-ticket",
+          subject: { actorId: userId, actorType: "user" },
+          actorId: userId,
+          actorType: "user",
+          methods: [],
+          scopes: [],
+        }),
+      },
+    });
+    servers.push(server);
+    const response = await server.router.handle(
+      new Request(`${appOrigin}/datafn/${action}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "x-skillplane-workspace-id": workspaceId,
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    expect(response.status).toBe(status);
+  });
+});
+
 describe("Skillplane ticket-only DataFn cells", () => {
   it("uses one canonical bootstrap for regional reads and fences a moved workspace", async () => {
     const directory = createMemoryDatafnPlacementDirectory();
@@ -105,7 +140,7 @@ describe("Skillplane ticket-only DataFn cells", () => {
           throw new Error("unauthorized");
         return { subject: userId, namespace: workspaceId };
       },
-      authorize: () => ["query", "search"],
+      authorize: () => ["query"],
       resolveEndpoint: (placement) => required(endpoints[placement.regionId]),
     });
     const calls: string[] = [];

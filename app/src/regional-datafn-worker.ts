@@ -11,7 +11,7 @@ interface RegionalDatafnBindings {
   };
 }
 
-const routes = new Set(["/datafn/query", "/datafn/search"]);
+const routes = new Set(["/datafn/query"]);
 const forbiddenHeaders = [
   "cookie",
   "authorization",

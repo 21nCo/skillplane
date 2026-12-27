@@ -141,6 +141,7 @@ describe("public regional DataFn ingress", () => {
       "/auth/session",
       "/mcp",
       "/datafn/mutation",
+      "/datafn/search",
     ]) {
       const response = await regionalDatafn.fetch(
         new Request(new URL(path, url), {
