@@ -60,6 +60,8 @@ export interface OAuthTestEnvironment {
   registerClient(input?: {
     readonly name?: string;
     readonly redirectUri?: string;
+    /** Registers from another address: one address may register 10 a minute. */
+    readonly network?: string;
   }): Promise<RegisteredTestClient>;
   authorize(
     client: RegisteredTestClient,
@@ -113,7 +115,7 @@ export async function startOAuthTestEnvironment(
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "cf-connecting-ip": network,
+            "cf-connecting-ip": input.network ?? network,
           },
           body: JSON.stringify({
             client_name: input.name ?? "Skillplane Test Agent",

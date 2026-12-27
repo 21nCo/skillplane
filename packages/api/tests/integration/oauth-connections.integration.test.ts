@@ -355,7 +355,10 @@ describe("OAuth connection listing and revocation", () => {
   });
 
   it("ends a connection whose approval stopped before its code was stored", async () => {
-    const client = await environment.registerClient({ name: "Half-approved Agent" });
+    const client = await environment.registerClient({
+      name: "Half-approved Agent",
+      network: "203.0.113.7",
+    });
     await environment.authorize(client, "skills:read");
     const { pool } = environment.services.database;
     for (const table of ["consents", "codes"]) {
@@ -372,7 +375,10 @@ describe("OAuth connection listing and revocation", () => {
   });
 
   it("dates a connection by the last token that was issued", async () => {
-    const client = await environment.registerClient({ name: "Failed Refresh Agent" });
+    const client = await environment.registerClient({
+      name: "Failed Refresh Agent",
+      network: "203.0.113.7",
+    });
     const tokens = await connect(client);
     const issued = (await consentFor(client)).lastTokenIssuedAt;
     expect(issued).not.toBeNull();
