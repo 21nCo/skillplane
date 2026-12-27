@@ -44,7 +44,7 @@
   let uploadedBytes = $state<Uint8Array | null>(null);
   let uploadSummary = $state<InspectedSkillBundle | null>(null);
   const uploadSlugError = $derived(
-    mode === "bundle" && uploadSummary?.slug === CREATE_ROUTE_SLUG
+    mode === "bundle" && uploadSummary?.slug.trim() === CREATE_ROUTE_SLUG
       ? '“new” is reserved for the skill creation page. Change the slug in skill.json and upload the bundle again.'
       : null,
   );

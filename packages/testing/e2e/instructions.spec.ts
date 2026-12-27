@@ -3,6 +3,7 @@ import {
   createInstructionsBundleFixture,
   createSkillBundleFixture,
 } from "@skillplane/testing";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   startWorkspaceBrowserHarness,
   type WorkspaceBrowserHarness,
@@ -500,4 +501,51 @@ test("@instructions rejects a reserved slug in an uploaded skill bundle", async 
   await expect(page).toHaveURL(`${workspacePath}/skills/${validSlug}?created=true`);
   await expect(page.getByRole("heading", { name: skillName, exact: true })).toBeVisible();
   expect(createRequests).toHaveLength(1);
+});
+
+test("@instructions rejects a whitespace-padded reserved skill bundle slug", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const createUrl = `${harness.origin}/${harness.workspaceSlug}/skills/new`;
+  const createPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/skills`;
+  const createRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === createPath && request.method() === "POST") {
+      createRequests.push(request.url());
+    }
+  });
+
+  const skillName = "Padded slug checklist";
+  const bundle = await createSkillBundleFixture({
+    name: skillName,
+    slug: "new",
+    skillMarkdown: "# Padded slug checklist\n\nCheck the manifest slug.\n",
+  });
+  const files = unzipSync(bundle);
+  const manifestBytes = files["skill.json"];
+  if (!manifestBytes) throw new Error("The fixture is missing skill.json");
+  // The fixture builder trims the slug, so add whitespace to the archived manifest.
+  const manifest = JSON.parse(strFromU8(manifestBytes)) as { slug: string };
+  manifest.slug = " new ";
+  files["skill.json"] = strToU8(JSON.stringify(manifest));
+
+  await page.goto(createUrl);
+  await page.getByRole("tab", { name: "Upload bundle" }).click();
+  await page.getByLabel(/Choose a ZIP skill bundle/u).setInputFiles({
+    name: "padded-slug.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync(files)),
+  });
+
+  await expect(page.getByText(skillName, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "“new” is reserved" }),
+  ).toBeVisible();
+  const publish = page.getByRole("button", { name: "Publish version 1.0.0" });
+  await expect(publish).toBeDisabled();
+  await publish.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit());
+  await expect(page).toHaveURL(createUrl);
+  expect(createRequests).toHaveLength(0);
 });
