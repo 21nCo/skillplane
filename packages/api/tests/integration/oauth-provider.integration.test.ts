@@ -363,6 +363,116 @@ describe("Skillplane rules around the OAuth provider", () => {
     expect(await copied()).toHaveLength(1);
   });
 
+  it("records the scopes of the refresh that won a race", async () => {
+    const tokens = await connect();
+    const id = await grantId(tokens.access_token);
+    // Refresh through the provider alone, so only this test copies the event.
+    const rotated = await environment.services.auth.authfn.router.handle(
+      new Request(
+        `${OAUTH_ISSUER}/auth/oauth/token`,
+        oauthForm({
+          grant_type: "refresh_token",
+          client_id: client.clientId,
+          refresh_token: tokens.refresh_token,
+          resource: OAUTH_RESOURCE,
+        }),
+      ),
+    );
+    expect(rotated.status).toBe(200);
+    const { pool } = environment.services.database;
+    const won = await pool.query<{ id: string }>(
+      `SELECT id FROM authfn_oauth_provider_tokens
+        WHERE grant_id = $1 AND kind = 'access' ORDER BY created_at DESC LIMIT 1`,
+      [id],
+    );
+    await pool.query(
+      `INSERT INTO authfn_oauth_provider_tokens
+         (id, token_hash, kind, grant_id, client_id, user_id, resource, scopes,
+          expires_at, source_id, issuing_claim_id, created_at)
+       SELECT id || '_lost', token_hash || '_lost', kind, grant_id, client_id,
+              user_id, resource, '["contexts:read"]'::jsonb, expires_at, source_id,
+              'unclaimed', created_at
+         FROM authfn_oauth_provider_tokens WHERE id = $1`,
+      [won.rows[0]?.id],
+    );
+    // Rewrites the winner's row, so that the lost one is found first.
+    await pool.query(
+      "UPDATE authfn_oauth_provider_tokens SET scopes = scopes WHERE id = $1",
+      [won.rows[0]?.id],
+    );
+
+    await copyOAuthLifecycleEvents(environment.services.auth.oauth);
+    const recorded = (await audits("oauth.refresh.rotated")).filter(
+      (row) => row.metadata.grantId === id,
+    );
+    expect(recorded.map((row) => row.metadata.scopes)).toEqual([["skills:read"]]);
+  });
+
+  it("records an event of a user who has no workspace yet", async () => {
+    const runtime = environment.services.auth.oauth;
+    const tokens = await connect();
+    const id = await grantId(tokens.access_token);
+    const { pool } = runtime;
+    const withoutWorkspace = new Proxy(pool, {
+      get(target, property) {
+        if (property !== "query")
+          return Reflect.get(target, property, target) as unknown;
+        return (text: string, values?: unknown[]) =>
+          text.includes("FROM workspace_memberships")
+            ? Promise.resolve({ rows: [] })
+            : target.query(text, values);
+      },
+    });
+    const revoked = await environment.services.auth.authfn.router.handle(
+      new Request(
+        `${OAUTH_ISSUER}/auth/oauth/revoke`,
+        oauthForm({ client_id: client.clientId, token: tokens.refresh_token }),
+      ),
+    );
+    expect(revoked.status).toBe(200);
+    await copyOAuthLifecycleEvents({ ...runtime, pool: withoutWorkspace });
+    const rows = await pool.query<{ workspace_id: string | null }>(
+      `SELECT workspace_id FROM control_plane_audit_events
+        WHERE event_type = 'oauth.token.revoked' AND metadata->>'grantId' = $1`,
+      [id],
+    );
+    expect(rows.rows).toEqual([{ workspace_id: null }]);
+  });
+
+  it("copies at most 25 events in one call and the rest later", async () => {
+    const runtime = environment.services.auth.oauth;
+    await copyOAuthLifecycleEvents(runtime);
+    const { pool } = runtime;
+    // The first event is not decided yet, so the first page holds only 24.
+    await pool.query(
+      `INSERT INTO authfn_oauth_provider_events
+         (id, kind, user_id, client_id, resource, witness_field, claim_id,
+          occurred_at, committed_at, created_at)
+       SELECT 'oev_limit_' || lpad(n::text, 3, '0'), 'oauth.token.revoked', $1, $2, $3,
+              'generation', 'undecided', now(),
+              CASE WHEN n = 0 THEN NULL ELSE now() END, now()
+         FROM generate_series(0, 59) n`,
+      [environment.fixture.userId, client.clientId, OAUTH_RESOURCE],
+    );
+    const waiting = async () =>
+      (
+        await pool.query(
+          "SELECT id FROM authfn_oauth_provider_events WHERE id LIKE 'oev_limit_%'",
+        )
+      ).rows.length;
+    try {
+      await copyOAuthLifecycleEvents(runtime);
+      expect(await waiting()).toBe(35);
+      await copyOAuthLifecycleEvents(runtime);
+      await copyOAuthLifecycleEvents(runtime);
+      expect(await waiting()).toBe(1);
+    } finally {
+      await pool.query(
+        "DELETE FROM authfn_oauth_provider_events WHERE id LIKE 'oev_limit_%'",
+      );
+    }
+  });
+
   it("rejects refresh tokens issued before the cutover", async () => {
     const pool = environment.services.database.pool;
     const oldClient = `test-old-client-${crypto.randomUUID()}`;

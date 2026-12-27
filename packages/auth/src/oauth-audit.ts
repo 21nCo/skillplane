@@ -28,7 +28,8 @@ function isDuplicateRow(error: unknown): boolean {
 }
 
 /**
- * Records one OAuth decision in the audit ledger of the user's own workspace.
+ * Records one OAuth decision in the audit ledger, under the user's own workspace
+ * when there is one: a user can approve a client before having any.
  * Writing the same `id` again changes nothing, so a copy can be retried.
  */
 export async function writeOAuthAudit(
@@ -44,29 +45,26 @@ export async function writeOAuthAudit(
       LIMIT 1`,
     [input.userId],
   );
-  const workspaceId = workspace.rows[0]?.workspace_id;
-  if (workspaceId) {
-    try {
-      await writeControlPlaneAuditEvent(runtime.pool, {
-        id: input.id,
-        workspaceId,
-        eventType: input.eventType,
-        action: input.action,
-        outcome: input.outcome,
-        actorType: "user",
-        actorId: input.userId,
-        userId: input.userId,
-        requestId: input.requestId,
-        resourceType: "oauth_client",
-        resourceId: input.clientId,
-        channel: "oauth",
-        occurredAt: input.occurredAt,
-        metadata: input.metadata,
-      });
-    } catch (error) {
-      if (isDuplicateRow(error)) return;
-      throw error;
-    }
+  try {
+    await writeControlPlaneAuditEvent(runtime.pool, {
+      id: input.id,
+      workspaceId: workspace.rows[0]?.workspace_id ?? null,
+      eventType: input.eventType,
+      action: input.action,
+      outcome: input.outcome,
+      actorType: "user",
+      actorId: input.userId,
+      userId: input.userId,
+      requestId: input.requestId,
+      resourceType: "oauth_client",
+      resourceId: input.clientId,
+      channel: "oauth",
+      occurredAt: input.occurredAt,
+      metadata: input.metadata,
+    });
+  } catch (error) {
+    if (isDuplicateRow(error)) return;
+    throw error;
   }
   await runtime.emit({
     type: input.eventType,
@@ -114,10 +112,13 @@ async function authorizedScopes(
     return grant.rows[0];
   }
   if (event.kind === "oauth.refresh.rotated") {
+    // A refresh that lost a race leaves a token its refresh token did not claim.
     const issued = await runtime.pool.query<AuthorizedScopes>(
-      `SELECT grant_id, scopes
-         FROM authfn_oauth_provider_tokens
-        WHERE grant_id = $1 AND kind = 'access' AND created_at = $2
+      `SELECT t.grant_id, t.scopes
+         FROM authfn_oauth_provider_tokens t
+         JOIN authfn_oauth_provider_tokens source
+           ON source.id = t.source_id AND source.claim_id = t.issuing_claim_id
+        WHERE t.grant_id = $1 AND t.kind = 'access' AND t.created_at = $2
         LIMIT 1`,
       [event.grantId, event.occurredAt],
     );
@@ -200,7 +201,7 @@ export async function copyOAuthLifecycleEvents(runtime: OAuthRuntime): Promise<v
     });
     const copied: string[] = [];
     const failures: unknown[] = [];
-    for (const event of page.events) {
+    for (const event of page.events.slice(0, COPY_LIMIT - copiedCount)) {
       try {
         await copyEvent(runtime, event);
         copied.push(event.id);

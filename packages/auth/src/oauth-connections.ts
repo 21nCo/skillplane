@@ -46,8 +46,8 @@ interface ConnectionRow {
 /**
  * Lists the user's own connected clients. Disconnected clients are not returned.
  * The provider removes a consent before it revokes the grants, so a live grant
- * without a consent is a disconnect that failed part way: it stays listed, and
- * the user can repeat it.
+ * without a consent is an approval or a disconnect that failed part way: it stays
+ * listed, and the user can disconnect it.
  */
 export async function listConsents(
   runtime: OAuthRuntime,
@@ -62,7 +62,14 @@ export async function listConsents(
                  ON t.grant_id = g.id AND t.kind = 'access'
               WHERE g.user_id = c.user_id
                 AND g.client_id = c.client_id
-                AND g.resource = c.resource) AS last_token_issued_at
+                AND g.resource = c.resource
+                AND (EXISTS (SELECT 1 FROM authfn_oauth_provider_codes source
+                              WHERE source.id = t.source_id
+                                AND source.claim_id = t.issuing_claim_id)
+                  OR EXISTS (SELECT 1 FROM authfn_oauth_provider_tokens source
+                              WHERE source.id = t.source_id
+                                AND source.claim_id = t.issuing_claim_id))
+            ) AS last_token_issued_at
        FROM (SELECT DISTINCT ON (client_id, resource) *
                FROM (SELECT id, user_id, client_id, resource, scopes, created_at,
                             true AS consented
@@ -111,6 +118,9 @@ export async function revokeConsent(
     readonly resource: string;
   }>(
     `SELECT client_id, resource FROM authfn_oauth_provider_consents WHERE user_id = $1
+     UNION
+     SELECT client_id, resource FROM authfn_oauth_provider_grants
+      WHERE user_id = $1 AND revoked_at IS NULL
      UNION
      SELECT client_id, resource FROM authfn_oauth_provider_disconnects WHERE user_id = $1`,
     [input.userId],

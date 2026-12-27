@@ -354,6 +354,45 @@ describe("OAuth connection listing and revocation", () => {
     expect(await revocationAudits(consentId)).toHaveLength(1);
   });
 
+  it("ends a connection whose approval stopped before its code was stored", async () => {
+    const client = await environment.registerClient({ name: "Half-approved Agent" });
+    await environment.authorize(client, "skills:read");
+    const { pool } = environment.services.database;
+    for (const table of ["consents", "codes"]) {
+      await pool.query(
+        `DELETE FROM authfn_oauth_provider_${table} WHERE user_id = $1 AND client_id = $2`,
+        [environment.fixture.userId, client.clientId],
+      );
+    }
+
+    const { consentId } = await consentFor(client);
+    expect((await revoke(consentId)).status).toBe(204);
+    expect((await list()).map((entry) => entry.consentId)).not.toContain(consentId);
+    expect(await liveGrants(client)).toBe(0);
+  });
+
+  it("dates a connection by the last token that was issued", async () => {
+    const client = await environment.registerClient({ name: "Failed Refresh Agent" });
+    const tokens = await connect(client);
+    const issued = (await consentFor(client)).lastTokenIssuedAt;
+    expect(issued).not.toBeNull();
+    const grant = await verifyTestAccessToken(environment, tokens.access_token);
+    // What a refresh leaves behind when it fails before it claims its token.
+    const staged = await environment.services.database.pool.query(
+      `INSERT INTO authfn_oauth_provider_tokens
+         (id, token_hash, kind, grant_id, client_id, user_id, resource, scopes,
+          expires_at, source_id, issuing_claim_id, created_at)
+       SELECT id || '_staged', token_hash || '_staged', kind, grant_id, client_id,
+              user_id, resource, scopes, expires_at, source_id, 'unclaimed',
+              created_at + interval '1 minute'
+         FROM authfn_oauth_provider_tokens
+        WHERE grant_id = $1 AND kind = 'access'`,
+      [grant?.grantId],
+    );
+    expect(staged.rowCount).toBe(1);
+    expect((await consentFor(client)).lastTokenIssuedAt).toBe(issued);
+  });
+
   it("revokes tokens minted by a refresh that races the revocation", async () => {
     const client = await environment.registerClient({ name: "In-flight Agent" });
     const tokens = await connect(client);
