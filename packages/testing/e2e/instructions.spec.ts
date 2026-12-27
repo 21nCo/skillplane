@@ -545,7 +545,25 @@ test("@instructions rejects a whitespace-padded reserved skill bundle slug", asy
   ).toBeVisible();
   const publish = page.getByRole("button", { name: "Publish version 1.0.0" });
   await expect(publish).toBeDisabled();
-  await publish.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit());
+  const submitCreateRequests = await publish.evaluate((button: HTMLButtonElement, path) => {
+    const originalFetch = window.fetch;
+    let count = 0;
+    // Capture fetch calls during submit before Playwright delivers request events.
+    window.fetch = (input, init) => {
+      const request = input instanceof Request ? input : null;
+      const url = new URL(request?.url ?? String(input), window.location.href);
+      const method = init?.method ?? request?.method ?? "GET";
+      if (url.pathname === path && method.toUpperCase() === "POST") count += 1;
+      return originalFetch.call(window, input, init);
+    };
+    try {
+      button.form?.requestSubmit();
+      return count;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  }, createPath);
+  expect(submitCreateRequests).toBe(0);
   await expect(page).toHaveURL(createUrl);
   expect(createRequests).toHaveLength(0);
 });
