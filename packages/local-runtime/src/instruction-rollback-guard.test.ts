@@ -9,8 +9,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import type * as NodeFs from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { directoryIdentity } from "./files.js";
 import { requireValue, type InstructionRecord } from "./index.js";
 import {
@@ -24,6 +25,22 @@ import {
   swap,
   type Swap,
 } from "./instruction-test-helpers.js";
+
+let checkedPaths: string[] | undefined;
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof NodeFs>();
+  return {
+    ...real,
+    default: real,
+    lstatSync: ((...args: Parameters<typeof real.lstatSync>) => {
+      checkedPaths?.push(String(args[0]));
+      return real.lstatSync(...args);
+    }) as typeof real.lstatSync,
+  };
+});
+afterEach(() => {
+  checkedPaths = undefined;
+});
 
 const create = claudeInstructionFixtures("skillplane-rollback-");
 const v2 = "# Global agents\n\nPrefer small commits.\n";
@@ -56,6 +73,10 @@ const fileState = (path: string) => ({
   bytes: readFileSync(path, "utf8"),
   mode: statSync(path).mode & 0o777,
 });
+const savedDirectory = (path: string) => ({
+  ...directoryIdentity(path),
+  birthtimeNs: String(statSync(path, { bigint: true }).birthtimeNs),
+});
 
 describe.skipIf(process.platform === "win32")(
   "guarded instruction rollback and backups",
@@ -78,6 +99,25 @@ describe.skipIf(process.platform === "win32")(
         expect(statSync(linked).nlink).toBe(2);
       },
     );
+
+    it("checks both files after walking the directories before rename", async () => {
+      const f = fixture();
+      const generation = await updated(f);
+      const paths: string[] = [];
+      faultAt(f, "before-swap", () => {
+        checkedPaths = paths;
+      });
+      f.runtime.rollbackInstructions(f.id);
+
+      // The committed write also checks the directories. Stop the trace at
+      // the last checks of the two file paths, which only run before rename.
+      const lastTarget = paths.lastIndexOf(f.claude);
+      expect(paths.slice(lastTarget - 2, lastTarget + 1)).toEqual([
+        dirname(f.claude),
+        generation,
+        f.claude,
+      ]);
+    });
 
     for (const point of ["after-stage", "before-swap"] as const) {
       it.each(kinds)(
@@ -201,7 +241,7 @@ describe.skipIf(process.platform === "win32")(
             checked.restore();
             resume();
             const backup = requireValue(run(f, true).backup);
-            expect(backup.directory).toEqual(directoryIdentity(f.backup));
+            expect(backup.directory).toEqual(savedDirectory(f.backup));
             expect(readFileSync(backup.path, "utf8")).toBe(edited);
           },
         );
@@ -256,6 +296,24 @@ describe.skipIf(process.platform === "win32")(
       expect(readFileSync(adoption.original.path, "utf8")).toBe(original);
     });
 
+    it.each(["unrecorded", "different"])(
+      "keeps the copy when the device and inode match but the birth time is %s",
+      async (kind) => {
+        const f = fixture();
+        await f.runtime.adoptInstructions(f.project, f.claude);
+        const adoption = requireValue(f.runtime.projections.instructions.adoption(f.id));
+        const { birthtimeNs, ...directory } = savedDirectory(f.backup);
+        adoption.original.directory = kind === "unrecorded"
+          ? directory
+          : { ...directory, birthtimeNs: String(BigInt(birthtimeNs) - 1n) };
+        f.store.set(`instruction-adoption:${f.id}`, adoption);
+
+        expect(uninstall(f).restored).toEqual(adoption.original);
+        expect(readFileSync(adoption.original.path, "utf8")).toBe(original);
+        expect(f.runtime.projections.instructions.adoption(f.id)).toBeUndefined();
+      },
+    );
+
     it("keeps a replacement copy when a draftless adoption is discarded", () => {
       const f = fixture();
       const instructions = f.runtime.projections.instructions;
@@ -293,7 +351,7 @@ describe.skipIf(process.platform === "win32")(
         chmodSync(f.claude, 0o600);
 
         await f.runtime.adoptInstructions(f.project, f.claude);
-        const directory = directoryIdentity(f.backup);
+        const directory = savedDirectory(f.backup);
         expect(previous.original.directory).not.toEqual(directory);
         const refreshed = {
           ...previous,

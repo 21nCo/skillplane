@@ -692,6 +692,7 @@ interface FileIdentity {
   dev: string;
   ino: string;
 }
+type BackupDirectoryIdentity = DirectoryIdentity & { birthtimeNs?: string };
 export type InstructionState =
   | "in-sync"
   | "diverged"
@@ -708,7 +709,7 @@ export interface InstructionBackup {
   mode: number;
   createdAt: string;
   /** The directory where the copy was saved. Absent in older backups. */
-  directory?: DirectoryIdentity;
+  directory?: BackupDirectoryIdentity;
 }
 type BackupWrite = GuardedWrite & { directory: DirectoryIdentity };
 /**
@@ -938,6 +939,17 @@ function assertFile(
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
   return observed;
 }
+/** Checks the planned file again after reads and directory walks. */
+function assertFileIdentity(path: string, expected: FileIdentity | null): void {
+  const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (!stat && !expected) return;
+  if (
+    !stat?.isFile() ||
+    !sameFile({ dev: String(stat.dev), ino: String(stat.ino) }, expected)
+  )
+    throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
+  assertSingleLink(stat.nlink, path);
+}
 /** The bytes and mode of a regular, singly linked instructions file. */
 function readInstruction(path: string): { bytes: Buffer; mode: number } {
   const stat = lstatSync(path);
@@ -996,12 +1008,28 @@ function readTarget(path: string): { bytes: Buffer; digest: string; mode: number
 function backupDirectory(path: string, id: string): string {
   return join(dirname(path), ".skillplane-projections", "instructions", id, "backup");
 }
+/** Birth time distinguishes directories that reuse a device and inode. */
+function backupDirectoryIdentity(
+  path: string,
+  expected: DirectoryIdentity,
+): BackupDirectoryIdentity {
+  const directory = directoryIdentity(path, expected);
+  const stat = lstatSync(path, { bigint: true });
+  if (
+    !stat.isDirectory() ||
+    !sameFile({ dev: String(stat.dev), ino: String(stat.ino) }, directory)
+  )
+    throw new RuntimeError("SYMLINK_FORBIDDEN");
+  return stat.birthtimeNs > 0n
+    ? { ...directory, birthtimeNs: String(stat.birthtimeNs) }
+    : directory;
+}
 /** Removes a backup only from the directory where it was saved. */
 function removeCopy({ path, directory }: InstructionBackup): void {
-  if (!directory) return;
+  if (!directory?.birthtimeNs) return;
   try {
-    directoryIdentity(dirname(path), directory);
-    rmSync(path, { force: true });
+    const current = backupDirectoryIdentity(dirname(path), directory);
+    if (current.birthtimeNs === directory.birthtimeNs) rmSync(path, { force: true });
   } catch {
     // A leftover copy is harmless; the next adopt reuses it.
   }
@@ -1691,7 +1719,7 @@ export class InstructionProjections {
     path: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
     guard: BackupWrite,
-  ): InstructionBackup {
+  ): InstructionBackup & { directory: BackupDirectoryIdentity } {
     const directory = dirname(guard.temp.path);
     this.fault?.("before-backup");
     guard.check();
@@ -1709,7 +1737,7 @@ export class InstructionProjections {
       digest: file.digest,
       mode: file.mode,
       createdAt: new Date().toISOString(),
-      directory: guard.directory,
+      directory: backupDirectoryIdentity(directory, guard.directory),
     };
   }
   /** Reads a candidate for import validation using the same checks as adopt(). */
@@ -1799,13 +1827,16 @@ export class InstructionProjections {
         const { file, prior } = prepare();
         const original = this.backup(path, file, guard);
         if (prior) {
-          if (sameFile(prior.original.directory ?? null, guard.directory))
+          if (
+            sameFile(prior.original.directory ?? null, original.directory) &&
+            prior.original.directory?.birthtimeNs === original.directory.birthtimeNs
+          )
             return { adoption: prior, bytes: file.bytes, created: false };
           // The copy was verified in this directory. Keep the rest of the
           // existing record, including the saved mode and draft identity.
           const adoption = {
             ...prior,
-            original: { ...prior.original, directory: guard.directory },
+            original: { ...prior.original, directory: original.directory },
           };
           this.store.set(`${ADOPTION_PREFIX}${id}`, adoption);
           return { adoption, bytes: file.bytes, created: false };
@@ -2028,6 +2059,8 @@ export class InstructionProjections {
           assertFile(current.path, planned.digest, planned.file);
           directoryIdentity(dirname(previous.generation), generationDirectory);
           directoryIdentity(dirname(current.path), directory);
+          assertFileIdentity(previous.generation, generationFile);
+          assertFileIdentity(current.path, planned.file);
         },
       });
       return { record, backup };
