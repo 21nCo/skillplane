@@ -66,13 +66,15 @@ function renderedIcons(path, ast) {
   const imports = new Map();
   for (const script of [ast.instance, ast.module]) {
     for (const statement of script?.content.body ?? []) {
-      if (
-        statement.type !== "ImportDeclaration" ||
-        !phosphorImport.test(statement.source.value)
-      )
-        continue;
+      const source = statement.source?.value;
+      if (!phosphorImport.test(source)) continue;
       assert.equal(
-        statement.source.value,
+        statement.type,
+        "ImportDeclaration",
+        `${path}: import icons directly from phosphor-svelte instead of re-exporting them`,
+      );
+      assert.equal(
+        source,
         "phosphor-svelte",
         `${path}: use named imports from phosphor-svelte instead of a subpath`,
       );
@@ -171,6 +173,22 @@ test("the IconFn config includes every Phosphor icon and weight in use", () => {
     [],
     "Add the missing Phosphor pairs to iconfn.config.json and regenerate the sprite",
   );
+});
+
+test("the coverage check rejects Phosphor re-exports", () => {
+  const path = "app/src/PhosphorReexports.svelte";
+  for (const reexport of [
+    'export { HorseIcon } from "phosphor-svelte";',
+    'export * from "phosphor-svelte";',
+    'export { default as HorseIcon } from "phosphor-svelte/lib/HorseIcon";',
+  ]) {
+    const ast = parse(`<script module>${reexport}</script>`, { modern: true });
+    assert.throws(
+      () => renderedIcons(path, ast),
+      /PhosphorReexports\.svelte: import icons directly from phosphor-svelte instead of re-exporting them/u,
+      reexport,
+    );
+  }
 });
 
 test("IconFn output is current", () => {
