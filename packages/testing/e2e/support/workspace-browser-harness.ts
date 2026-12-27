@@ -408,6 +408,10 @@ export async function startWorkspaceBrowserHarness(
           workspaceId: fixture.workspaceId,
         });
       }
+      await services.database.pool.query(
+        "UPDATE analytics_rollup_runs SET completed_at = $2 WHERE workspace_id = $1",
+        [fixture.workspaceId, "2026-12-01T12:00:00Z"],
+      );
     },
     async deleteOAuthClient(clientId) {
       await services.database.pool.query(
