@@ -307,6 +307,49 @@ describe.skipIf(!posix)("recovery of an interrupted uninstall", () => {
     expectUninstalled(f, null);
   });
 
+  it.each(["nothing", "a symlink"])(
+    "drops one whose absent directory is back with %s at the target",
+    async (target) => {
+      const f = fixture();
+      await created(f);
+      rmSync(f.dir, { recursive: true });
+      const kept = ownership(f);
+      stopAt(f, "after-mark");
+      mkdirSync(f.dir);
+      if (target === "a symlink") symlinkSync(f.linked, f.claude);
+      const before = outsideState(f);
+      expect(recover(f)).toEqual([]);
+      expect(markers(f)).toEqual([]);
+      expect(ownership(f)).toEqual(kept);
+      expect(outsideState(f)).toEqual(before);
+      if (target === "a symlink") {
+        expect(() => uninstall(f)).toThrow(refusal("PROJECTION_DIVERGED"));
+        expect(lstatSync(f.claude).isSymbolicLink()).toBe(true);
+        unlinkSync(f.claude);
+      }
+      uninstall(f);
+      expectUninstalled(f, null);
+    },
+  );
+
+  it("keeps one whose absent directory is a symlink now", async () => {
+    const f = fixture();
+    await created(f);
+    rmSync(f.dir, { recursive: true });
+    stopAt(f, "after-mark");
+    const kept = ownership(f);
+    symlinkSync(f.outside, f.dir, "dir");
+    const before = outsideState(f);
+    expect(recover(f)).toEqual([]);
+    expect(markers(f)).toHaveLength(1);
+    expect(ownership(f)).toEqual(kept);
+    expect(outsideState(f)).toEqual(before);
+
+    unlinkSync(f.dir);
+    expect(recover(f)).toEqual([f.id]);
+    expectUninstalled(f, null);
+  });
+
   it("takes a hard link to another file for neither a restore nor a removal", async () => {
     const f = fixture();
     await updated(f);
@@ -378,6 +421,26 @@ describe("a marker from before directories were recorded", () => {
     expectUninstalled(f, null);
     await f.runtime.sync(f.project);
     expect(existsSync(f.claude)).toBe(false);
+  });
+
+  it("is put back when the uninstall that replaced it stops too", async () => {
+    const f = fixture();
+    await updated(f);
+    stopAt(f, "after-mark");
+    unlinkSync(f.claude);
+    makeOld(f);
+    const old = markers(f);
+    const kept = ownership(f);
+    stopAt(f, "after-mark");
+    expect(markers(f)).not.toEqual(old);
+    expect(recover(f)).toEqual([]);
+    expect(markers(f)).toEqual(old);
+    await expect(f.runtime.sync(f.project)).rejects.toEqual(busy);
+    expect(existsSync(f.claude)).toBe(false);
+    expect(ownership(f)).toEqual(kept);
+
+    uninstall(f);
+    expectUninstalled(f, original);
   });
 
   it("does not take the file it restored for a hand edit", async () => {

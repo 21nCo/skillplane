@@ -691,6 +691,8 @@ interface InstructionUninstall {
    * Absent on markers from before uninstall recorded it.
    */
   directory?: DirectoryIdentity | null;
+  /** The unconfirmed marker this one replaced, which holds none itself. */
+  prior?: InstructionUninstall;
 }
 export interface InstructionStatus {
   id: string;
@@ -1970,6 +1972,7 @@ export class InstructionProjections {
         file: holdsOriginal ? requireValue(file) : null,
         keep: prior?.keep === true || backup?.path === adoption?.original.path,
         directory,
+        ...(prior && { prior }),
       };
       // Committed before the temp file exists and the target changes, so
       // recover() removes the one and finishes an uninstall whose rename or
@@ -2092,10 +2095,7 @@ export class InstructionProjections {
             const current = this.store.get<InstructionUninstall>(
               `${UNINSTALL_PREFIX}${id}`,
             );
-            if (current?.temp !== marker.temp) return;
-            this.abandon(current);
-            // What the replaced marker left unconfirmed still is.
-            if (prior) this.store.set(`${UNINSTALL_PREFIX}${id}`, prior);
+            if (current?.temp === marker.temp) this.abandon(current);
           });
           if (directory)
             this.discard(this.uninstallCleanupKey(marker), marker.temp, directory);
@@ -2142,13 +2142,15 @@ export class InstructionProjections {
   /**
    * Drops an uninstall that will not commit, inside the caller's transaction.
    * A cleanup entry names its temp file until that is removed; without a
-   * directory it staged none.
+   * directory it staged none. What a marker it replaced left unconfirmed still
+   * is, so that one is put back.
    */
   private abandon(marker: InstructionUninstall): void {
-    const { id, temp, directory } = marker;
+    const { id, temp, directory, prior } = marker;
     const key = `${UNINSTALL_PREFIX}${id}`;
     if (directory) this.retire(key, this.uninstallCleanupKey(marker), temp, directory);
     else this.store.delete(key);
+    if (prior) this.store.set(key, prior);
   }
   /** Configuration removals queued by uninstalls, with their keys. */
   unconfigurations(): [string, InstructionUnconfigure][] {
@@ -2170,7 +2172,8 @@ export class InstructionProjections {
    * Finishes an uninstall whose process stopped: one whose target already
    * holds the restored bytes, or is gone when nothing was to be restored, has
    * its state cleared; any other is dropped and the target stays managed. While
-   * the target's directory is not the recorded one the marker stays. recover()
+   * the target's directory is not the recorded one the marker stays, unless
+   * none was recorded and a real one is there now. recover()
    * then removes the temp files of dropped ones.
    */
   private recoverUninstalls(): string[] {
@@ -2196,6 +2199,12 @@ export class InstructionProjections {
               stateOf(record, observe(marker.path, true)) === "in-sync"
             )
               this.abandon({ ...current, directory: present });
+            return false;
+          }
+          // Without a directory the uninstall changed nothing on disk, so once a
+          // real one is there a new uninstall can check it.
+          if (directory === null && presentDirectory(parent)) {
+            this.abandon(current);
             return false;
           }
           assertDirectory(parent, directory);
