@@ -42,6 +42,8 @@ export interface SkillplaneOAuthConfig {
   readonly tokenPepper: string;
   /** Fetches Client ID Metadata Documents. */
   readonly fetcher?: typeof fetch;
+  /** Accepts `http://localhost` redirect URIs in metadata documents; on unless `false`. */
+  readonly allowDocumentLocalhostRedirects?: boolean;
 }
 
 export interface OAuthRuntime {
@@ -52,6 +54,7 @@ export interface OAuthRuntime {
   readonly resource: string;
   readonly tokenPepper: string;
   readonly fetcher: typeof fetch;
+  readonly allowDocumentLocalhostRedirects: boolean;
   readonly now: () => Date;
   readonly emit: (event: OAuthSecurityEvent) => Promise<void>;
 }
@@ -98,6 +101,8 @@ export function createOAuthRuntime(input: {
     tokenPepper: input.config.tokenPepper,
     // Workers reject a detached fetch, so keep its receiver.
     fetcher: (input.config.fetcher ?? fetch).bind(globalThis),
+    allowDocumentLocalhostRedirects:
+      input.config.allowDocumentLocalhostRedirects ?? true,
     now: input.now ?? (() => new Date()),
     emit: async (event) => {
       await input.emit(event);

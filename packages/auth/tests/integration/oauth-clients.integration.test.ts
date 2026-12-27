@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createAuthTestEnvironment,
   type AuthTestEnvironment,
@@ -70,27 +70,34 @@ type ClientName = keyof typeof documents;
 
 describe("MCP clients that identify themselves", () => {
   let environment: AuthTestEnvironment;
+  let withoutLocalhostDocuments: AuthTestEnvironment;
   const clientIds: string[] = Object.values(documents).map(
     (document) => document.client_id,
   );
+  const fetcher: typeof fetch = (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const document = Object.values(documents).find(
+      (candidate) => candidate.client_id === url,
+    );
+    return Promise.resolve(
+      document ? Response.json(document) : new Response(null, { status: 404 }),
+    );
+  };
 
   beforeAll(async () => {
-    environment = await createAuthTestEnvironment({
-      fetcher: (input) => {
-        const url = input instanceof Request ? input.url : String(input);
-        const document = Object.values(documents).find(
-          (candidate) => candidate.client_id === url,
-        );
-        return Promise.resolve(
-          document ? Response.json(document) : new Response(null, { status: 404 }),
-        );
-      },
+    environment = await createAuthTestEnvironment({ fetcher });
+    withoutLocalhostDocuments = await createAuthTestEnvironment({
+      fetcher,
+      allowDocumentLocalhostRedirects: false,
     });
-    await forgetClients();
   });
+
+  // The provider stores accepted documents, so each case starts without them.
+  beforeEach(() => forgetClients());
 
   afterAll(async () => {
     await forgetClients();
+    await withoutLocalhostDocuments.close();
     await environment.close();
   });
 
@@ -105,8 +112,8 @@ describe("MCP clients that identify themselves", () => {
     );
   }
 
-  const authorize = (clientId: string, redirectUri: string) =>
-    environment.request(
+  const authorize = (clientId: string, redirectUri: string, server = environment) =>
+    server.request(
       `/auth/oauth/authorize?${new URLSearchParams({
         response_type: "code",
         client_id: clientId,
@@ -126,20 +133,50 @@ describe("MCP clients that identify themselves", () => {
     expect(response.headers.get("location")).toContain("/sign-in?next=");
   }
 
-  it("accepts Linear's metadata document", () =>
-    expectSignIn("Linear", "https://linear.app/connect/mcp/callback"));
+  async function expectRefusal(
+    name: ClientName,
+    redirectUri: string,
+    server = environment,
+  ): Promise<void> {
+    const response = await authorize(documents[name].client_id, redirectUri, server);
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+  }
 
-  // `@authfn/oauth-provider` 0.6.0 refuses these four documents, so each case is
-  // expected to fail. They turn red once the release that resolves AUTH-201 is
-  // installed; change them to plain `it` then. Sign-in for these clients is not
-  // finished before that.
-  describe("waiting on AUTH-201", () => {
-    it.fails.each<[ClientName, string]>([
-      ["Claude", "https://claude.ai/api/mcp/auth_callback"],
+  it.each<[ClientName, string]>([
+    ["Linear", "https://linear.app/connect/mcp/callback"],
+    ["Claude", "https://claude.ai/api/mcp/auth_callback"],
+    ["VS Code", "http://127.0.0.1:33418/"],
+    ["VS Code", "https://vscode.dev/redirect"],
+  ])("accepts the metadata document of %s for %s", (name, redirectUri) =>
+    expectSignIn(name, redirectUri),
+  );
+
+  describe("metadata documents that list http://localhost", () => {
+    const redirects: [ClientName, string][] = [
       ["Claude Code", "http://localhost:49188/callback"],
-      ["VS Code", "http://127.0.0.1:33418/"],
+      ["Claude Code", "http://127.0.0.1:49188/callback"],
+      ["Codex", "http://localhost:49188/callback/codex-test-client"],
       ["Codex", "http://127.0.0.1:49188/callback/codex-test-client"],
-    ])("accepts the metadata document of %s", expectSignIn);
+    ];
+
+    it.each(redirects)("are accepted on any port: %s at %s", (name, redirectUri) =>
+      expectSignIn(name, redirectUri),
+    );
+
+    it.each(redirects)(
+      "are refused as a whole with the setting off: %s at %s",
+      (name, redirectUri) =>
+        expectRefusal(name, redirectUri, withoutLocalhostDocuments),
+    );
+
+    it.each([
+      "http://localhost:49188/other",
+      "http://localhost.example.test:49188/callback",
+      "https://localhost:49188/callback",
+    ])("match on everything but the port: %s", (redirectUri) =>
+      expectRefusal("Claude Code", redirectUri),
+    );
   });
 
   it("registers Cursor's redirect URIs and refuses other app schemes", async () => {

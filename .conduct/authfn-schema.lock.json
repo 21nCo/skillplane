@@ -1,10 +1,10 @@
 {
-  "authfn": "0.13.0",
+  "authfn": "0.13.1",
   "plugins": {
     "@authfn/api-keys": "0.3.4",
     "@authfn/email-otp": "0.2.2",
     "@authfn/multi-region": "0.4.0",
-    "@authfn/oauth-provider": "0.6.0"
+    "@authfn/oauth-provider": "0.7.0"
   },
   "pluginNames": [
     "emailOtp",

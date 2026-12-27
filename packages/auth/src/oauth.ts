@@ -30,6 +30,12 @@ export function createSkillplaneOAuth(
           allowLocalhostLoopback: true,
           allowedNativeSchemes: ["cursor"],
         },
+        // Keeps Skillplane's present rule: a client may return to
+        // http://localhost, as Claude Code and Codex do. It holds for every
+        // metadata document client, not for chosen ones.
+        documentRedirectPolicy: {
+          allowLocalhostLoopback: runtime.allowDocumentLocalhostRedirects,
+        },
         rateLimit: { perIp: 10, global: 200, windowSeconds: 60 },
         resolveClientIp: clientNetwork,
         fetch: runtime.fetcher,

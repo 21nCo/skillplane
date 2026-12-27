@@ -41,6 +41,7 @@ export interface AuthTestEnvironmentOptions {
   readonly now?: () => Date;
   /** Answers the metadata document requests of OAuth clients. */
   readonly fetcher?: typeof fetch;
+  readonly allowDocumentLocalhostRedirects?: boolean;
   readonly recipientLimit?: number;
   readonly networkLimit?: number;
   readonly emit?: (event: SafeAuthEvent) => Promise<void> | void;
@@ -97,6 +98,11 @@ export async function createAuthTestEnvironment(
       resource: "https://mcp.skillplane.dev/mcp",
       tokenPepper: "auth-test-oauth-token-pepper-32-characters",
       ...(options.fetcher ? { fetcher: options.fetcher } : {}),
+      ...(options.allowDocumentLocalhostRedirects === undefined
+        ? {}
+        : {
+            allowDocumentLocalhostRedirects: options.allowDocumentLocalhostRedirects,
+          }),
     },
     delivery: sendfn.delivery,
     codeGenerator: () => "123456",
