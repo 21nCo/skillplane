@@ -290,7 +290,7 @@ function fixture() {
             manifest: bundle.manifest,
             publishedAt: version.createdAt,
           },
-          instructions: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+          instructions: new TextDecoder().decode(
             bundle.files.get(bundleEntrypoint(bundle.skill)),
           ),
           files: bundle.manifest.files,
@@ -309,9 +309,7 @@ function fixture() {
           sha256: entry.sha256,
           bundleDigest: version.digest,
           delivery: "text",
-          text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-            bundle.files.get(path),
-          ),
+          text: new TextDecoder().decode(bundle.files.get(path)),
         };
       }
       if (name === "skill_usage_report")
@@ -401,6 +399,18 @@ async function publishedFixture(time: number, input = request) {
   const version = { ...original.version, digest };
   local.retrieve = async () => ({ ...original, version, bundle });
   local.versions = async () => [version];
+  // The hosted server returns the exact text, including a leading BOM.
+  const exact = (path: string) =>
+    new TextDecoder("utf-8", { ignoreBOM: true }).decode(bundle.files.get(path));
+  const call = transport.call.bind(transport);
+  transport.call = async (name, args) => {
+    const result = (await call(name, args)) as object;
+    if (name === "skill_retrieve")
+      return { ...result, instructions: exact(bundleEntrypoint(bundle.skill)) };
+    if (name === "skill_asset_retrieve")
+      return { ...result, text: exact(String(args.path)) };
+    return result;
+  };
 
   // Keep the client empty even when the server fixture uses the current ZIP.
   const store = new LocalStore(join(local.store.root, "client"));

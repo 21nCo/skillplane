@@ -119,12 +119,6 @@ it.each([
   expect(location.href).toBe(cleanUrl);
   expect(history.state).toMatchObject({ "sveltekit:history": 1 });
   expect(config?.session_recording?.recordBody).toBe(false);
-  expect(config?.session_recording).toEqual({
-    blockClass: "ph-no-capture",
-    maskAllInputs: true,
-    recordBody: false,
-    maskCapturedNetworkRequestFn: expect.any(Function),
-  });
 });
 
 it("leaves the address and the replay settings alone without entry_from", async () => {
@@ -176,15 +170,33 @@ it.each([
   const config = configure(
     explicitProductAnalyticsConfig("https://analytics.example.test"),
   );
-  const options = buildNetworkRequestOptions(config as never, {
-    recordHeaders: true,
-    recordBody: true,
-  });
+  const options = buildNetworkRequestOptions(config as never, { recordHeaders: true });
   const recorded = options.maskRequestFn?.({
     name: "https://app.example.test/api/v1/workspaces",
     requestHeaders: { [ENTRY_FROM_HEADER]: "chatgpt-ad-b" },
   } as never);
   expect(options.recordHeaders).toBe(true);
-  expect(options.recordBody).toBe(false);
   expect(recorded?.requestHeaders).toEqual({ [ENTRY_FROM_HEADER]: "redacted" });
+});
+
+it("keeps the replay block and drops bodies on a page opened with entry_from", async () => {
+  location.href = pageUrl;
+  const { config } = await startWithRealSdk();
+  expect(config?.session_recording).toEqual({
+    blockClass: "ph-no-capture",
+    maskAllInputs: true,
+    recordBody: false,
+    maskCapturedNetworkRequestFn: expect.any(Function),
+  });
+});
+
+it("drops bodies in replay when the project turns body recording on", async () => {
+  const { buildNetworkRequestOptions } = await vi.importActual<typeof ReplayConfig>(
+    "posthog-js/lib/src/extensions/replay/external/config.js",
+  );
+  const options = buildNetworkRequestOptions(
+    explicitProductAnalyticsConfig(undefined) as never,
+    { recordHeaders: true, recordBody: true },
+  );
+  expect(options.recordBody).toBe(false);
 });
