@@ -779,6 +779,9 @@ importers:
 
   packages/local-runtime:
     devDependencies:
+      '@mcpfn/auth':
+        specifier: 0.1.0
+        version: 0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)

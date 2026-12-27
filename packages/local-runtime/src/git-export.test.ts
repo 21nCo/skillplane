@@ -447,6 +447,46 @@ describe("skillplane export --git", () => {
     );
   });
 
+  it("rejects sigma directory collisions in macOS preflight and accepts them in Linux preflight", () => {
+    const parent = "skills/x/assets";
+    const input = new Map([
+      [`${parent}/\u03c3/a.txt`, new Uint8Array()],
+      [`${parent}/\u03c2/b.txt`, new Uint8Array()],
+    ]);
+    const base = root();
+    const out = join(base, "macos-merged");
+    expect(() => writeWorkspaceRepository(out, input, false, "darwin")).toThrow(
+      expect.objectContaining({
+        code: "EXPORT_INVALID",
+        message: `Export cannot be written because ${parent}/\u03c3 and ${parent}/\u03c2 differ only by case or Unicode normalization`,
+      }),
+    );
+    expect(existsSync(out)).toBe(false);
+    // Reaching the occupied-target check shows Linux preflight accepted the
+    // paths even when the host file system would merge them during staging.
+    writeFileSync(join(base, "README.md"), "Existing file\n");
+    expect(() => writeWorkspaceRepository(base, input, false, "linux")).toThrow(
+      expect.objectContaining({ code: "EXPORT_EXISTS" }),
+    );
+  });
+
+  it("names both spellings when a file collides with a directory on Windows", () => {
+    const file = "skills/x/assets/\u03c3";
+    const directory = "skills/x/assets/\u03c2";
+    const input = new Map([
+      [file, new Uint8Array()],
+      [`${directory}/b.txt`, new Uint8Array()],
+    ]);
+    const out = join(root(), "windows-file-directory");
+    expect(() => writeWorkspaceRepository(out, input, false, "win32")).toThrow(
+      expect.objectContaining({
+        code: "EXPORT_INVALID",
+        message: `Export cannot be written because file ${file} and directory ${directory} collide by case or Unicode normalization`,
+      }),
+    );
+    expect(existsSync(out)).toBe(false);
+  });
+
   it("refuses to export skills that would not read back unchanged through Git and the importer", async () => {
     // Every fixture is committed to its own repository with real Git, which
     // can exceed the default timeout when the whole suite runs in parallel.

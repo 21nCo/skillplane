@@ -228,3 +228,87 @@ test("a URL in code is still trimmed", () => {
     assert.deepEqual(failingLinks([], markdown), [guide], markdown);
   }
 });
+
+const other = new URL("other", guide).href;
+
+for (const [form, markdown, expected] of [
+  [
+    "an escaped opening bracket before a title-shaped phrase",
+    `\\[guide](/local "see <${guide}_>")`,
+    [`${guide}_`],
+  ],
+  [
+    "an unmatched closing bracket after a completed link label",
+    `[x](/page) guide](/local "see <${guide}_>")`,
+    [`${guide}_`],
+  ],
+  [
+    "a nested label and an escaped closing bracket",
+    `[a [guide] \\]](/local "see <${guide}_>")`,
+    [guide],
+  ],
+  [
+    "a comment after a definition-shaped line",
+    `[guide]: ${guide}. <!-- note -->`,
+    [guide],
+  ],
+  [
+    "an angle-bracket URL in an inline title",
+    `[guide](${guide} "see <${other}.>")`,
+    [guide, other],
+  ],
+  ["a URL in a definition title", `[guide]: ${guide} "see ${other}"`, [guide, other]],
+  ["a multiline definition title", `[guide]: ${guide}_ "first\nsecond"`, [`${guide}_`]],
+  [
+    "an HTML block that interrupts an apparent definition title",
+    `[guide]: /local "title\n<pre></pre>\n<${guide}_>\nend"`,
+    [`${guide}_`],
+  ],
+  [
+    "a heading that interrupts an apparent definition title",
+    `[guide]: /local "title\n# <${guide}_>\nend"`,
+    [`${guide}_`],
+  ],
+  [
+    "a code span across a lazy blockquote continuation",
+    `> Run \`a\nlazy\n> <${guide}.> b\` now`,
+    [guide],
+  ],
+  [
+    "backticks across a paragraph and a blockquote",
+    `A lone \` and <${guide}_>\n> another \` there`,
+    [`${guide}_`],
+  ],
+  [
+    "a rule-shaped line with a nonbreaking space",
+    `***\u00a0\n[guide]: ${guide}.`,
+    [guide],
+  ],
+  ["a URL in a definition label", `[${other}]: ${guide}`, [guide, other]],
+]) {
+  test(`checks only the intended URL paths with ${form}`, () => {
+    assert.deepEqual(failingLinks([], markdown), expected);
+  });
+}
+
+for (const [kind, separator] of [
+  ["heading", "# Heading"],
+  ["rule", "***"],
+]) {
+  test(`trims the URL in indented code after a ${kind} ends a list`, () => {
+    const markdown = `- item\n${separator}\n\n    <${guide}.>`;
+    assert.deepEqual(failingLinks([], markdown), [guide]);
+  });
+}
+
+for (const fence of ["~~~", "```"]) {
+  test(`an over-indented ${fence} marker stays inside the fence`, () => {
+    const opening = `${fence}\n    ${fence}`;
+    assert.deepEqual(failingLinks([], `${opening}\n${fence}\n<${guide}_>`), [
+      `${guide}_`,
+    ]);
+    assert.deepEqual(failingLinks([], `${opening}\n[guide]: ${guide}_\n${fence}`), [
+      guide,
+    ]);
+  });
+}

@@ -23,16 +23,20 @@ function trimBareUrl(match) {
 // The start of a link reference definition, `[label]: url` or `[label]: <url>`.
 // `[^label]:` is a footnote, whose content is plain text, and a blank label is only text.
 const referenceDefinition =
-  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*(?:<([^<>]*)>|([^\s<]\S*))/;
+  /^( {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:)[ \t]*(?:<([^<>]*)>|([^\s<]\S*))/;
 const blankLabel = /^ {0,3}\[[ \t]*\]/;
-const titles = [/^"(?:\\.|[^"\\])*"$/, /^'(?:\\.|[^'\\])*'$/, /^\((?:\\.|[^()\\])*\)$/];
-const isTitle = (text) => titles.some((title) => title.test(text));
+const titleSpacing = /(?:[ \t]*\r?\n[ \t]*|[ \t]+)(?=["'(])/y;
+const linkTitle = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)/y;
 // A fence can open on the line of its list marker.
 const itemMarkers = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/;
 const openingFence = /^(?:`{3,}(?!.*`)|~{3,})/;
+// HTML blocks that, like comments and fences, interrupt an open paragraph.
+const htmlInterrupt =
+  /^ {0,3}(?:<\?|<![A-Z]|<!\[CDATA\[|<(?:script|pre|style|textarea)(?=[ \t>]|$)|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$))/i;
 const openingComment = /^ {0,3}<!--/;
 const indentedCode = /^(?: {4}| {0,3}\t)[ \t]*\S/;
 const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/;
+const blockQuote = /^ {0,3}>/;
 // An escaped character, backticks, the start of a comment or tag, or an angle-bracket link.
 const inlineMarkup = /\\.|`+|<!--|<[a-zA-Z][a-zA-Z\d-]*(?=\s)|<(https?:\/\/[^\s<>]*)>/g;
 // What can end a tag: a quoted value hides its content, any other quote or "<" is not a tag.
@@ -63,11 +67,16 @@ function literalBlocks() {
     if (closes === null) {
       const fence = fenceOpenedBy(line, inList);
       if (fence) {
-        closes = (end) =>
-          end.trim().length >= fence.length &&
-          end.trim() === fence[0].repeat(end.trim().length);
-        content = "";
         inItem = isInItem(line, inList);
+        closes = (end) => {
+          const marker = end.trim();
+          return (
+            (inItem || !indentedCode.test(end)) &&
+            marker.length >= fence.length &&
+            marker === fence[0].repeat(marker.length)
+          );
+        };
+        content = "";
       } else if (openingComment.test(line)) {
         closes = (end) => end.includes("-->");
         content = line.trimStart().slice("<!--".length);
@@ -85,37 +94,78 @@ function literalBlocks() {
 function endsParagraph(line) {
   if (/^[ \t]*$/.test(line)) return true;
   if (indentedCode.test(line)) return false;
-  const text = line.trim();
+  const text = line.replace(/[ \t]/g, "");
   return (
     text === "-" ||
     /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) ||
-    /^([*_-])\1{2,}$/.test(text.replace(/[ \t]/g, ""))
+    /^([*_-])\1{2,}$/.test(text)
   );
 }
 
-/** The destination of the reference definition on `line` and whether it has a title. */
-function parseDefinition(line) {
+/** A title separated from its destination by whitespace, with no blank line inside it. */
+function titleAfter(text, destinationEnd) {
+  titleSpacing.lastIndex = destinationEnd;
+  if (!titleSpacing.test(text)) return null;
+  const start = titleSpacing.lastIndex;
+  linkTitle.lastIndex = start;
+  const title = linkTitle.exec(text)?.[0];
+  // A multiline title cannot consume an interrupting block in the next paragraph.
+  if (
+    title === undefined ||
+    title
+      .split(/\r?\n/)
+      .slice(1)
+      .some(
+        (line) =>
+          endsParagraph(line) ||
+          blockQuote.test(line) ||
+          listItem.test(line) ||
+          openingComment.test(line) ||
+          htmlInterrupt.test(line) ||
+          fenceOpenedBy(line, false) ||
+          /^ {0,3}(?:=+|--)[ \t]*$/.test(line),
+      )
+  )
+    return null;
+  return { text: title, end: start + title.length };
+}
+
+/** The destination, label and optional title of the reference definition on `line`. */
+function parseDefinition(line, text, offset) {
   const match = blankLabel.test(line) ? null : referenceDefinition.exec(line);
   if (match === null) return null;
-  const tail = line.slice(match[0].length);
-  const hasTitle = tail.trim() !== "";
-  if (hasTitle && !(/^[ \t]/.test(tail) && isTitle(tail.trim()))) return null;
-  return { destination: match[1] ?? match[2], hasTitle };
+  const [prefix, label, angle, bare] = match;
+  const title = titleAfter(text, offset + prefix.length);
+  if (title && /^[ \t]*(?:\r?\n|$)/.test(text.slice(title.end))) {
+    return { destination: angle ?? bare, label, title };
+  }
+  if (!/^[ \t]*$/.test(line.slice(prefix.length))) return null;
+  return { destination: angle ?? bare, label, title: null };
 }
 
 /**
- * Moves the exact http(s) destinations of reference definitions from `text` into `urls`,
- * and code blocks and comments that start a line into `literal`. A definition cannot
- * interrupt a paragraph, so its text is only text there. Returns the blocks that are left.
+ * Moves exact definition destinations into `urls` and their labels and titles into
+ * `literal` along with code blocks and comments that start a line. A definition cannot
+ * interrupt a paragraph. Returns the blocks that are left.
  */
 function takeReferenceDefinitions(text, urls, literal) {
   const literalBlock = literalBlocks();
   let canStart = true;
   let titleCanFollow = false;
   let inList = false;
-  const lines = text.split(/\r?\n/).map((line) => {
+  let inQuote = false;
+  let titleEnd = 0;
+  const lines = Array.from(text.matchAll(/([^\n]*?)(?:\r?\n|$)/g), (match) => {
+    const [, line] = match;
+    const quote = blockQuote.test(line);
+    const startsQuote = quote && !inQuote;
+    // A lazy continuation can omit ">" without ending the quoted paragraph.
+    inQuote =
+      quote || (inQuote && !canStart && !endsParagraph(line) && !listItem.test(line));
+    if (match.index < titleEnd) return "";
     const block = literalBlock(line, inList);
     if (block !== null) {
+      inQuote = false;
       if (block === "opens") inList = isInItem(line, inList);
       canStart = true;
       titleCanFollow = false;
@@ -128,21 +178,28 @@ function takeReferenceDefinitions(text, urls, literal) {
       literal.push(line);
       return "";
     }
-    const definition = canStart ? parseDefinition(line) : null;
+    const definition = canStart ? parseDefinition(line, text, match.index) : null;
     const ends = endsParagraph(line);
     const startsItem = !ends && listItem.test(line);
+    if (ends && /^\S/.test(line)) inList = false;
     if (startsItem) inList = true;
     // A blank line keeps blocks apart, so a code span cannot reach into the next one.
-    const kept = canStart || ends || startsItem ? `\n${line}` : line;
+    const kept = canStart || ends || startsItem || startsQuote ? `\n${line}` : line;
     canStart =
       definition !== null ||
       ends ||
-      (titleCanFollow && isTitle(line.trim())) ||
       // Underlines the paragraph above it; without one, it is text that starts a paragraph.
       (!canStart && /^ {0,3}(?:=+|--)$/.test(line.trimEnd()));
-    titleCanFollow = definition?.hasTitle === false;
-    if (!/^https?:\/\//.test(definition?.destination ?? "")) return kept;
-    urls.push(definition.destination);
+    titleCanFollow = definition?.title === null;
+    if (!definition) return kept;
+    const { destination, label, title } = definition;
+    literal.push(label);
+    if (title) {
+      titleEnd = title.end;
+      literal.push(title.text);
+    }
+    if (/^https?:\/\//.test(destination)) urls.push(destination);
+    else literal.push(destination);
     return "";
   });
   return lines.join("\n").split("\n\n");
@@ -185,20 +242,38 @@ function takeAngleBracketLinks(paragraph, urls) {
   return rest + paragraph.slice(index);
 }
 
+/** Only a closing bracket paired with an unescaped opener can introduce a title. */
+function linkLabelEnds(markdown) {
+  const ends = new Set();
+  let depth = 0;
+  for (const { 0: token, index } of markdown.matchAll(/\\.|\[|\]|\r?\n[ \t]*\r?\n/g)) {
+    if (token.startsWith("\\")) continue;
+    if (token === "[") depth += 1;
+    else if (token === "]") {
+      if (depth && markdown[index + 1] === "(") ends.add(index);
+      if (depth) depth -= 1;
+    } else depth = 0;
+  }
+  return ends;
+}
+
 /**
  * Every http(s) URL in a Markdown document. The destinations of inline links, `](url)` and
  * `](<url>)`, angle-bracket links and reference definitions are kept exactly (balanced
  * parentheses and trailing punctuation included); bare URLs are trimmed like GFM autolinks.
  */
 export function markdownUrls(markdown) {
+  const labelEnds = linkLabelEnds(markdown);
   const urls = [];
+  const literal = [];
   let rest = "";
   let index = 0;
   for (const match of markdown.matchAll(/\]\(\s*/g)) {
     if (match.index < index) continue;
     let start = match.index + match[0].length;
     let end;
-    if (markdown[start] === "<") {
+    const angled = markdown[start] === "<";
+    if (angled) {
       start += 1;
       end = markdown.indexOf(">", start);
       if (end === -1) continue;
@@ -210,15 +285,21 @@ export function markdownUrls(markdown) {
       }
     }
     const destination = markdown.slice(start, end);
-    if (!/^https?:\/\//.test(destination)) continue;
-    urls.push(destination);
-    rest += markdown.slice(index, match.index) + " ";
-    index = end;
+    const destinationEnd = angled ? end + 1 : end;
+    const title = labelEnds.has(match.index)
+      ? titleAfter(markdown, destinationEnd)
+      : null;
+    const hasTitle = title && /^[ \t\r\n]*\)/.test(markdown.slice(title.end));
+    const exact = /^https?:\/\//.test(destination);
+    if (!exact && !hasTitle) continue;
+    if (exact) urls.push(destination);
+    rest += markdown.slice(index, exact ? match.index : destinationEnd) + " ";
+    index = hasTitle ? title.end : end;
+    if (hasTitle) literal.push(title.text);
   }
   rest += markdown.slice(index);
-  // Code and comments hold no links, so their text only goes through the bare URL pass.
+  // Code, comments, link titles and definition labels only go through the bare URL pass.
   // Exact destinations leave the text, so that pass does not return them again.
-  const literal = [];
   const blocks = takeReferenceDefinitions(rest, urls, literal).map((block) =>
     takeAngleBracketLinks(block, urls),
   );

@@ -43,6 +43,7 @@
     "prepack": "node build.mjs"
   },
   "devDependencies": {
+    "@mcpfn/auth": "0.1.0",
     "@modelcontextprotocol/sdk": "catalog:",
     "@skillplane/mcp-schema": "workspace:*",
     "@skillplane/shared-domain": "workspace:*",

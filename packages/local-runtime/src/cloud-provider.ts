@@ -1,12 +1,16 @@
+import { accessToken } from "./oauth.js";
 import type { UsageEvent } from "./analytics.js";
 import { requireValue } from "./contracts.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
+  BUNDLE_LIMITS,
   bundleEntrypoint,
   bundleJsonSchema,
   bundleKind,
   canonicalizeBundleFiles,
+  stableJson,
+  verifyBundleDigest,
 } from "@skillplane/storage";
 import {
   mcpErrorSchema,
@@ -23,6 +27,7 @@ import {
   type SkillsListOutput,
 } from "@skillplane/mcp-schema";
 import {
+  assertSelectedVersion,
   workspaceKey,
   declaredCaller,
   CLIENT_NAME,
@@ -33,6 +38,7 @@ import {
   type SkillInfo,
   type PublishedSkill,
   type VersionInfo,
+  type SelectedVersion,
   type Snapshot,
   type CreateRequest,
   type AmendRequest,
@@ -183,6 +189,7 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     >,
     readonly transport: CloudTransport,
     readonly caller: CallerDeclaration = declaredCaller(),
+    readonly serverDeclaresCaller = false,
   ) {}
   /** Connects with the credential of the profile the workspace names. */
   static fromProfiles(
@@ -199,14 +206,20 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     return new CloudWorkspaceProvider(
       workspace,
       new McpTransport(workspace.endpoint, () =>
-        profiles.secrets.get(profile.credentialRef),
+        profile.auth === "oauth"
+          ? accessToken(profiles, profile)
+          : profiles.secrets.get(profile.credentialRef),
       ),
       caller,
+      profile.auth === "oauth",
     );
   }
   private listsInstructions = true;
   private call(name: string, args: Record<string, unknown>): Promise<unknown> {
-    return this.transport.call(name, { ...args, caller: this.caller });
+    return this.transport.call(
+      name,
+      this.serverDeclaresCaller ? args : { ...args, caller: this.caller },
+    );
   }
   // Without a kind this lists skills only: skill projection, export and usage
   // membership never consider instructions documents, and skills_list keeps
@@ -313,7 +326,11 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     } while (cursor);
     return items;
   }
-  async retrieve(skillId: string, versionId?: string): Promise<Snapshot> {
+  async retrieve(
+    skillId: string,
+    versionId?: string,
+    expected?: SelectedVersion,
+  ): Promise<Snapshot> {
     const output = skillRetrieveOutputSchema.parse(
       await this.call("skill_retrieve", {
         skill: { id: skillId },
@@ -329,10 +346,34 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     )
       throw new RuntimeError("WORKSPACE_MISMATCH");
     const kind = output.skill.kind ?? ("skill" as const);
+    // A later asset outage must never mask a contradiction in the selection.
+    if (expected) assertSelectedVersion(expected, kind, output.version);
     const entrypoint = kind === "instructions" ? "AGENTS.md" : "SKILL.md";
-    const files = new Map<string, Uint8Array>([
-      [entrypoint, Buffer.from(output.instructions)],
-    ]);
+    const { manifest, digest, byteSize } = output.version;
+    const paths = new Set(output.files.map((file) => file.path));
+    const expanded = output.files.reduce((sum, file) => sum + file.byteSize, 0);
+    if (
+      manifest.digest !== digest ||
+      manifest.byteSize !== byteSize ||
+      manifest.expandedByteSize !== expanded ||
+      manifest.fileCount !== output.files.length ||
+      paths.size !== output.files.length ||
+      !paths.has(entrypoint) ||
+      !paths.has("skill.json") ||
+      stableJson(manifest.files) !== stableJson(output.files)
+    )
+      throw new RuntimeError("DIGEST_MISMATCH");
+    if (
+      byteSize > BUNDLE_LIMITS.compressedBytes ||
+      Buffer.byteLength(output.instructions) > BUNDLE_LIMITS.skillMarkdownBytes ||
+      expanded > BUNDLE_LIMITS.expandedBytes
+    )
+      throw new RuntimeError("ASSET_TOO_LARGE");
+    const instructions = Buffer.from(output.instructions);
+    const entry = output.files.find((file) => file.path === entrypoint);
+    if (instructions.length !== entry?.byteSize || hash(instructions) !== entry.sha256)
+      throw new RuntimeError("DIGEST_MISMATCH");
+    const files = new Map<string, Uint8Array>([[entrypoint, instructions]]);
     for (const descriptor of output.files) {
       if (descriptor.path === entrypoint) continue;
       const asset = skillAssetRetrieveOutputSchema.parse(
@@ -349,7 +390,13 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
         asset.bundleDigest !== output.version.digest
       )
         throw new RuntimeError("ASSET_IDENTITY_MISMATCH");
-      const max = Math.min(descriptor.byteSize, 5 * 1024 * 1024);
+      if (
+        asset.sha256 !== descriptor.sha256 ||
+        asset.byteSize !== descriptor.byteSize ||
+        asset.mediaType !== descriptor.mediaType
+      )
+        throw new RuntimeError("DIGEST_MISMATCH");
+      const max = Math.min(descriptor.byteSize, BUNDLE_LIMITS.fileBytes);
       if (
         descriptor.byteSize > max ||
         (asset.delivery === "text" &&
@@ -363,24 +410,30 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
           ? Buffer.from(requireValue(asset.text))
           : asset.delivery === "base64"
             ? Buffer.from(requireValue(asset.base64), "base64")
-            : await this.transport.download(
-                requireValue(asset.url),
-                Math.min(descriptor.byteSize, 5 * 1024 * 1024),
-              );
+            : await this.transport.download(requireValue(asset.url), max);
       if (hash(bytes) !== descriptor.sha256 || bytes.length !== descriptor.byteSize)
         throw new RuntimeError("DIGEST_MISMATCH");
       files.set(descriptor.path, bytes);
     }
-    const immutableSkill = bundleJsonSchema.parse(
-      JSON.parse(new TextDecoder().decode(files.get("skill.json"))),
+    const parsed = bundleJsonSchema.safeParse(
+      parseJson(new TextDecoder().decode(files.get("skill.json"))),
     );
+    if (!parsed.success) throw new RuntimeError("DIGEST_MISMATCH");
+    const immutableSkill = parsed.data;
     if (
       bundleKind(immutableSkill) !== kind ||
       bundleEntrypoint(immutableSkill) !== entrypoint
     )
       throw new RuntimeError("DIGEST_MISMATCH");
-    const bundle = await canonicalizeBundleFiles({ skill: immutableSkill, files });
-    if (bundle.digest !== output.version.digest)
+    // Rebuilding regenerates skill.json. Its original descriptor must also
+    // match the canonical inventory, including the inline entrypoint.
+    const current = await canonicalizeBundleFiles({ skill: immutableSkill, files });
+    const bundle = await verifyBundleDigest(current, digest);
+    if (
+      !bundle ||
+      (current.digest !== digest && output.version.state !== "published") ||
+      stableJson(bundle.manifest) !== stableJson(manifest)
+    )
       throw new RuntimeError("DIGEST_MISMATCH");
     return {
       workspace: this.workspace,
