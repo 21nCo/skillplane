@@ -9,6 +9,7 @@ import { parse } from "svelte/compiler";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
 const weights = new Set(["thin", "light", "regular", "bold", "fill", "duotone"]);
+const phosphorImport = /^phosphor-svelte(?:\/|$)/u;
 
 // These sources pass icon components through data. Read their weights from
 // the renderer so a change to the rendered weight also changes the required pair.
@@ -67,9 +68,14 @@ function renderedIcons(path, ast) {
     for (const statement of script?.content.body ?? []) {
       if (
         statement.type !== "ImportDeclaration" ||
-        statement.source.value !== "phosphor-svelte"
+        !phosphorImport.test(statement.source.value)
       )
         continue;
+      assert.equal(
+        statement.source.value,
+        "phosphor-svelte",
+        `${path}: use named imports from phosphor-svelte instead of a subpath`,
+      );
       if (statement.importKind === "type") continue;
       for (const specifier of statement.specifiers) {
         if (specifier.importKind === "type") continue;
@@ -86,6 +92,17 @@ function renderedIcons(path, ast) {
   const pairs = new Set();
   const indirectReferences = new Set();
   for (const node of nodes(ast)) {
+    if (node.type === "ImportExpression") {
+      const source = node.source;
+      const specifier =
+        source.type === "TemplateLiteral" && source.expressions.length === 0
+          ? source.quasis[0].value.cooked
+          : source.value;
+      assert.ok(
+        !phosphorImport.test(specifier),
+        `${path}: use static named imports from phosphor-svelte instead of a dynamic import`,
+      );
+    }
     if (node.type === "Component" && imports.has(node.name)) {
       pairs.add(iconId(imports.get(node.name), weightOf(node, path)));
     }
@@ -138,7 +155,7 @@ test("the IconFn config includes every Phosphor icon and weight in use", () => {
       if (!/\.(?:svelte|[cm]?[jt]sx?)$/u.test(file)) continue;
       const path = `${directory}/${file.replaceAll(sep, "/")}`;
       const source = read(path);
-      if (!/["']phosphor-svelte["']/u.test(source)) continue;
+      if (!/["'`]phosphor-svelte["'`/]/u.test(source)) continue;
       assert.ok(
         file.endsWith(".svelte"),
         `${path}: cannot resolve Phosphor usage outside Svelte`,
