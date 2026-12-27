@@ -448,3 +448,56 @@ test("@instructions uses instructions copy for a missing document", async ({
     page.getByText("The instructions do not exist or access was removed."),
   ).toBeVisible();
 });
+
+test("@instructions rejects a reserved slug in an uploaded skill bundle", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const workspacePath = `${harness.origin}/${harness.workspaceSlug}`;
+  const createPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/skills`;
+  const createRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === createPath && request.method() === "POST") {
+      createRequests.push(request.url());
+    }
+  });
+
+  await page.goto(`${workspacePath}/skills/new`);
+  await page.getByRole("tab", { name: "Upload bundle" }).click();
+  const fileInput = page.getByLabel(/Choose a ZIP skill bundle/u);
+  const publish = page.getByRole("button", { name: "Publish version 1.0.0" });
+  const skillName = "Uploaded release checklist";
+  async function upload(slug: string) {
+    const bytes = await createSkillBundleFixture({
+      name: skillName,
+      slug,
+      skillMarkdown: "# Release checklist\n\nVerify every gate.\n",
+    });
+    await fileInput.setInputFiles({
+      name: `${slug}.zip`,
+      mimeType: "application/zip",
+      buffer: Buffer.from(bytes),
+    });
+  }
+
+  await upload("new");
+  const reservedSlugMessage = page.getByText(
+    "“new” is reserved for the skill creation page. Change the slug in skill.json and upload the bundle again.",
+  );
+  await expect(reservedSlugMessage).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await publish.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit());
+  await expect(page).toHaveURL(`${workspacePath}/skills/new`);
+  expect(createRequests).toHaveLength(0);
+
+  const validSlug = "uploaded-release-checklist";
+  await upload(validSlug);
+  await expect(page.getByText(validSlug, { exact: true })).toBeVisible();
+  await expect(reservedSlugMessage).toHaveCount(0);
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect(page).toHaveURL(`${workspacePath}/skills/${validSlug}?created=true`);
+  await expect(page.getByRole("heading", { name: skillName, exact: true })).toBeVisible();
+  expect(createRequests).toHaveLength(1);
+});
