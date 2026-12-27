@@ -1059,13 +1059,27 @@ export class Runtime {
           throw new RuntimeError("BACKGROUND_SOURCE_CHANGED");
       }
     }
+    // A rollback pins its version. Only a sync someone starts may move past it.
+    const rolledBack = new Map<string, ProjectionRecord>();
+    if (backgroundConfig !== undefined)
+      for (const id of this.projections.projectIds(project)) {
+        const record = this.projections.get(id);
+        if (record.target.policy.mode === "pinned") rolledBack.set(record.path, record);
+      }
     const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.
     const fetched = new Map<string, Snapshot>();
     const plans = [];
-    for (const target of context.targets)
+    for (const configured of context.targets)
       for (const item of catalog) {
+        const pin = rolledBack.get(
+          join(targetDirectory(configured, project), item.name),
+        );
+        const target =
+          pin && configured.policy.mode !== "pinned"
+            ? { ...configured, policy: pin.target.policy }
+            : configured;
         if (target.skills && !target.skills.includes(item.name)) continue;
         const selected = selectVersion(
           await item.provider.versions(item.skillId),
@@ -1131,6 +1145,12 @@ export class Runtime {
         }
       },
     );
+    // Someone may have changed the project while this run was downloading.
+    if (
+      backgroundConfig !== undefined &&
+      hash(JSON.stringify(this.project(project))) !== backgroundConfig
+    )
+      throw new RuntimeError("BACKGROUND_CONFIG_CHANGED");
     const previous = this.projections.projectIds(project);
     const records = [];
     // A concurrent read may have populated the cache during retrieval.

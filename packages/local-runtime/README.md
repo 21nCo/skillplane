@@ -88,8 +88,8 @@ and PKCE, then keeps the session in macOS Keychain or Linux Secret Service.
 Background reads refresh expiring credentials without opening the browser.
 
 Run `skillplane logout work` online to revoke the session and clear its saved
-credential. If authorization expires, log out and sign in again. Logging out
-keeps local copies. Use `skillplane sync disable` to stop scheduled reads.
+credential. If authorization expires, run `skillplane login work` again. It
+replaces the saved session. Logging out keeps local copies. Use `skillplane sync disable` to stop scheduled reads.
 
 For CI and headless automation, pipe an API key from your secret manager:
 
@@ -177,7 +177,8 @@ Status shows registration and the last 20 local results. Successful registration
 alone does not mean a sync completed. For a trust request, review the pending
 digest with `skillplane doctor` and use the approval steps below. A missing
 selected skill, a changed source identity or a changed project stops automatic
-refresh. Disable and enable again to accept new project settings or a new
+refresh. A version pinned by `skillplane rollback` stays until you run
+`skillplane sync` yourself. Disable and enable again to accept new project settings or a new
 Node or CLI path. Disabling keeps the installed skills and their cached versions.
 
 ## Trust and recovery

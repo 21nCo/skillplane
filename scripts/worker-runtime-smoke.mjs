@@ -66,6 +66,10 @@ async function checkAppVersion(worker, version) {
 }
 
 async function appWorker() {
+  // The local adapter requires both fields even for an unreachable test database.
+  const unavailable = new URL("postgres://127.0.0.1:9/skillplane");
+  unavailable.username = "smoke";
+  unavailable.password = "test-password";
   const version = {
     tag: "skillplane-cloudflare-v0.0.0-test",
     commit: "a".repeat(40),
@@ -81,8 +85,7 @@ async function appWorker() {
         Object.entries({
           RUNTIME_ENV: "local",
           DATABASE_ADAPTER: "postgres",
-          DATABASE_URL:
-            database ?? "postgres://smoke:test-password@127.0.0.1:9/skillplane",
+          DATABASE_URL: database ?? unavailable.href,
           AUTH_MODE: "disabled",
           SKILLPLANE_RELEASE_TAG: version.tag,
           SKILLPLANE_SOURCE_COMMIT: version.commit,

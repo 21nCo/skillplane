@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { RuntimeError, requireValue } from "./contracts.js";
@@ -104,7 +104,14 @@ export async function backgroundSync(
   if (!["enable", "status", "disable"].includes(action))
     throw new RuntimeError("ARGUMENT_INVALID");
   safeDirectory(dirname(path), action === "enable");
-  return store.transaction(() => {
+  const status = (enabled: boolean, installed: boolean) => ({
+    label,
+    enabled,
+    installed,
+    intervalSeconds: interval,
+    runs: history(),
+  });
+  const inspect = () => {
     const job = store.get<Job>(key);
     let present = false;
     try {
@@ -117,13 +124,12 @@ export async function backgroundSync(
       throw new RuntimeError("BACKGROUND_AGENT_CHANGED");
     const loaded = agent.control("print", service);
     if (loaded && !job) throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
-    const status = (enabled: boolean, installed: boolean) => ({
-      label,
-      enabled,
-      installed,
-      intervalSeconds: interval,
-      runs: history(),
-    });
+    return { job, present, loaded };
+  };
+  // Record the exact agent before creating it, so an interrupted enable can be
+  // finished by enable or undone by disable.
+  const planned = store.transaction(() => {
+    const { job, present, loaded } = inspect();
     if (action === "status") return status(loaded, present);
     if (action === "disable") {
       if (loaded) agent.control("bootout", service);
@@ -150,14 +156,32 @@ export async function backgroundSync(
         "BACKGROUND_RECONFIGURE",
         "Disable and re-enable to accept the new settings",
       );
-    if (!present) writeAtomic(path, plist);
     store.set(key, { config, plist });
-    try {
-      if (!loaded) agent.control("bootstrap", agent.domain, path);
-    } catch (e) {
-      if (!present && readSafe(path).toString() === plist) unlinkSync(path);
-      throw e;
-    }
-    return status(true, true);
+    return { plist, fresh: !job };
   });
+  if (!("plist" in planned)) return planned;
+  const failure = store.transaction(() => {
+    const { job, present, loaded } = inspect();
+    if (job?.plist !== planned.plist)
+      throw new RuntimeError("BACKGROUND_AGENT_CHANGED");
+    try {
+      if (!present) writeAtomic(path, planned.plist);
+      if (!loaded) agent.control("bootstrap", agent.domain, path);
+      return undefined;
+    } catch (error) {
+      if (planned.fresh) {
+        try {
+          // A timed-out bootstrap may still have registered the agent.
+          if (agent.control("print", service)) agent.control("bootout", service);
+          if (existsSync(path)) unlinkSync(path);
+          store.delete(key);
+        } catch {
+          // The job stays recorded, so disable can finish the removal.
+        }
+      }
+      return { error };
+    }
+  });
+  if (failure) throw failure.error;
+  return status(true, true);
 }

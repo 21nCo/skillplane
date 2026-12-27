@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { hash } from "./files.js";
 import { backgroundSync, type macAgent } from "./background.js";
 import { LocalStore, LocalWorkspaceProvider, Runtime, targetSchema } from "./index.js";
 
@@ -152,4 +153,111 @@ it("gathers all destination approvals before installing and downloads each versi
   await expect(run("scheduled")).resolves.toMatchObject({ projections: 4 });
   expect(calls).toHaveBeenCalledTimes(4);
   expect(runtime.store.entries("pending-trust:")).toHaveLength(0);
+});
+
+it("finishes or undoes an enable that stopped before the agent was registered", async () => {
+  for (const next of ["enable", "disable"]) {
+    const { run, agent, runtime, path } = fixture();
+    // The process ends inside bootstrap: its open transaction never commits.
+    const { transaction } = runtime.store;
+    let calls = 0;
+    const stopped = vi.spyOn(runtime.store, "transaction");
+    stopped.mockImplementation((work) => {
+      if (++calls === 2) throw new Error("stopped");
+      return transaction.call(runtime.store, work) as never;
+    });
+    await expect(run("enable")).rejects.toThrow("stopped");
+    stopped.mockRestore();
+    await expect(run("status")).resolves.toMatchObject({ enabled: false });
+    await expect(run(next)).resolves.toMatchObject({ enabled: next === "enable" });
+    expect(path() !== "" && existsSync(path())).toBe(next === "enable");
+    expect(agent.control).toHaveBeenCalled();
+  }
+});
+
+it("removes an agent whose registration timed out after it was loaded", async () => {
+  const { run, agent } = fixture();
+  let loaded = false;
+  vi.mocked(agent.control).mockImplementation((action) => {
+    if (action === "bootout") loaded = false;
+    if (action === "bootstrap") {
+      loaded = true;
+      throw new Error("timed out");
+    }
+    return loaded;
+  });
+  await expect(run("enable")).rejects.toThrow("timed out");
+  expect(loaded).toBe(false);
+  await expect(run("status")).resolves.toMatchObject({
+    enabled: false,
+    installed: false,
+  });
+});
+
+it("keeps a rolled back version until a sync someone starts", async () => {
+  const { run, add, runtime, project, context } = fixture();
+  const created = await add("example");
+  await run("enable");
+  await run("scheduled");
+  const provider = new LocalWorkspaceProvider(runtime.store, context.primary.id);
+  const { bundle } = await provider.retrieve(created.skillId);
+  const amended = await provider.amend({
+    skillId: created.skillId,
+    baseVersionId: created.versionId,
+    idempotencyKey: "newer",
+    proposedBump: "patch",
+    changes: [
+      {
+        operation: "replace",
+        path: "SKILL.md",
+        expectedSha256: hash(bundle.files.get("SKILL.md") ?? ""),
+        content: "Read the newer notes.",
+      },
+    ],
+    learning: {
+      summary: "Newer notes",
+      observation: "The notes changed",
+      rationale: "Point at the newer notes",
+      confidence: "high",
+      evidence: [],
+      evidenceUnavailableReason: "Editorial update",
+      validation: [],
+      validationNotRunReason: "No executable change",
+      sourceContextId: null,
+      tags: [],
+    },
+  });
+  const [row] = await provider.candidates(created.skillId);
+  await provider.decide(
+    created.skillId,
+    amended.versionId,
+    String(row?.expectedUpdatedAt),
+    true,
+    "Reviewed content",
+    "approve-newer",
+  );
+  await run("scheduled");
+  const id = runtime.projections.projectIds(project)[0] ?? "";
+  expect(runtime.projections.get(id).version.id).toBe(amended.versionId);
+  await runtime.projections.rollback(id);
+  await run("scheduled");
+  expect(runtime.projections.get(id).version.id).toBe(created.versionId);
+  await runtime.sync(project);
+  expect(runtime.projections.get(id).version.id).toBe(amended.versionId);
+});
+
+it("stops when the project changes while a run is downloading", async () => {
+  const { run, add, runtime, project, context } = fixture();
+  await add("example");
+  await run("enable");
+  const retrieve = LocalWorkspaceProvider.prototype.retrieve;
+  const download = vi
+    .spyOn(LocalWorkspaceProvider.prototype, "retrieve")
+    .mockImplementation(function (this: LocalWorkspaceProvider, ...args) {
+      runtime.configure(project, { ...context, targets: [{ adapter: "claude" }] });
+      return retrieve.apply(this, args);
+    });
+  onTestFinished(() => download.mockRestore());
+  await expect(run("scheduled")).rejects.toThrow("BACKGROUND_CONFIG_CHANGED");
+  expect(runtime.store.entries("projection:")).toHaveLength(0);
 });

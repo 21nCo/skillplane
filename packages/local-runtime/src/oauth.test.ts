@@ -158,3 +158,31 @@ test("API keys stay separate and only OAuth omits the client caller", async () =
     expect("caller" in (call.mock.calls[0]?.[1] ?? {})).toBe(profile === "ci");
   }
 });
+
+test("signing in again replaces a session whose credential is gone", async () => {
+  const { profiles, browser, secrets } = fixture();
+  await login(profiles, "work", browser);
+  const old = profiles.get("work", endpoint);
+  secrets.clear();
+  await login(profiles, "work", browser);
+  const current = profiles.get("work", endpoint);
+  expect(current.credentialRef).not.toBe(old.credentialRef);
+  expect(secrets.size).toBe(1);
+  expect(await accessToken(profiles, current)).toBe("test-access-0");
+  await login(profiles, "work", browser);
+  expect(secrets.size).toBe(1);
+  expect(profiles.list()).toHaveLength(1);
+});
+
+test("an API key never overwrites a sign-in that finished first", async () => {
+  const { profiles, browser } = fixture();
+  const set = profiles.secrets.set.bind(profiles.secrets);
+  vi.spyOn(profiles.secrets, "set").mockImplementationOnce(async (k, v) => {
+    await login(profiles, "work", browser);
+    await set(k, v);
+  });
+  await expect(
+    profiles.add("work", endpoint, "test-account", "test-api-token"),
+  ).rejects.toMatchObject({ code: "PROFILE_IDENTITY_CONFLICT" });
+  expect(profiles.get("work", endpoint).auth).toBe("oauth");
+});

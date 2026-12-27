@@ -5,11 +5,10 @@ import {
   registerClient,
   startAuthorization,
 } from "@modelcontextprotocol/sdk/client/auth.js";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { promisify } from "node:util";
 import { z } from "zod";
 import { RuntimeError, safeName } from "./contracts.js";
 import type { AccountProfile, Profiles } from "./profiles.js";
@@ -47,7 +46,18 @@ type Session = z.infer<typeof session>;
 
 async function openBrowser(url: URL) {
   const program = process.platform === "darwin" ? "/usr/bin/open" : "xdg-open";
-  await promisify(execFile)(program, [url.href], { timeout: 15000 });
+  const child = spawn(program, [url.href], { detached: true, stdio: "ignore" });
+  await new Promise<void>((resolve, reject) => {
+    // xdg-open may stay in the foreground for as long as the browser runs.
+    const timer = setTimeout(resolve, 5000);
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new RuntimeError("BROWSER_UNAVAILABLE", "Use login --no-browser."));
+    });
+  });
+  child.unref();
 }
 
 async function authorize(open: (url: URL) => Promise<void>): Promise<Session> {
@@ -184,8 +194,10 @@ async function revoke(saved: Session) {
 
 export async function login(profiles: Profiles, alias = "default", open = openBrowser) {
   safeName.parse(alias);
-  if (profiles.store.get("profile:" + alias))
-    throw new RuntimeError("PROFILE_EXISTS", "Use another alias or log out first.");
+  // Signing in again replaces an OAuth session, even one whose credential is gone.
+  const previous = profiles.store.get<AccountProfile>("profile:" + alias);
+  if (previous && previous.auth !== "oauth")
+    throw new RuntimeError("PROFILE_EXISTS", "Use another alias.");
   const data = await authorize(open).catch((error: unknown) => {
     if (error instanceof RuntimeError) throw error;
     throw new RuntimeError("LOGIN_FAILED", "Could not complete browser authorization.");
@@ -199,11 +211,22 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
   };
   try {
     await save(profiles, profile, data);
-    profiles.store.transaction(() => {
-      if (profiles.store.get("profile:" + alias))
-        throw new RuntimeError("PROFILE_EXISTS");
-      profiles.store.set("profile:" + alias, profile);
-    });
+    const install = () =>
+      profiles.store.transaction(() => {
+        const current = profiles.store.get<AccountProfile>("profile:" + alias);
+        if (current?.credentialRef !== previous?.credentialRef)
+          throw new RuntimeError("PROFILE_EXISTS");
+        profiles.store.set("profile:" + alias, profile);
+      });
+    if (previous)
+      await exclusive(profiles, previous, async () => {
+        install();
+        await read(profiles, previous)
+          .then(revoke)
+          .catch(() => undefined);
+        await profiles.secrets.delete(key(previous)).catch(() => undefined);
+      });
+    else install();
   } catch (error) {
     await revoke(data).catch(() => undefined);
     await profiles.secrets.delete(key(profile)).catch(() => undefined);
