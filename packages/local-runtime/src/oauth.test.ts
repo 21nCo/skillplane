@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -7,9 +7,23 @@ import { LocalStore } from "./store.js";
 import { Profiles } from "./profiles.js";
 import { accessToken, login, logout } from "./oauth.js";
 import { CloudWorkspaceProvider } from "./cloud-provider.js";
+import type { WorkspaceProvider } from "./contracts.js";
+import { Runtime } from "./runtime.js";
+
+// Lets one test skip the pauses between two looks at the lease.
+const sleeps = vi.hoisted(() => ({ instant: false }));
+vi.mock("node:timers/promises", async (original) => {
+  const real = await original<typeof import("node:timers/promises")>();
+  return {
+    ...real,
+    setTimeout: (ms: number) =>
+      sleeps.instant ? Promise.resolve() : real.setTimeout(ms),
+  };
+});
 
 const endpoint = "https://mcp.skillplane.dev/mcp";
 const browserFetch = globalThis.fetch;
+const resilient = { mode: "resilient", version: { kind: "latest" } } as const;
 
 function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "skillplane-oauth-"));
@@ -184,5 +198,211 @@ test("an API key never overwrites a sign-in that finished first", async () => {
   await expect(
     profiles.add("work", endpoint, "test-account", "test-api-token"),
   ).rejects.toMatchObject({ code: "PROFILE_IDENTITY_CONFLICT" });
+  expect(profiles.get("work", endpoint).auth).toBe("oauth");
+});
+
+/** A signed-in profile whose access key has run out, and the renewal answers. */
+async function expired(answer: (renew: () => Promise<Response>) => Promise<Response>) {
+  const context = fixture();
+  await login(context.profiles, "work", context.browser);
+  const profile = context.profiles.get("work", endpoint);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 3600000);
+  const server = globalThis.fetch;
+  const renewals = vi.fn(answer);
+  vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) =>
+    renewals(() => server(url, init)),
+  );
+  const lock = "oauth-lock:oauth-" + profile.credentialRef;
+  const takeOver = () => {
+    clock.mockReturnValue(now + 3600000 + 120001);
+    context.profiles.store.set(lock, { owner: "test-other", until: now + 7200000 });
+  };
+  return { ...context, profile, renewals, lock, takeOver };
+}
+
+test("an unreachable server and a refused sign-in are different errors", async () => {
+  let answer = () => Promise.reject<Response>(new TypeError("fetch failed"));
+  const { profiles, profile, secrets, renewals } = await expired(() => answer());
+  const stored = [...secrets];
+  const unreachable = [
+    answer,
+    async () => new Response("<html>test</html>", { status: 502 }),
+    async () => new Response("<html>test</html>"),
+    async () => Response.json({ error: "temporarily_unavailable" }, { status: 429 }),
+  ];
+  for (answer of unreachable)
+    await expect(accessToken(profiles, profile)).rejects.toMatchObject({
+      code: "OAUTH_UNAVAILABLE",
+      message: expect.stringContaining("Try again later"),
+    });
+  answer = async () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  await expect(accessToken(profiles, profile)).rejects.toMatchObject({
+    code: "OAUTH_REFUSED",
+    message: expect.stringContaining("skillplane login work"),
+  });
+  expect(renewals).toHaveBeenCalledTimes(5);
+  expect([...secrets]).toEqual(stored);
+});
+
+test("an expired sign-in without a network falls back to the cached skill", async () => {
+  let offline = true;
+  const { profiles, profile } = await expired(async () => {
+    if (offline) throw new TypeError("fetch failed");
+    return Response.json({ error: "invalid_grant" }, { status: 400 });
+  });
+  const { store } = profiles;
+  const project = join(store.root, "project");
+  mkdirSync(project);
+  const runtime = new Runtime(store);
+  const { primary } = runtime.setup(project, "Personal", [
+    { adapter: "generic", directory: "out", scope: "project", policy: resilient },
+  ]);
+  await runtime.provider(primary).create({
+    slug: "example",
+    name: "Example",
+    description: "Example skill",
+    instructions: "Read this document.",
+    tags: [],
+    assets: [],
+    visibility: "private",
+    idempotencyKey: "create-1",
+  });
+  const [record] = await runtime.sync(project);
+  const hosted = new Runtime(
+    store,
+    () =>
+      ({
+        workspace: primary,
+        versions: () => accessToken(profiles, profile),
+      }) as unknown as WorkspaceProvider,
+  );
+  const id = record?.id ?? "";
+  await expect(hosted.resolve(id)).resolves.toMatchObject({ source: "cached-cli" });
+  await expect(hosted.resolve(id, { liveOnly: true })).rejects.toMatchObject({
+    code: "OAUTH_UNAVAILABLE",
+  });
+  offline = false;
+  await expect(hosted.resolve(id)).rejects.toMatchObject({ code: "OAUTH_REFUSED" });
+});
+
+test("a second process waits for the first and uses the key it stored", async () => {
+  const { profiles, profile, renewals } = await expired(async (renew) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return renew();
+  });
+  const first = accessToken(profiles, profile);
+  const second = accessToken(profiles, profile);
+  expect(await Promise.all([first, second])).toEqual([
+    "test-access-1",
+    "test-access-1",
+  ]);
+  expect(renewals).toHaveBeenCalledTimes(1);
+});
+
+test("waiting for another process ends after a limited time", async () => {
+  const { profiles, profile, renewals, lock } = await expired((renew) => renew());
+  profiles.store.set(lock, { owner: "test-other", until: Date.now() + 120000 });
+  sleeps.instant = true;
+  onTestFinished(() => {
+    sleeps.instant = false;
+  });
+  await expect(accessToken(profiles, profile)).rejects.toMatchObject({
+    code: "OAUTH_BUSY",
+  });
+  expect(renewals).not.toHaveBeenCalled();
+});
+
+test("a process that lost its lease does not send its renewal", async () => {
+  const { profiles, profile, renewals, secrets, takeOver } = await expired((renew) =>
+    renew(),
+  );
+  const stored = [...secrets];
+  const get = profiles.secrets.get.bind(profiles.secrets);
+  let reads = 0;
+  vi.spyOn(profiles.secrets, "get").mockImplementation(async (k) => {
+    // The second read happens inside the lease.
+    if (++reads === 2) takeOver();
+    return get(k);
+  });
+  await expect(accessToken(profiles, profile)).rejects.toMatchObject({
+    code: "OAUTH_BUSY",
+  });
+  expect(renewals).not.toHaveBeenCalled();
+  expect([...secrets]).toEqual(stored);
+});
+
+test("a process that lost its lease does not store its result", async () => {
+  const context = await expired(async (renew) => {
+    const response = await renew();
+    context.takeOver();
+    context.secrets.set("oauth-" + context.profile.credentialRef, "test-other-result");
+    return response;
+  });
+  const { profiles, profile, secrets, lock } = context;
+  await expect(accessToken(profiles, profile)).rejects.toMatchObject({
+    code: "OAUTH_BUSY",
+  });
+  expect([...secrets.values()]).toEqual(["test-other-result"]);
+  expect(profiles.store.get(lock)).toMatchObject({ owner: "test-other" });
+});
+
+test("a lease that ran out but was not taken still stores the new key", async () => {
+  const context = await expired(async (renew) => {
+    const response = await renew();
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 120001);
+    return response;
+  });
+  expect(await accessToken(context.profiles, context.profile)).toBe("test-access-1");
+  expect(await accessToken(context.profiles, context.profile)).toBe("test-access-1");
+  expect(context.renewals).toHaveBeenCalledTimes(1);
+});
+
+test("sign-in and sign-out errors say what happened and what to do", async () => {
+  const { profiles, browser, grants, secrets } = fixture();
+  grants.deny = true;
+  await expect(login(profiles, "work", browser)).rejects.toMatchObject({
+    code: "LOGIN_DENIED",
+    message:
+      "The sign-in was cancelled in the browser. Run skillplane login again to sign in.",
+  });
+  grants.deny = false;
+  await expect(
+    login(profiles, "work", async (url) => {
+      const callback = new URL(url.searchParams.get("redirect_uri") ?? "");
+      callback.searchParams.set("state", url.searchParams.get("state") ?? "");
+      callback.searchParams.set("error", "server_error");
+      await browserFetch(callback);
+    }),
+  ).rejects.toMatchObject({
+    code: "LOGIN_DENIED",
+    message: "The server did not complete the sign-in. Run skillplane login again.",
+  });
+  await expect(logout(profiles, "work")).rejects.toMatchObject({
+    code: "PROFILE_IDENTITY_CONFLICT",
+    message:
+      "There is no sign-in under the name work. Run skillplane profile list to see the saved names.",
+  });
+  await profiles.add("ci", endpoint, "test-account", "test-api-token");
+  await expect(logout(profiles, "ci")).rejects.toMatchObject({
+    code: "PROFILE_IDENTITY_CONFLICT",
+    message:
+      "The name ci belongs to an API key, so there is no browser sign-in to end.",
+  });
+  await login(profiles, "work", browser);
+  const stored = [...secrets];
+  grants.allowLogout = false;
+  await expect(logout(profiles, "work")).rejects.toMatchObject({
+    code: "LOGOUT_FAILED",
+    message:
+      "The server could not end the sign-in, so it is still saved. Try again later.",
+  });
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")));
+  await expect(logout(profiles, "work")).rejects.toMatchObject({
+    code: "REQUEST_FAILED",
+    message:
+      "Could not reach the server, so the sign-in is still there. Try again later.",
+  });
+  expect([...secrets]).toEqual(stored);
   expect(profiles.get("work", endpoint).auth).toBe("oauth");
 });

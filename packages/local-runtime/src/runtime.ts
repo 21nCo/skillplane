@@ -1268,6 +1268,8 @@ export class Runtime {
           [
             "CLOUD_UNAVAILABLE",
             "CREDENTIAL_UNAVAILABLE",
+            "OAUTH_BUSY",
+            "OAUTH_UNAVAILABLE",
             "SECRET_SERVICE_UNAVAILABLE",
           ].includes(error.code);
         if (!unavailable || options.liveOnly || policy.mode === "strict-live")

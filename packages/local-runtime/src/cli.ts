@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { login, logout } from "./oauth.js";
-import { backgroundSync } from "./background.js";
+import { backgroundSync, syncUsage } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
 import { readFileSync, realpathSync } from "node:fs";
@@ -460,7 +460,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       case "sync": {
         if (rest.length) {
           if (rest.length !== 1 || flags.size || target || gitExport)
-            throw new RuntimeError("ARGUMENT_INVALID");
+            throw new RuntimeError("ARGUMENT_INVALID", syncUsage);
           result = await backgroundSync(runtime, project, required(0));
           break;
         }

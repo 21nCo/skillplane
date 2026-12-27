@@ -11,7 +11,13 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { hash } from "./files.js";
 import { backgroundSync, type macAgent } from "./background.js";
-import { LocalStore, LocalWorkspaceProvider, Runtime, targetSchema } from "./index.js";
+import {
+  LocalStore,
+  LocalWorkspaceProvider,
+  Runtime,
+  RuntimeError,
+  targetSchema,
+} from "./index.js";
 
 function fixture() {
   const project = realpathSync(mkdtempSync(join(tmpdir(), "skillplane & background-")));
@@ -128,8 +134,15 @@ it("leaves a changed agent intact and rolls back failed registration", async () 
   });
   await run("enable");
   writeFileSync(path(), "unowned");
-  await expect(run("disable")).rejects.toThrow("BACKGROUND_AGENT_CHANGED");
+  await expect(run("disable")).rejects.toMatchObject({
+    code: "BACKGROUND_AGENT_CHANGED",
+    message: `The background agent's file was edited by hand. Delete ${path()}, then run skillplane sync disable and skillplane sync enable.`,
+  });
   expect(readFileSync(path(), "utf8")).toBe("unowned");
+  // The way out that the message names.
+  rmSync(path());
+  await run("disable");
+  await expect(run("enable")).resolves.toMatchObject({ enabled: true });
 });
 
 it("gathers all destination approvals before installing and downloads each version once", async () => {
@@ -260,4 +273,47 @@ it("stops when the project changes while a run is downloading", async () => {
   onTestFinished(() => download.mockRestore());
   await expect(run("scheduled")).rejects.toThrow("BACKGROUND_CONFIG_CHANGED");
   expect(runtime.store.entries("projection:")).toHaveLength(0);
+});
+
+it("says why background sync cannot be switched on here", async () => {
+  const { run, runtime, project, context } = fixture();
+  runtime.configure(project, { ...context, targets: [] });
+  await expect(run("enable")).rejects.toMatchObject({
+    code: "BACKGROUND_SKILLS_ONLY",
+    message:
+      "This project has no skill target. Add one to targets in skillplane.json, then run skillplane sync enable again.",
+  });
+  runtime.configure(project, {
+    ...context,
+    instructions: [{ adapter: "codex", artifact: "example" }],
+  });
+  await expect(run("enable")).rejects.toMatchObject({
+    code: "BACKGROUND_SKILLS_ONLY",
+    message:
+      "This project also manages instruction files, which background sync does not touch. Run skillplane sync yourself instead.",
+  });
+  rmSync(join(project, "skillplane.json"));
+  await expect(run("enable")).rejects.toMatchObject({
+    code: "REQUEST_FAILED",
+    message:
+      "This folder is not a Skillplane project. Go to your project folder, or run skillplane init here first.",
+  });
+  await expect(run("stats")).rejects.toMatchObject({
+    code: "ARGUMENT_INVALID",
+    message:
+      "Use skillplane sync alone, or add one of these words: enable, status, disable.",
+  });
+});
+
+it("records an unreachable server and a refused sign-in as different results", async () => {
+  const { run, runtime } = fixture();
+  await run("enable");
+  const sync = vi.spyOn(runtime, "syncTargets");
+  for (const code of ["OAUTH_UNAVAILABLE", "OAUTH_REFUSED"]) {
+    sync.mockRejectedValueOnce(new RuntimeError(code));
+    await expect(run("scheduled")).rejects.toThrow(code);
+  }
+  await expect(run("status")).resolves.toMatchObject({
+    runs: [{ result: "OAUTH_REFUSED" }, { result: "OAUTH_UNAVAILABLE" }],
+  });
 });

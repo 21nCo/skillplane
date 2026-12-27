@@ -7,6 +7,8 @@ import { hash, readSafe, safeDirectory, writeAtomic } from "./files.js";
 import type { Runtime } from "./runtime.js";
 
 const interval = 1800;
+export const syncUsage =
+  "Use skillplane sync alone, or add one of these words: enable, status, disable.";
 interface Job {
   plist: string;
   config: string;
@@ -102,7 +104,7 @@ export async function backgroundSync(
     }
   }
   if (!["enable", "status", "disable"].includes(action))
-    throw new RuntimeError("ARGUMENT_INVALID");
+    throw new RuntimeError("ARGUMENT_INVALID", syncUsage);
   safeDirectory(dirname(path), action === "enable");
   const status = (enabled: boolean, installed: boolean) => ({
     label,
@@ -121,7 +123,10 @@ export async function backgroundSync(
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     if (present && readSafe(path).toString() !== job?.plist)
-      throw new RuntimeError("BACKGROUND_AGENT_CHANGED");
+      throw new RuntimeError(
+        "BACKGROUND_AGENT_CHANGED",
+        `The background agent's file was edited by hand. Delete ${path}, then run skillplane sync disable and skillplane sync enable.`,
+      );
     const loaded = agent.control("print", service);
     if (loaded && !job) throw new RuntimeError("BACKGROUND_AGENT_COLLISION");
     return { job, present, loaded };
@@ -137,9 +142,22 @@ export async function backgroundSync(
       store.delete(key);
       return status(false, false);
     }
+    if (!existsSync(join(project, "skillplane.json")))
+      throw new RuntimeError(
+        "REQUEST_FAILED",
+        "This folder is not a Skillplane project. Go to your project folder, or run skillplane init here first.",
+      );
     const context = runtime.project(project);
-    if (!context.targets.length || context.instructions?.length)
-      throw new RuntimeError("BACKGROUND_SKILLS_ONLY");
+    if (!context.targets.length)
+      throw new RuntimeError(
+        "BACKGROUND_SKILLS_ONLY",
+        "This project has no skill target. Add one to targets in skillplane.json, then run skillplane sync enable again.",
+      );
+    if (context.instructions?.length)
+      throw new RuntimeError(
+        "BACKGROUND_SKILLS_ONLY",
+        "This project also manages instruction files, which background sync does not touch. Run skillplane sync yourself instead.",
+      );
     const config = hash(JSON.stringify(context));
     const plist = manifest(label, [
       process.execPath,

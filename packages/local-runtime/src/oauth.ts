@@ -5,10 +5,17 @@ import {
   registerClient,
   startAuthorization,
 } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  OAuthError,
+  ServerError,
+  TemporarilyUnavailableError,
+  TooManyRequestsError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { RuntimeError, safeName } from "./contracts.js";
 import type { AccountProfile, Profiles } from "./profiles.js";
@@ -138,7 +145,12 @@ async function authorize(open: (url: URL) => Promise<void>): Promise<Session> {
     await provider.validateAuthorizationState(params.get("state") ?? undefined);
     const authorizationCode = params.get("code");
     if (params.has("error") || !authorizationCode || params.getAll("code").length !== 1)
-      throw new RuntimeError("LOGIN_DENIED");
+      throw new RuntimeError(
+        "LOGIN_DENIED",
+        params.get("error") === "access_denied"
+          ? "The sign-in was cancelled in the browser. Run skillplane login again to sign in."
+          : "The server did not complete the sign-in. Run skillplane login again.",
+      );
     const result = tokens.parse(
       await exchangeAuthorization(issuer, {
         metadata,
@@ -189,7 +201,11 @@ async function revoke(saved: Session) {
       token_type_hint: "refresh_token",
     }),
   });
-  if (!response.ok) throw new RuntimeError("LOGOUT_FAILED");
+  if (!response.ok)
+    throw new RuntimeError(
+      "LOGOUT_FAILED",
+      "The server could not end the sign-in, so it is still saved. Try again later.",
+    );
 }
 
 export async function login(profiles: Profiles, alias = "default", open = openBrowser) {
@@ -236,23 +252,45 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
 }
 
 // Refresh tokens rotate. Serialize refresh and logout across foreground and
-// launchd processes, then re-read the Keychain item inside the lease.
+// launchd processes, then re-read the Keychain item inside the lease. A process
+// waits about 20 seconds for another one: longer than one token request may take.
 async function exclusive<T>(
   profiles: Profiles,
   profile: AccountProfile,
-  work: () => Promise<T>,
+  work: (hold: () => void) => Promise<T>,
 ) {
   const lock = "oauth-lock:" + key(profile);
   const owner = randomUUID();
-  profiles.store.transaction(() => {
-    if (profiles.get(profile.alias, endpoint).credentialRef !== profile.credentialRef)
-      throw new RuntimeError("PROFILE_IDENTITY_CONFLICT");
-    const holder = profiles.store.get<{ until: number }>(lock);
-    if (holder && holder.until > Date.now()) throw new RuntimeError("OAUTH_BUSY");
+  const take = () => {
     profiles.store.set(lock, { owner, until: Date.now() + 120000 });
-  });
+  };
+  const acquire = () =>
+    profiles.store.transaction(() => {
+      if (profiles.get(profile.alias, endpoint).credentialRef !== profile.credentialRef)
+        throw new RuntimeError("PROFILE_IDENTITY_CONFLICT");
+      const holder = profiles.store.get<{ until: number }>(lock);
+      if (holder && holder.until > Date.now()) return false;
+      take();
+      return true;
+    });
+  const busy = () =>
+    new RuntimeError(
+      "OAUTH_BUSY",
+      "Another Skillplane process is using this sign-in. Try again later.",
+    );
+  for (let left = 80; !acquire(); left--) {
+    if (left === 0) throw busy();
+    await sleep(250);
+  }
+  // Extends the lease, or stops when another process took it after it ran out.
+  const hold = () => {
+    profiles.store.transaction(() => {
+      if (profiles.store.get<{ owner: string }>(lock)?.owner !== owner) throw busy();
+      take();
+    });
+  };
   try {
-    return await work();
+    return await work(hold);
   } finally {
     profiles.store.transaction(() => {
       if (profiles.store.get<{ owner: string }>(lock)?.owner === owner)
@@ -264,9 +302,10 @@ async function exclusive<T>(
 export async function accessToken(profiles: Profiles, profile: AccountProfile) {
   const current = await read(profiles, profile);
   if (current.expiresAt > Date.now() + 60000) return current.tokens.access_token;
-  return exclusive(profiles, profile, async () => {
+  return exclusive(profiles, profile, async (hold) => {
     const saved = await read(profiles, profile);
     if (saved.expiresAt > Date.now() + 60000) return saved.tokens.access_token;
+    hold();
     const refreshed = await refreshAuthorization(issuer, {
       metadata,
       clientInformation: {
@@ -278,12 +317,24 @@ export async function accessToken(profiles: Profiles, profile: AccountProfile) {
       fetchFn,
     })
       .then((value) => tokens.parse(value))
-      .catch(() => {
+      .catch((error: unknown) => {
+        // The SDK reports an unreadable error answer as a ServerError.
+        if (
+          error instanceof OAuthError &&
+          !(error instanceof ServerError) &&
+          !(error instanceof TemporarilyUnavailableError) &&
+          !(error instanceof TooManyRequestsError)
+        )
+          throw new RuntimeError(
+            "OAUTH_REFUSED",
+            `The server refused the saved sign-in. Run skillplane login ${profile.alias}.`,
+          );
         throw new RuntimeError(
-          "OAUTH_REFRESH_FAILED",
-          "Check connectivity or sign in again.",
+          "OAUTH_UNAVAILABLE",
+          "Could not reach the sign-in server. Try again later. The saved sign-in is kept.",
         );
       });
+    hold();
     await save(profiles, profile, {
       clientId: saved.clientId,
       tokens: refreshed,
@@ -294,9 +345,24 @@ export async function accessToken(profiles: Profiles, profile: AccountProfile) {
 }
 
 export async function logout(profiles: Profiles, alias = "default") {
+  const known = profiles.store.get<AccountProfile>("profile:" + safeName.parse(alias));
+  if (known?.auth !== "oauth")
+    throw new RuntimeError(
+      "PROFILE_IDENTITY_CONFLICT",
+      known
+        ? `The name ${alias} belongs to an API key, so there is no browser sign-in to end.`
+        : `There is no sign-in under the name ${alias}. Run skillplane profile list to see the saved names.`,
+    );
   const profile = profiles.get(alias, endpoint);
   return exclusive(profiles, profile, async () => {
-    await revoke(await read(profiles, profile));
+    const saved = await read(profiles, profile);
+    await revoke(saved).catch((error: unknown) => {
+      if (error instanceof RuntimeError) throw error;
+      throw new RuntimeError(
+        "REQUEST_FAILED",
+        "Could not reach the server, so the sign-in is still there. Try again later.",
+      );
+    });
     await profiles.secrets.delete(key(profile));
     profiles.store.delete("profile:" + alias);
     return { alias, revoked: true };

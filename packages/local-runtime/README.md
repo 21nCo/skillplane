@@ -88,8 +88,11 @@ and PKCE, then keeps the session in macOS Keychain or Linux Secret Service.
 Background reads refresh expiring credentials without opening the browser.
 
 Run `skillplane logout work` online to revoke the session and clear its saved
-credential. If authorization expires, run `skillplane login work` again. It
-replaces the saved session. Logging out keeps local copies. Use `skillplane sync disable` to stop scheduled reads.
+credential. If the server refuses the saved session (`oauth_refused`), run
+`skillplane login work` again. It replaces the saved session. If the server
+cannot be reached (`oauth_unavailable`), the session stays saved and the next
+run tries again. Logging out keeps local copies. Use `skillplane sync disable`
+to stop scheduled reads.
 
 For CI and headless automation, pipe an API key from your secret manager:
 
