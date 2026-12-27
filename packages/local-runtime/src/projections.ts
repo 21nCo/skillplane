@@ -707,7 +707,10 @@ export interface InstructionBackup {
   digest: string;
   mode: number;
   createdAt: string;
+  /** The directory where the copy was saved. Absent in older backups. */
+  directory?: DirectoryIdentity;
 }
+type BackupWrite = GuardedWrite & { directory: DirectoryIdentity };
 /**
  * A user's own instructions file handed to Skillplane. Its original bytes are
  * kept until uninstall restores them; sync takes the file over only while it
@@ -985,21 +988,23 @@ function writeFileDurably(path: string, bytes: Uint8Array): FileIdentity {
   }
 }
 /** The bytes of a regular instructions file, refusing links and oversized files. */
-function readTarget(
-  path: string,
-  forWrite = false,
-): { bytes: Buffer; digest: string; mode: number } {
-  if (!forWrite) {
-    const stat = lstatSync(path);
-    const bytes = readSafe(path, MAX_INSTRUCTIONS_BYTES);
-    return { bytes, digest: `sha256:${hash(bytes)}`, mode: stat.mode & 0o777 };
-  }
+function readTarget(path: string): { bytes: Buffer; digest: string; mode: number } {
   const { bytes, mode } = readInstruction(path);
   return { bytes, digest: `sha256:${hash(bytes)}`, mode };
 }
 /** Where a target's backups live, beside its generations. */
 function backupDirectory(path: string, id: string): string {
   return join(dirname(path), ".skillplane-projections", "instructions", id, "backup");
+}
+/** Removes a backup only from the directory where it was saved. */
+function removeCopy({ path, directory }: InstructionBackup): void {
+  if (!directory) return;
+  try {
+    directoryIdentity(dirname(path), directory);
+    rmSync(path, { force: true });
+  } catch {
+    // A leftover copy is harmless; the next adopt reuses it.
+  }
 }
 function generationDirectory(path: string, id: string, versionId: string): string {
   return join(
@@ -1466,6 +1471,8 @@ export class InstructionProjections {
     owner?: InstructionClaim;
     concurrent: (current: InstructionRecord) => boolean;
     guard: (current: InstructionRecord | undefined, observed: Observed) => void;
+    /** Rollback rechecks the files it planned after the last fault point. */
+    beforeRename?: () => void;
   }): InstructionRecord {
     const { record, bytes, owner, directory, generationDirectory } = input;
     const { id, path } = record;
@@ -1535,6 +1542,7 @@ export class InstructionProjections {
         try {
           unchanged();
           checkGeneration();
+          input.beforeRename?.();
         } catch (error) {
           progress.renaming = false;
           throw error;
@@ -1655,6 +1663,25 @@ export class InstructionProjections {
       }
     }
   }
+  /** Reserves the copy's temp name before the transaction that saves it. */
+  private withBackupTemp<T>(
+    path: string,
+    id: string,
+    parent: DirectoryIdentity,
+    save: (guard: BackupWrite) => T,
+  ): T {
+    directoryIdentity(dirname(path), parent);
+    const backups = safeDirectory(backupDirectory(path, id));
+    const directory = directoryIdentity(backups);
+    const check = () => {
+      directoryIdentity(dirname(path), parent);
+      directoryIdentity(backups, directory);
+    };
+    check();
+    return this.withCopyTemp(backups, directory, (temp) =>
+      save({ temp, check, directory }),
+    );
+  }
   /**
    * Copies bytes into the target's backup directory under their digest, once.
    * Called under the lock; the copy is durable before any caller records it or
@@ -1662,29 +1689,27 @@ export class InstructionProjections {
    */
   private backup(
     path: string,
-    id: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
-    guard?: GuardedWrite,
+    guard: BackupWrite,
   ): InstructionBackup {
-    const directory = guard
-      ? dirname(guard.temp.path)
-      : safeDirectory(backupDirectory(path, id));
-    if (guard) this.fault?.("before-backup");
-    guard?.check();
+    const directory = dirname(guard.temp.path);
+    this.fault?.("before-backup");
+    guard.check();
     const copy = join(directory, file.digest.slice(7));
-    const existing = observe(copy, guard !== undefined);
+    const existing = observe(copy, true);
     if (existing.kind !== "file" || existing.digest !== file.digest)
       writeAtomic(copy, file.bytes, guard);
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
     syncDirectoryChain(directory, dirname(path));
     // Also check a copy that was already there, or a swap during durability.
-    guard?.check();
+    guard.check();
     return {
       path: copy,
       digest: file.digest,
       mode: file.mode,
       createdAt: new Date().toISOString(),
+      directory: guard.directory,
     };
   }
   /** Reads a candidate for import validation using the same checks as adopt(). */
@@ -1741,7 +1766,7 @@ export class InstructionProjections {
           "INSTRUCTIONS_INVALID",
           `${path} exceeds the instructions import size limit`,
         );
-      const file = readTarget(path, true);
+      const file = readTarget(path);
       // The bytes came from the checked directory, not one swapped in.
       directoryIdentity(dirname(path), parent);
       if (file.digest !== input.validated)
@@ -1768,22 +1793,23 @@ export class InstructionProjections {
       return { parent, file, prior };
     };
     const { parent } = this.store.transaction(prepare);
-    directoryIdentity(dirname(path), parent);
-    const backups = safeDirectory(backupDirectory(path, id));
-    const kept = directoryIdentity(backups);
-    const check = () => {
-      directoryIdentity(dirname(path), parent);
-      directoryIdentity(backups, kept);
-    };
-    // Reserve the temp outside the adoption transaction so a refused backup
-    // can roll back that transaction while keeping its cleanup entry.
-    return this.withCopyTemp(backups, kept, (temp) =>
+    return this.withBackupTemp(path, id, parent, (guard) =>
       this.store.transaction(() => {
-        check();
+        guard.check();
         const { file, prior } = prepare();
-        const original = this.backup(path, id, file, { temp, check });
-        // The recorded backup stands; a copy lost since is written again.
-        if (prior) return { adoption: prior, bytes: file.bytes, created: false };
+        const original = this.backup(path, file, guard);
+        if (prior) {
+          if (sameFile(prior.original.directory ?? null, guard.directory))
+            return { adoption: prior, bytes: file.bytes, created: false };
+          // The copy was verified in this directory. Keep the rest of the
+          // existing record, including the saved mode and draft identity.
+          const adoption = {
+            ...prior,
+            original: { ...prior.original, directory: guard.directory },
+          };
+          this.store.set(`${ADOPTION_PREFIX}${id}`, adoption);
+          return { adoption, bytes: file.bytes, created: false };
+        }
         const adoption: InstructionAdoption = {
           formatVersion: 1,
           id,
@@ -1808,7 +1834,7 @@ export class InstructionProjections {
       const current = this.adoption(adoption.id);
       if (current?.nonce !== adoption.nonce || current.draft) return;
       this.store.delete(`${ADOPTION_PREFIX}${adoption.id}`);
-      rmSync(adoption.original.path, { force: true });
+      removeCopy(current.original);
     });
   }
   /** The adoption of a target sync has not taken over yet. */
@@ -1897,7 +1923,7 @@ export class InstructionProjections {
     id: string,
     force = false,
   ): { record: InstructionRecord; backup: InstructionBackup | null } {
-    const { current, previous, bytes, release } = this.store.transaction(() => {
+    const planned = this.store.transaction(() => {
       const current = this.store.get<InstructionRecord>(`instruction:${id}`);
       if (!current) throw new RuntimeError("PROJECTION_NOT_FOUND");
       this.assertIdle(id, current.path);
@@ -1923,39 +1949,92 @@ export class InstructionProjections {
       const previous: InstructionHistory = { ...latest };
       delete previous.sequence;
       this.assertRollbackOwner(current, previous);
-      const staged = observe(previous.generation);
-      if (staged.kind !== "file" || staged.digest !== previous.digest)
+      const kept = dirname(previous.generation);
+      const generationDirectory = presentDirectory(kept);
+      const generationFile = generationDirectory ? identity(previous.generation) : null;
+      const staged = generationDirectory ? observe(previous.generation, true) : null;
+      if (
+        !generationDirectory ||
+        staged?.kind !== "file" ||
+        staged.digest !== previous.digest
+      )
         throw new RuntimeError(
           "PROJECTION_DIVERGED",
           `The kept copy of version ${previous.version.id} changed`,
         );
-      const bytes = readSafe(previous.generation, MAX_INSTRUCTIONS_BYTES);
-      if (`sha256:${hash(bytes)}` !== previous.digest)
+      const generation = readTarget(previous.generation);
+      directoryIdentity(kept, generationDirectory);
+      if (
+        generation.digest !== previous.digest ||
+        !sameFile(identity(previous.generation), generationFile)
+      )
         throw new RuntimeError("PROJECTION_DIVERGED");
-      this.assertEdit(current, observe(current.path), force);
-      return { current, previous, bytes, release: this.releaseMark(id) };
+      const parent = dirname(current.path);
+      const directory = directoryIdentity(parent);
+      const file = identity(current.path);
+      const observed = observe(current.path, true);
+      const edited = this.assertEdit(current, observed, force);
+      if (observed.kind === "file" && observed.digest === null)
+        throw new RuntimeError("UNSAFE_FILE");
+      directoryIdentity(parent, directory);
+      return {
+        current,
+        previous,
+        bytes: generation.bytes,
+        release: this.releaseMark(id),
+        directory,
+        generationDirectory,
+        generationFile,
+        file,
+        digest: observed.kind === "file" ? observed.digest : null,
+        edited,
+      };
     });
-    let backup: InstructionBackup | null = null;
-    const record = this.write({
-      record: {
-        ...previous,
-        eventId: randomUUID(),
-        installationId: requireValue(this.store.get<string>("installation")),
-        project: current.project,
-        synchronizedAt: new Date().toISOString(),
-      },
-      bytes,
-      basis: current,
-      release,
-      concurrent: () => false,
-      guard: (latest, observed) => {
-        // A project may have claimed the target since the plan.
-        if (latest) this.assertRollbackOwner(latest, previous);
-        if (latest && this.assertEdit(latest, observed, force))
-          backup = this.backup(latest.path, id, readTarget(latest.path));
-      },
-    });
-    return { record, backup };
+    const { current, previous, directory, generationDirectory, generationFile } =
+      planned;
+    const save = (guard?: BackupWrite) => {
+      let backup: InstructionBackup | null = null;
+      const record = this.write({
+        record: {
+          ...previous,
+          eventId: randomUUID(),
+          installationId: requireValue(this.store.get<string>("installation")),
+          project: current.project,
+          synchronizedAt: new Date().toISOString(),
+        },
+        bytes: planned.bytes,
+        basis: current,
+        release: planned.release,
+        directory,
+        generationDirectory,
+        concurrent: () => false,
+        guard: (latest) => {
+          // A project may have claimed the target since the plan.
+          if (latest) this.assertRollbackOwner(latest, previous);
+          assertFile(current.path, planned.digest, planned.file);
+          if (guard) {
+            guard.check();
+            const file = readTarget(current.path);
+            if (file.digest !== planned.digest)
+              throw new RuntimeError(
+                "PROJECTION_CHANGED",
+                "Projection changed; try again",
+              );
+            backup = this.backup(current.path, file, guard);
+          }
+        },
+        beforeRename: () => {
+          assertFile(previous.generation, previous.digest, generationFile);
+          assertFile(current.path, planned.digest, planned.file);
+          directoryIdentity(dirname(previous.generation), generationDirectory);
+          directoryIdentity(dirname(current.path), directory);
+        },
+      });
+      return { record, backup };
+    };
+    return planned.edited
+      ? this.withBackupTemp(current.path, id, directory, save)
+      : save();
   }
   /**
    * Another project's claim blocks a rollback to a different artifact, which
@@ -2011,7 +2090,7 @@ export class InstructionProjections {
   ): { restored: InstructionBackup | null; backup: InstructionBackup | null } {
     // Checked and backed up before the marker commits, so the file a marker
     // names is installed only by an uninstall that passed its checks.
-    const planned = this.store.transaction(() => {
+    const prepare = () => {
       const record = this.store.get<InstructionRecord>(`instruction:${id}`);
       const adoption = this.adoption(id);
       if (!record && !adoption) throw new RuntimeError("PROJECTION_NOT_FOUND");
@@ -2049,7 +2128,32 @@ export class InstructionProjections {
           "PROJECTION_DIVERGED",
           `${path} changed after Skillplane ${record ? "wrote" : "adopted"} it${force ? " and is not a regular file" : "; --force backs it up first"}`,
         );
-      const backup = edited ? this.backup(path, id, readTarget(path, true)) : null;
+      return {
+        record,
+        adoption,
+        path,
+        prior,
+        directory,
+        observed,
+        file,
+        holdsOriginal,
+        edited,
+      };
+    };
+    const mark = (
+      checked: ReturnType<typeof prepare>,
+      backup: InstructionBackup | null,
+    ) => {
+      const {
+        record,
+        adoption,
+        path,
+        prior,
+        directory,
+        observed,
+        file,
+        holdsOriginal,
+      } = checked;
       let original: Buffer | null = null;
       if (adoption && !holdsOriginal) {
         original = readInstruction(adoption.original.path).bytes;
@@ -2082,7 +2186,27 @@ export class InstructionProjections {
       this.store.set(`${UNINSTALL_PREFIX}${id}`, marker);
       const restored = adoption?.original ?? null;
       return { marker, backup, original, restored, prior, directory, file };
+    };
+    const { checked: edited, marked } = this.store.transaction(() => {
+      const checked = prepare();
+      return checked.edited ? { checked } : { marked: mark(checked, null) };
     });
+    const planned = edited
+      ? this.withBackupTemp(edited.path, id, requireValue(edited.directory), (guard) =>
+          this.store.transaction(() => {
+            guard.check();
+            const { path, file, observed } = edited;
+            if (observed.kind === "file" && observed.digest === null)
+              throw new RuntimeError("UNSAFE_FILE");
+            assertFile(path, observed.kind === "file" ? observed.digest : null, file);
+            const checked = prepare();
+            const backup = checked.edited
+              ? this.backup(checked.path, readTarget(checked.path), guard)
+              : null;
+            return mark(checked, backup);
+          }),
+        )
+      : marked;
     const { backup, original, restored, prior, directory, file: checked } = planned;
     let { marker } = planned;
     if (prior && directory)
@@ -2178,12 +2302,7 @@ export class InstructionProjections {
         // The target now holds the original bytes, so its copy goes with the
         // adoption, under the lock so a concurrent adopt's copy is never lost.
         // Edited files backed up by force stay, even one with the same bytes.
-        if (adoption && !marker.keep)
-          try {
-            rmSync(adoption.original.path, { force: true });
-          } catch {
-            // A leftover copy is harmless; the next adopt reuses it.
-          }
+        if (adoption && !marker.keep) removeCopy(adoption.original);
       });
     } catch (error) {
       if (!progress.replacing)
@@ -2333,12 +2452,7 @@ export class InstructionProjections {
             this.forget(marker.id);
             // As uninstall does: the target holds the original bytes, so its
             // copy goes, under the lock. Edited files backed up by force stay.
-            if (adoption && !marker.keep)
-              try {
-                rmSync(adoption.original.path, { force: true });
-              } catch {
-                // A leftover copy is harmless; the next adopt reuses it.
-              }
+            if (adoption && !marker.keep) removeCopy(adoption.original);
           } else this.abandon(current);
           return done;
         });
