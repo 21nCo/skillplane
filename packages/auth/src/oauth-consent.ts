@@ -257,10 +257,13 @@ async function decideConsent(
   const pending = claimed.rows[0];
   if (!pending) throw unusableRequest();
   const { id, params } = pending;
+  let undecided = !approved;
   try {
-    const redirectTo = await decidedRedirect(
-      await authorize(decisionRequest(runtime, request, params, approved)),
+    const response = await authorize(
+      decisionRequest(runtime, request, params, approved),
     );
+    undecided ||= response.status >= 400 && response.status < 500;
+    const redirectTo = await decidedRedirect(response);
     if (!approved) {
       // The provider records no event for a refusal, so write it here.
       await writeOAuthAudit(runtime, {
@@ -277,11 +280,14 @@ async function decideConsent(
     }
     return oauthJson({ redirectTo });
   } catch (error) {
-    // Nothing was decided, so the user can answer the same request again.
-    await runtime.pool.query(
-      "UPDATE oauth_consent_requests SET consumed_at = NULL WHERE id = $1",
-      [id],
-    );
+    // When nothing was decided, the user can answer the same request again. An
+    // approval that ended in a server error may be stored, so it stays used.
+    if (undecided) {
+      await runtime.pool.query(
+        "UPDATE oauth_consent_requests SET consumed_at = NULL WHERE id = $1",
+        [id],
+      );
+    }
     throw error;
   }
 }

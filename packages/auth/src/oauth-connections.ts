@@ -43,7 +43,12 @@ interface ConnectionRow {
   readonly last_token_issued_at: Date | null;
 }
 
-/** Lists the user's own connected clients. Disconnected clients are not returned. */
+/**
+ * Lists the user's own connected clients. Disconnected clients are not returned.
+ * The provider removes a consent before it revokes the grants, so a live grant
+ * without a consent is a disconnect that failed part way: it stays listed, and
+ * the user can repeat it.
+ */
 export async function listConsents(
   runtime: OAuthRuntime,
   userId: string,
@@ -59,9 +64,15 @@ export async function listConsents(
                 AND g.client_id = c.client_id
                 AND g.resource = c.resource) AS last_token_issued_at
        FROM (SELECT DISTINCT ON (client_id, resource) *
-               FROM authfn_oauth_provider_consents
-              WHERE user_id = $1
-              ORDER BY client_id, resource, created_at DESC, id DESC) c
+               FROM (SELECT id, user_id, client_id, resource, scopes, created_at,
+                            true AS consented
+                       FROM authfn_oauth_provider_consents
+                      WHERE user_id = $1
+                     UNION ALL
+                     SELECT id, user_id, client_id, resource, scopes, created_at, false
+                       FROM authfn_oauth_provider_grants
+                      WHERE user_id = $1 AND revoked_at IS NULL) connected
+              ORDER BY client_id, resource, consented DESC, created_at DESC, id DESC) c
        LEFT JOIN authfn_oauth_provider_clients registered
          ON registered.id = c.client_id
        LEFT JOIN authfn_oauth_provider_document_clients document

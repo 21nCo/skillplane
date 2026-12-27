@@ -6,7 +6,7 @@ import {
 } from "@skillplane/auth";
 import { purgeTenantFixture, seedTenantFixture } from "@skillplane/testing";
 import { createHash, createHmac } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_ISSUER,
   OAUTH_PEPPER,
@@ -98,10 +98,14 @@ describe("Skillplane rules around the OAuth provider", () => {
     return (await exchange.json()) as TokenPair;
   }
 
-  const refresh = (token: string, clientId = client.clientId) =>
+  const refresh = (
+    token: string,
+    clientId = client.clientId,
+    path = "/auth/oauth/token",
+  ) =>
     environment.app.fetch(
       new Request(
-        `${OAUTH_ISSUER}/auth/oauth/token`,
+        `${OAUTH_ISSUER}${path}`,
         oauthForm({
           grant_type: "refresh_token",
           client_id: clientId,
@@ -126,15 +130,40 @@ describe("Skillplane rules around the OAuth provider", () => {
     return (await verifyTestAccessToken(environment, accessToken))?.grantId ?? "";
   }
 
-  it("takes decisions only through the consent page", async () => {
-    const response = await post("/auth/oauth/authorize", {
-      ...authorizationParams(client),
-      decision: "approve",
-    });
-    expect(response.status).toBe(405);
-    const text = await response.text();
-    expect(JSON.parse(text)).toMatchObject({ error: "invalid_request" });
-    expect(text).not.toContain("oac_");
+  it.each(["/auth/oauth/authorize", "/auth/oauth/authorize/"])(
+    "takes decisions only through the consent page, not at %s",
+    async (path) => {
+      const response = await post(path, {
+        ...authorizationParams(client),
+        decision: "approve",
+      });
+      expect(response.status).toBe(405);
+      const text = await response.text();
+      expect(JSON.parse(text)).toMatchObject({ error: "invalid_request" });
+      expect(text).not.toContain("oac_");
+    },
+  );
+
+  it("refuses a token request over the body limit without reading all of it", async () => {
+    let sent = 0;
+    const chunk = new TextEncoder().encode("a".repeat(16 * 1024));
+    const response = await environment.app.fetch(
+      new Request(`${OAUTH_ISSUER}/auth/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new ReadableStream({
+          pull(controller) {
+            sent += 1;
+            if (sent > 1_000) controller.close();
+            else controller.enqueue(chunk);
+          },
+        }),
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({ error: "invalid_request" });
+    expect(sent).toBeLessThan(100);
   });
 
   it("asks for every scope when the client names none", async () => {
@@ -206,6 +235,26 @@ describe("Skillplane rules around the OAuth provider", () => {
     expect(retried.status, await retried.clone().text()).toBe(200);
   });
 
+  it("does not offer an approval again when its outcome is unknown", async () => {
+    const request = await openConsent(authorizationParams(client));
+    const { router } = environment.services.auth.authfn;
+    const handle = router.handle.bind(router);
+    const spy = vi.spyOn(router, "handle").mockImplementation(async (incoming) => {
+      const response = await handle(incoming);
+      return new URL(incoming.url).pathname === "/auth/oauth/authorize"
+        ? new Response(null, { status: 500 })
+        : response;
+    });
+    try {
+      const failed = await post("/auth/oauth/consent", { request, approved: true });
+      expect(failed.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    const repeated = await post("/auth/oauth/consent", { request, approved: true });
+    expect(repeated.status).toBe(400);
+  });
+
   it("records a refused consent in the audit ledger", async () => {
     const request = await openConsent(authorizationParams(client));
     const response = await post("/auth/oauth/consent", { request, approved: false });
@@ -230,9 +279,11 @@ describe("Skillplane rules around the OAuth provider", () => {
       );
 
     await age(CONNECTION_LIFETIME_MS + 1_000);
-    const ended = await refresh(current.refresh_token);
-    expect(ended.status).toBe(400);
-    await expect(ended.json()).resolves.toMatchObject({ error: "invalid_grant" });
+    for (const path of ["/auth/oauth/token", "/auth/oauth/token/"]) {
+      const ended = await refresh(current.refresh_token, client.clientId, path);
+      expect(ended.status).toBe(400);
+      await expect(ended.json()).resolves.toMatchObject({ error: "invalid_grant" });
+    }
     // The refusal used nothing up: the same token still works in a younger grant.
     await age(CONNECTION_LIFETIME_MS - 60_000);
     expect((await refresh(current.refresh_token)).status).toBe(200);
@@ -258,15 +309,15 @@ describe("Skillplane rules around the OAuth provider", () => {
     });
 
     const pool = environment.services.database.pool;
-    const event = await pool.query<{ occurred_at: Date }>(
-      `SELECT occurred_at FROM authfn_oauth_provider_events
-        WHERE 'audit:' || id = $1`,
-      [granted[0]?.id],
+    const grant = await pool.query<{ created_at: Date }>(
+      "SELECT created_at FROM authfn_oauth_provider_grants WHERE id = $1",
+      [id],
     );
-    // An acknowledged event is gone or no longer offered, so nothing repeats.
-    if (event.rows[0]) {
-      expect(granted[0]?.occurred_at).toEqual(event.rows[0].occurred_at);
-    }
+    const createdAt = grant.rows[0]?.created_at.getTime() ?? Number.NaN;
+    const occurredAt = granted[0]?.occurred_at.getTime() ?? Number.NaN;
+    // The approval is recorded just before it creates its grant.
+    expect(occurredAt).toBeLessThanOrEqual(createdAt);
+    expect(createdAt - occurredAt).toBeLessThan(5_000);
     await copyOAuthLifecycleEvents(environment.services.auth.oauth);
     expect(
       (await audits("oauth.consent.granted")).filter(

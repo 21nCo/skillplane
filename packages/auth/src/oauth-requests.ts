@@ -1,5 +1,12 @@
+import {
+  OAUTH_AUTHORIZE_PATH as AUTHORIZE,
+  OAUTH_REVOCATION_PATH as REVOKE,
+  OAUTH_TOKEN_PATH as TOKEN,
+} from "@authfn/oauth-provider";
 import { createAtomicPostgresRateLimiter } from "@skillplane/db";
+import type { AuthFnServer } from "authfn";
 import { hashSecret } from "authfn/core/sessions";
+import { assertAuthRequestBodyLimit } from "authfn/http/body-limit";
 import { copyOAuthLifecycleEventsSafely } from "./oauth-audit.js";
 import { OAuthError, oauthErrorResponse } from "./oauth-errors.js";
 import { oauthRequestId, type OAuthRuntime } from "./oauth-runtime.js";
@@ -7,10 +14,8 @@ import { oauthRequestId, type OAuthRuntime } from "./oauth-runtime.js";
 /** A connection ends this long after the user approved it, however often it is refreshed. */
 export const CONNECTION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1_000;
 
-const AUTHORIZE = "/auth/oauth/authorize";
-const TOKEN = "/auth/oauth/token";
-const REVOKE = "/auth/oauth/revoke";
-const CONSENT = "/auth/oauth/consent";
+// AuthFn's router reports routes without its `/auth` base path.
+const CONSENT = "/oauth/consent";
 
 const RATE_LIMITS: Readonly<Record<string, { bucket: string; label: string }>> = {
   [`GET ${AUTHORIZE}`]: { bucket: "oauth-authorize", label: "Authorization" },
@@ -74,14 +79,17 @@ async function enforceConnectionLifetime(
 
 /**
  * Applies Skillplane's own rules around the provider's routes, then copies the
- * lifecycle events the request stored into the audit ledger.
+ * lifecycle events the request stored into the audit ledger. The rules follow the
+ * route AuthFn's router matches, so another spelling of a path cannot skip them.
  */
 export async function handleOAuthRequest(
   runtime: OAuthRuntime,
   request: Request,
+  router: Pick<AuthFnServer["router"], "match">,
   next: (request: Request) => Promise<Response>,
 ): Promise<Response> {
-  const route = `${request.method} ${new URL(request.url).pathname}`;
+  const matched = router.match(request.method, new URL(request.url).pathname)?.route;
+  const route = matched ? `${matched.method} ${matched.path}` : "";
   // Approval goes through the consent page, which binds each decision to one
   // stored request and records refusals. Only that page reaches this route.
   if (route === `POST ${AUTHORIZE}`) {
@@ -92,6 +100,8 @@ export async function handleOAuthRequest(
   try {
     await enforceRateLimit(runtime, request, route);
     if (route === `POST ${TOKEN}`) {
+      // The router limits the body too, but only after this rule has read it.
+      await assertAuthRequestBodyLimit(request);
       await enforceConnectionLifetime(
         runtime,
         new URLSearchParams(await request.clone().text()),

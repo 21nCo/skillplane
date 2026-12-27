@@ -78,8 +78,16 @@ describe("OAuth access tokens at the MCP endpoint", () => {
     withRecord(services, "oauth_provider_tokens", () => {
       throw new Error("database unavailable");
     });
-    const response = await app.fetch(mcpRequest(token, ping));
-    expect(response.status).toBe(503);
-    expect(response.headers.get("www-authenticate")).toBeNull();
+    const requests = [
+      mcpRequest(token, ping),
+      new Request("https://mcp.skillplane.dev/downloads/test-grant", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    ];
+    for (const request of requests) {
+      const response = await app.fetch(request);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+    }
   });
 });

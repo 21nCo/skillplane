@@ -126,6 +126,31 @@ async function authorizedScopes(
   return undefined;
 }
 
+/**
+ * Names what an event records, so that copying it again is a no-op. Requests
+ * that disconnect the same client together, or that finish a disconnect which
+ * failed part way, can each store an event. The newest grant made before them is
+ * the same for all, and a later connection has a newer one.
+ */
+async function auditId(
+  runtime: OAuthRuntime,
+  event: OAuthLifecycleEvent,
+): Promise<string> {
+  if (event.kind === "oauth.consent.revoked") {
+    const ended = await runtime.pool.query<{ readonly id: string }>(
+      `SELECT id
+         FROM authfn_oauth_provider_grants
+        WHERE user_id = $1 AND client_id = $2 AND resource = $3 AND created_at <= $4
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1`,
+      [event.userId, event.clientId, event.resource, event.occurredAt],
+    );
+    const grant = ended.rows[0];
+    if (grant) return `audit:disconnect:${grant.id}`;
+  }
+  return `audit:${event.id}`;
+}
+
 async function copyEvent(
   runtime: OAuthRuntime,
   event: OAuthLifecycleEvent,
@@ -134,8 +159,7 @@ async function copyEvent(
   const grantId = event.grantId ?? authorized?.grant_id;
   await writeOAuthAudit(runtime, {
     ...LIFECYCLE_AUDIT[event.kind],
-    // The event ID makes a repeated copy a no-op.
-    id: `audit:${event.id}`,
+    id: await auditId(runtime, event),
     eventType: event.kind,
     userId: event.userId,
     clientId: event.clientId,
@@ -153,8 +177,11 @@ async function copyEvent(
   });
 }
 
-/** Events copied by one call; the next call continues with the rest. */
-const COPY_LIMIT = 100;
+/**
+ * Events copied by one call, small because a token response waits for it. The
+ * next call continues with the rest.
+ */
+const COPY_LIMIT = 25;
 
 /**
  * Copies the provider's undelivered lifecycle events into the audit ledger. The

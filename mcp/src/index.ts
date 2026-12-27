@@ -638,9 +638,20 @@ export function createMcpApp(options: CreateMcpAppOptions = {}) {
     let services: ApiServices | null = null;
     try {
       services = await getServices(context.env);
-      const identity = await authenticateMcpRequest(context.req.raw, services, [
-        "skills:read",
-      ]);
+      let identity: Awaited<ReturnType<typeof authenticateMcpRequest>>;
+      try {
+        identity = await authenticateMcpRequest(context.req.raw, services, [
+          "skills:read",
+        ]);
+      } catch (error) {
+        if (error instanceof McpAuthenticationError) throw error;
+        // The credential could not be checked, so the client can try again.
+        return jsonError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          "The credential could not be checked",
+        );
+      }
       return await handleDownload(
         context.req.raw,
         context.req.param("grant"),

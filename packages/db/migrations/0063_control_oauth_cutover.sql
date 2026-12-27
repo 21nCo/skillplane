@@ -10,14 +10,19 @@ SELECT set_config('skillplane.migration_0063_statement_timeout',
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
+-- The previous server still runs here. It row-locks a request, then a consent,
+-- before it writes a code or token, and those writes also lock the client table
+-- through their foreign key. Taking both tables in its order waits for what is in
+-- flight and holds back the rest, so nothing below can deadlock with it.
+LOCK TABLE authfn_oauth_authorization_requests IN EXCLUSIVE MODE;
+LOCK TABLE authfn_oauth_consents IN EXCLUSIVE MODE;
+
 ALTER TABLE authfn_oauth_clients ADD COLUMN revoked_at timestamptz;
 
--- Consents first: the previous server share-locks a consent before it issues a
--- token, so an exchange in flight finishes before the token sweeps below.
-UPDATE authfn_oauth_consents SET revoked_at = statement_timestamp()
- WHERE revoked_at IS NULL;
 UPDATE authfn_oauth_authorization_requests SET consumed_at = statement_timestamp()
  WHERE consumed_at IS NULL;
+UPDATE authfn_oauth_consents SET revoked_at = statement_timestamp()
+ WHERE revoked_at IS NULL;
 UPDATE authfn_oauth_authorization_codes SET consumed_at = statement_timestamp()
  WHERE consumed_at IS NULL;
 UPDATE authfn_oauth_refresh_tokens SET revoked_at = statement_timestamp()

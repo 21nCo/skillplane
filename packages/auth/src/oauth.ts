@@ -62,9 +62,12 @@ export { noStoreHeaders } from "./oauth-errors.js";
 export { CONNECTION_LIFETIME_MS, handleOAuthRequest } from "./oauth-requests.js";
 export {
   createOAuthRuntime,
+  isOAuthScope,
+  OAUTH_SCOPE_DESCRIPTIONS,
   OAUTH_SCOPES,
   type OAuthRuntime,
   type OAuthScope,
+  type OAuthSecurityEvent,
   type SkillplaneOAuthConfig,
 } from "./oauth-runtime.js";
 export {

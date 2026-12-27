@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { resolveTestDatabaseUrl } from "../../src/database-url.js";
 import { migrateDatabase } from "../../src/index.js";
 
@@ -15,24 +15,51 @@ const TABLES = [
 
 const earlier = new Date("2026-01-02T03:04:05.000Z");
 
-it("revokes every connection of the previous authorization server at cutover", async () => {
-  const databaseUrl = await resolveTestDatabaseUrl();
-  await migrateDatabase(databaseUrl);
+const hash = (digit: string) => digit.repeat(64);
+
+/**
+ * Runs `test` against the previous server's tables in a schema of its own, as they
+ * are before the cutover. `connect` opens another session on the same tables.
+ */
+async function withPreviousServer(
+  test: (context: {
+    readonly client: Client;
+    readonly connect: () => Promise<Client>;
+    readonly cutover: string;
+  }) => Promise<void>,
+): Promise<void> {
+  const connectionString = await resolveTestDatabaseUrl();
+  await migrateDatabase(connectionString);
   const cutover = await readFile(
     new URL("../../migrations/0063_control_oauth_cutover.sql", import.meta.url),
     "utf8",
   );
-  const client = new Client({ connectionString: databaseUrl });
-  await client.connect();
+  const schema = `cutover_${crypto.randomUUID().replaceAll("-", "")}`;
+  const sessions: Client[] = [];
+  const connect = async () => {
+    const session = new Client({ connectionString });
+    await session.connect();
+    sessions.push(session);
+    await session.query(`SET search_path TO ${schema}`);
+    return session;
+  };
+  const client = await connect();
   try {
-    // Temporary tables shadow the regular ones only for this connection.
+    await client.query(`CREATE SCHEMA ${schema}`);
     for (const table of TABLES) {
-      await client.query(
-        `CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`,
-      );
+      await client.query(`CREATE TABLE ${table} (LIKE public.${table} INCLUDING ALL)`);
     }
     await client.query("ALTER TABLE authfn_oauth_clients DROP COLUMN revoked_at");
-    const hash = (digit: string) => digit.repeat(64);
+    await test({ client, connect, cutover });
+  } finally {
+    await Promise.all(sessions.slice(1).map((session) => session.end()));
+    await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await client.end();
+  }
+}
+
+it("revokes every connection of the previous authorization server at cutover", () =>
+  withPreviousServer(async ({ client, cutover }) => {
     await client.query(
       `INSERT INTO authfn_oauth_clients (client_id, client_name, source)
        VALUES ('test-registered', 'Registered', 'dynamic'),
@@ -90,7 +117,48 @@ it("revokes every connection of the previous authorization server at cutover", a
     expect(kept.rows.map((row) => row.revoked_at)).toEqual([earlier, earlier, earlier]);
     const clients = await client.query("SELECT client_id FROM authfn_oauth_clients");
     expect(clients.rows).toHaveLength(2);
-  } finally {
-    await client.end();
-  }
-});
+  }));
+
+it("waits for a code exchange in flight and revokes the token it issued", () =>
+  withPreviousServer(async ({ client, connect, cutover }) => {
+    await client.query(
+      `ALTER TABLE authfn_oauth_access_tokens
+         ADD FOREIGN KEY (client_id) REFERENCES authfn_oauth_clients (client_id)`,
+    );
+    await client.query(
+      `INSERT INTO authfn_oauth_clients (client_id, client_name, source)
+       VALUES ('test-registered', 'Registered', 'dynamic')`,
+    );
+    await client.query(
+      `INSERT INTO authfn_oauth_consents (id, user_id, client_id, resource, scopes)
+       VALUES ('live', 'test-user', 'test-registered', 'test-resource', '[]')`,
+    );
+
+    // The previous server's order: share-lock the consent, then write the token.
+    const exchange = await connect();
+    await exchange.query("BEGIN");
+    await exchange.query("SELECT id FROM authfn_oauth_consents FOR SHARE");
+    const migrated = client.query(cutover);
+    const observer = await connect();
+    await vi.waitFor(async () => {
+      const waiting = await observer.query(
+        `SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+          WHERE NOT l.granted AND c.relnamespace = current_schema()::regnamespace`,
+      );
+      expect(waiting.rows).toHaveLength(1);
+    });
+    await exchange.query(
+      `INSERT INTO authfn_oauth_access_tokens
+         (id, token_hash, family_id, user_id, client_id, resource, scopes, expires_at)
+       VALUES ('in-flight', $1, 'test-family', 'test-user', 'test-registered',
+               'test-resource', '[]', now() + interval '1 hour')`,
+      [hash("5")],
+    );
+    await exchange.query("COMMIT");
+    await migrated;
+
+    const tokens = await client.query<{ revoked: boolean }>(
+      "SELECT revoked_at IS NOT NULL AS revoked FROM authfn_oauth_access_tokens",
+    );
+    expect(tokens.rows).toEqual([{ revoked: true }]);
+  }));

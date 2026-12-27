@@ -4,7 +4,7 @@ import {
   seedTenantFixture,
   type TenantFixture,
 } from "@skillplane/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_ISSUER,
   OAUTH_RESOURCE,
@@ -284,6 +284,74 @@ describe("OAuth connection listing and revocation", () => {
     expect((await revoke(consent.consentId)).status).toBe(204);
     expect(await liveGrants(client)).toBe(0);
     expect(await revocationAudits(consent.consentId)).toHaveLength(1);
+  });
+
+  /** Runs `before` once, just before the provider first writes to a grant. */
+  async function beforeGrantRevocation(
+    before: () => Promise<unknown>,
+    operation: () => Promise<Response>,
+  ): Promise<Response> {
+    const { adapter } = environment.services.database;
+    const write = adapter.updateMany.bind(adapter);
+    let pending = true;
+    const spy = vi.spyOn(adapter, "updateMany").mockImplementation(async (query) => {
+      if (pending && query.model === "oauth_provider_grants") {
+        pending = false;
+        await before();
+      }
+      return write(query);
+    });
+    try {
+      return await operation();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("records one end when a second revocation starts inside the first", async () => {
+    const client = await environment.registerClient({ name: "Overlapping Agent" });
+    await connect(client);
+    const { consentId } = await consentFor(client);
+
+    let inner: Response | undefined;
+    const outer = await beforeGrantRevocation(
+      async () => {
+        inner = await revoke(consentId);
+      },
+      () => revoke(consentId),
+    );
+    expect([outer.status, inner?.status]).toEqual([204, 204]);
+    expect(await liveGrants(client)).toBe(0);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
+
+    // The next connection is another one, so its end is recorded too.
+    await connect(client);
+    expect((await revoke(consentId)).status).toBe(204);
+    expect(await revocationAudits(consentId)).toHaveLength(2);
+  });
+
+  it("keeps a connection listed until its tokens are revoked", async () => {
+    const client = await environment.registerClient({ name: "Half-revoked Agent" });
+    const tokens = await connect(client);
+    const { consentId } = await consentFor(client);
+
+    const failed = await beforeGrantRevocation(
+      () => Promise.reject(new Error("database unavailable")),
+      () => revoke(consentId),
+    );
+    expect(failed.status).toBe(500);
+    expect(await liveGrants(client)).toBe(1);
+    expect(await consentFor(client)).toMatchObject({
+      consentId,
+      scopes: ["skills:read"],
+    });
+
+    expect((await revoke(consentId)).status).toBe(204);
+    await expect(
+      verifyTestAccessToken(environment, tokens.access_token),
+    ).resolves.toBeNull();
+    expect((await list()).map((entry) => entry.consentId)).not.toContain(consentId);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
   });
 
   it("revokes tokens minted by a refresh that races the revocation", async () => {

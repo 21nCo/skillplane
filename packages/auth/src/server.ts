@@ -292,7 +292,7 @@ export function createSkillplaneAuthServer(
       },
     },
     handle: (request) =>
-      handleOAuthRequest(oauthRuntime, request, async (accepted) =>
+      handleOAuthRequest(oauthRuntime, request, authfnServer.router, async (accepted) =>
         app.fetch(accepted),
       ),
     getSchema: () => authfnServer.getSchema(),

@@ -45,7 +45,12 @@ function fromAuthFnError(error: AuthFnError): OAuthError {
         429,
       );
     default:
-      return new OAuthError("invalid_request", "The authorization request is invalid");
+      return new OAuthError(
+        "invalid_request",
+        "The authorization request is invalid",
+        // A body over AuthFn's size (413) or time (408) limit.
+        error.status === 413 || error.status === 408 ? error.status : 400,
+      );
   }
 }
 
