@@ -5,6 +5,7 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "svelte/compiler";
+import ts from "typescript";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -62,6 +63,18 @@ function iconId(exportName, weight) {
   return weight === "regular" ? `ph:${name}` : `ph:${name}-${weight}`;
 }
 
+function checkDynamicImport(path, specifier) {
+  assert.equal(
+    typeof specifier,
+    "string",
+    `${path}: use a literal dynamic import specifier so Phosphor usage can be checked`,
+  );
+  assert.ok(
+    !phosphorImport.test(specifier),
+    `${path}: use static named imports from phosphor-svelte instead of a dynamic import`,
+  );
+}
+
 function renderedIcons(path, ast) {
   const imports = new Map();
   for (const script of [ast.instance, ast.module]) {
@@ -100,10 +113,7 @@ function renderedIcons(path, ast) {
         source.type === "TemplateLiteral" && source.expressions.length === 0
           ? source.quasis[0].value.cooked
           : source.value;
-      assert.ok(
-        !phosphorImport.test(specifier),
-        `${path}: use static named imports from phosphor-svelte instead of a dynamic import`,
-      );
+      checkDynamicImport(path, specifier);
     }
     if (node.type === "Component" && imports.has(node.name)) {
       pairs.add(iconId(imports.get(node.name), weightOf(node, path)));
@@ -148,6 +158,36 @@ function renderedIcons(path, ast) {
   return pairs;
 }
 
+function iconsInSource(path, source) {
+  if (path.endsWith(".svelte")) return renderedIcons(path, parse(source, { modern: true }));
+
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
+  function checkModuleReference(node) {
+    let specifier;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      specifier = node.moduleSpecifier;
+    } else if (ts.isExternalModuleReference(node)) {
+      specifier = node.expression;
+    } else if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const argument = node.arguments[0];
+        checkDynamicImport(path, argument && ts.isStringLiteralLike(argument) ? argument.text : undefined);
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
+        specifier = node.arguments[0];
+      }
+    }
+    if (specifier && ts.isStringLiteralLike(specifier)) {
+      assert.ok(
+        !phosphorImport.test(specifier.text),
+        `${path}: cannot resolve Phosphor usage outside Svelte`,
+      );
+    }
+    ts.forEachChild(node, checkModuleReference);
+  }
+  checkModuleReference(file);
+  return [];
+}
+
 test("the IconFn config includes every Phosphor icon and weight in use", () => {
   const configured = new Set(JSON.parse(read("iconfn.config.json")).icons);
   const missing = new Map();
@@ -156,13 +196,7 @@ test("the IconFn config includes every Phosphor icon and weight in use", () => {
     for (const file of readdirSync(join(root, directory), { recursive: true })) {
       if (!/\.(?:svelte|[cm]?[jt]sx?)$/u.test(file)) continue;
       const path = `${directory}/${file.replaceAll(sep, "/")}`;
-      const source = read(path);
-      if (!/["'`]phosphor-svelte["'`/]/u.test(source)) continue;
-      assert.ok(
-        file.endsWith(".svelte"),
-        `${path}: cannot resolve Phosphor usage outside Svelte`,
-      );
-      for (const id of renderedIcons(path, parse(source, { modern: true }))) {
+      for (const id of iconsInSource(path, read(path))) {
         if (!configured.has(id) && !missing.has(id)) missing.set(id, path);
       }
     }
@@ -173,6 +207,42 @@ test("the IconFn config includes every Phosphor icon and weight in use", () => {
     [],
     "Add the missing Phosphor pairs to iconfn.config.json and regenerate the sprite",
   );
+});
+
+test("the coverage check reads decoded Svelte module specifiers", () => {
+  const source = String.raw`<script>import { HorseIcon } from "phosphor\u002dsvelte";</script>
+    <HorseIcon weight="duotone" />`;
+  assert.deepEqual([...iconsInSource("Example.svelte", source)], ["ph:horse-duotone"]);
+});
+
+test("the coverage check rejects unresolved and Phosphor dynamic imports", () => {
+  for (const [expression, diagnostic] of [
+    ['"phosphor-svelte"', /use static named imports from phosphor-svelte/u],
+    ['`phosphor-svelte/HorseIcon`', /use static named imports from phosphor-svelte/u],
+    ['`phosphor-svelte/${icon}`', /use a literal dynamic import specifier/u],
+    ['"phosphor-" + "svelte"', /use a literal dynamic import specifier/u],
+    ["pkg", /use a literal dynamic import specifier/u],
+  ]) {
+    const script = `const pkg = "phosphor-svelte"; const icon = "HorseIcon"; import(${expression});`;
+    assert.throws(() => iconsInSource("Example.svelte", `<script>${script}</script>`), diagnostic);
+    assert.throws(() => iconsInSource("example.ts", script), diagnostic);
+  }
+  const unrelated = 'import("./unrelated");';
+  assert.deepEqual([...iconsInSource("Example.svelte", `<script>${unrelated}</script>`)], []);
+  assert.deepEqual(iconsInSource("example.ts", unrelated), []);
+});
+
+test("the coverage check distinguishes non-Svelte module references from mentions", () => {
+  const path = "example.ts";
+  assert.deepEqual(iconsInSource(path, '// import "phosphor-svelte";\nconst name = "phosphor-svelte";'), []);
+  for (const source of [
+    String.raw`import { HorseIcon } from "phosphor\u002dsvelte";`,
+    'export { HorseIcon } from "phosphor-svelte";',
+    'import icons = require("phosphor-svelte");',
+    'const icons = require("phosphor-svelte");',
+  ]) {
+    assert.throws(() => iconsInSource(path, source), /cannot resolve Phosphor usage outside Svelte/u);
+  }
 });
 
 test("the coverage check rejects Phosphor re-exports", () => {
