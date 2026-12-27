@@ -2090,27 +2090,37 @@ export class InstructionProjections {
   ): { restored: InstructionBackup | null; backup: InstructionBackup | null } {
     // Checked and backed up before the marker commits, so the file a marker
     // names is installed only by an uninstall that passed its checks.
-    const prepare = () => {
+    const prepare = (target?: {
+      path: string;
+      directory: DirectoryIdentity | null;
+      file: FileIdentity | null;
+      digest: string;
+    }) => {
       const record = this.store.get<InstructionRecord>(`instruction:${id}`);
       const adoption = this.adoption(id);
       if (!record && !adoption) throw new RuntimeError("PROJECTION_NOT_FOUND");
       const path = record?.path ?? requireValue(adoption).path;
+      if (target && target.path !== path)
+        throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
       const prior = this.store.get<InstructionUninstall>(`${UNINSTALL_PREFIX}${id}`);
       if (prior && !this.unconfirmed(prior)) this.assertUninstalling(id, path);
       this.assertUnwritten(id, path);
       this.assertUnshared(id);
+      const parent = dirname(path);
       // Only a restore needs the directory; a removal never creates it.
-      safeDirectory(dirname(path), adoption !== undefined);
+      if (!target) safeDirectory(parent, adoption !== undefined);
       // Every step below acts on this directory and refuses once its path
       // names another one.
-      const directory = presentDirectory(dirname(path));
+      const directory = target ? target.directory : presentDirectory(parent);
       if (adoption && !directory)
         throw new RuntimeError(
           "PROJECTION_CHANGED",
-          `${dirname(path)} was removed while Skillplane was using it; try again`,
+          `${parent} was removed while Skillplane was using it; try again`,
         );
-      const observed = observe(path, true);
-      const file = identity(path);
+      const observed = target
+        ? assertFile(path, target.digest, target.file)
+        : observe(path, true);
+      const file = target ? target.file : identity(path);
       // Divergence is decided by what Skillplane last wrote, or for a target
       // never synced by the adopted bytes, never by whether the file already
       // holds the original: a managed file hand-edited back to it is edited.
@@ -2196,13 +2206,22 @@ export class InstructionProjections {
           this.store.transaction(() => {
             guard.check();
             const { path, file, observed } = edited;
-            if (observed.kind === "file" && observed.digest === null)
+            if (observed.kind !== "file" || observed.digest === null)
               throw new RuntimeError("UNSAFE_FILE");
-            assertFile(path, observed.kind === "file" ? observed.digest : null, file);
-            const checked = prepare();
-            const backup = checked.edited
-              ? this.backup(checked.path, readTarget(checked.path), guard)
-              : null;
+            // Store state can change between transactions. The target cannot
+            // be chosen again, even if the new state needs no backup.
+            const checked = prepare({ ...edited, digest: observed.digest });
+            guard.check();
+            let backup: InstructionBackup | null = null;
+            if (checked.edited) {
+              const source = readTarget(path);
+              if (source.digest !== observed.digest || !sameFile(identity(path), file))
+                throw new RuntimeError(
+                  "PROJECTION_CHANGED",
+                  "Projection changed; try again",
+                );
+              backup = this.backup(path, source, guard);
+            }
             return mark(checked, backup);
           }),
         )
