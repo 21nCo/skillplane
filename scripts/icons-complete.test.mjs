@@ -28,8 +28,13 @@ const indirectRenderers = new Map([
 function* nodes(value) {
   if (!value || typeof value !== "object") return;
   if (value.type) yield value;
-  // Import bindings and type queries are declarations or type-only references.
-  if (value.type === "ImportDeclaration" || value.type === "TSTypeQuery") return;
+  // Import bindings and erased type declarations are not rendered references.
+  if (
+    value.type === "ImportDeclaration" ||
+    value.type === "TSTypeQuery" ||
+    value.importKind === "type" ||
+    value.exportKind === "type"
+  ) return;
   for (const child of Object.values(value)) yield* nodes(child);
 }
 
@@ -75,38 +80,17 @@ function checkDynamicImport(path, specifier) {
   );
 }
 
-function renderedIcons(path, ast) {
+function renderedIcons(path, source) {
+  const ast = parse(source, { modern: true });
   const imports = new Map();
   for (const script of [ast.instance, ast.module]) {
-    for (const statement of script?.content.body ?? []) {
-      const source = statement.source?.value;
-      if (!phosphorImport.test(source)) continue;
-      assert.equal(
-        statement.type,
-        "ImportDeclaration",
-        `${path}: import icons directly from phosphor-svelte instead of re-exporting them`,
-      );
-      assert.equal(
-        source,
-        "phosphor-svelte",
-        `${path}: use named imports from phosphor-svelte instead of a subpath`,
-      );
-      if (statement.importKind === "type") continue;
-      for (const specifier of statement.specifiers) {
-        if (specifier.importKind === "type") continue;
-        assert.equal(
-          specifier.type,
-          "ImportSpecifier",
-          `${path}: use named Phosphor imports`,
-        );
-        imports.set(specifier.local.name, specifier.imported.name);
-      }
-    }
+    if (!script) continue;
+    const { start, end } = script.content;
+    checkModuleReferences(path, source.slice(start, end), imports);
   }
 
   const pairs = new Set();
-  const indirectReferences = new Set();
-  for (const node of nodes(ast)) {
+  for (const node of nodes(ast.fragment)) {
     if (node.type === "ImportExpression") {
       const source = node.source;
       const specifier =
@@ -118,6 +102,10 @@ function renderedIcons(path, ast) {
     if (node.type === "Component" && imports.has(node.name)) {
       pairs.add(iconId(imports.get(node.name), weightOf(node, path)));
     }
+  }
+
+  const indirectReferences = new Set();
+  for (const node of nodes(ast)) {
     if (
       node.type === "Property" &&
       !node.computed &&
@@ -159,6 +147,7 @@ function renderedIcons(path, ast) {
 }
 
 function isCommonJsRequire(callee) {
+  while (ts.isParenthesizedExpression(callee)) callee = callee.expression;
   if (ts.isIdentifier(callee)) return callee.text === "require";
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) {
     return false;
@@ -173,33 +162,73 @@ function isCommonJsRequire(callee) {
   );
 }
 
-function iconsInSource(path, source) {
-  if (path.endsWith(".svelte")) return renderedIcons(path, parse(source, { modern: true }));
+function collectSvelteImports(path, node, specifier, imports) {
+  assert.ok(
+    !ts.isCallExpression(node) && !ts.isImportEqualsDeclaration(node),
+    `${path}: use static named imports from phosphor-svelte instead of require`,
+  );
+  assert.ok(
+    ts.isImportDeclaration(node),
+    `${path}: import icons directly from phosphor-svelte instead of re-exporting them`,
+  );
+  assert.equal(
+    specifier,
+    "phosphor-svelte",
+    `${path}: use named imports from phosphor-svelte instead of a subpath`,
+  );
 
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
-  function checkModuleReference(node) {
+  const clause = node.importClause;
+  if (!clause) return;
+  assert.ok(
+    !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings),
+    `${path}: use named Phosphor imports`,
+  );
+  for (const binding of clause.namedBindings.elements) {
+    if (!binding.isTypeOnly) {
+      imports.set(binding.name.text, (binding.propertyName ?? binding.name).text);
+    }
+  }
+}
+
+function checkModuleReferences(path, source, svelteImports) {
+  const scriptKind = svelteImports ? ts.ScriptKind.TS : undefined;
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false, scriptKind);
+  function visit(node) {
     let specifier;
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    if (ts.isImportDeclaration(node)) {
+      if (node.importClause?.isTypeOnly) return;
       specifier = node.moduleSpecifier;
-    } else if (ts.isExternalModuleReference(node)) {
-      specifier = node.expression;
+    } else if (ts.isExportDeclaration(node)) {
+      if (node.isTypeOnly) return;
+      specifier = node.moduleSpecifier;
+    } else if (ts.isImportEqualsDeclaration(node)) {
+      if (node.isTypeOnly) return;
+      if (ts.isExternalModuleReference(node.moduleReference)) {
+        specifier = node.moduleReference.expression;
+      }
     } else if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         const argument = node.arguments[0];
-        checkDynamicImport(path, argument && ts.isStringLiteralLike(argument) ? argument.text : undefined);
+        checkDynamicImport(
+          path,
+          argument && ts.isStringLiteralLike(argument) ? argument.text : undefined,
+        );
       } else if (isCommonJsRequire(node.expression)) {
         specifier = node.arguments[0];
       }
     }
-    if (specifier && ts.isStringLiteralLike(specifier)) {
-      assert.ok(
-        !phosphorImport.test(specifier.text),
-        `${path}: cannot resolve Phosphor usage outside Svelte`,
-      );
+    if (specifier && ts.isStringLiteralLike(specifier) && phosphorImport.test(specifier.text)) {
+      assert.ok(svelteImports, `${path}: cannot resolve Phosphor usage outside Svelte`);
+      collectSvelteImports(path, node, specifier.text, svelteImports);
     }
-    ts.forEachChild(node, checkModuleReference);
+    ts.forEachChild(node, visit);
   }
-  checkModuleReference(file);
+  visit(file);
+}
+
+function iconsInSource(path, source) {
+  if (path.endsWith(".svelte")) return renderedIcons(path, source);
+  checkModuleReferences(path, source);
   return [];
 }
 
@@ -245,6 +274,10 @@ test("the coverage check rejects unresolved and Phosphor dynamic imports", () =>
   const unrelated = 'import("./unrelated");';
   assert.deepEqual([...iconsInSource("Example.svelte", `<script>${unrelated}</script>`)], []);
   assert.deepEqual(iconsInSource("example.ts", unrelated), []);
+  assert.throws(
+    () => iconsInSource("Example.svelte", '{#await import("phosphor-svelte")}{/await}'),
+    /use static named imports from phosphor-svelte/u,
+  );
 });
 
 test("the coverage check distinguishes non-Svelte module references from mentions", () => {
@@ -275,6 +308,42 @@ test("the coverage check rejects literal Phosphor loads through module.require",
   }
 });
 
+test("the coverage check rejects literal CommonJS Phosphor loads in both Svelte scripts", () => {
+  const path = "Example.svelte";
+  for (const script of ["script", "script module"]) {
+    for (const requireCall of ["require", "module.require", 'module["require"]']) {
+      const source = `<${script}>const { HorseIcon } = ${requireCall}("phosphor-svelte");</script>
+        <HorseIcon weight="duotone" />`;
+      assert.throws(
+        () => iconsInSource(path, source),
+        /Example\.svelte: use static named imports from phosphor-svelte instead of require/u,
+        source,
+      );
+    }
+    const unrelated = `<${script}>require("./unrelated");</script>`;
+    assert.deepEqual([...iconsInSource(path, unrelated)], []);
+  }
+});
+
+test("the coverage check rejects a parenthesized CommonJS Phosphor load", () => {
+  assert.throws(
+    () => iconsInSource("example.cts", '(module.require)("phosphor-svelte");'),
+    /example\.cts: cannot resolve Phosphor usage outside Svelte/u,
+  );
+});
+
+test("the coverage check accepts erased Phosphor type-only declarations", () => {
+  const types = `
+    import type { IconComponentProps } from "phosphor-svelte";
+    export type { IconComponentProps as Props } from "phosphor-svelte";
+    import type Icons = require("phosphor-svelte");
+  `;
+  assert.deepEqual(iconsInSource("example.ts", types), []);
+  const source = `<script module lang="ts">${types}</script>
+    <script lang="ts">import type { IconComponentProps } from "phosphor-svelte";</script>`;
+  assert.deepEqual([...iconsInSource("Example.svelte", source)], []);
+});
+
 test("the coverage check rejects Phosphor re-exports", () => {
   const path = "app/src/PhosphorReexports.svelte";
   for (const reexport of [
@@ -282,9 +351,8 @@ test("the coverage check rejects Phosphor re-exports", () => {
     'export * from "phosphor-svelte";',
     'export { default as HorseIcon } from "phosphor-svelte/lib/HorseIcon";',
   ]) {
-    const ast = parse(`<script module>${reexport}</script>`, { modern: true });
     assert.throws(
-      () => renderedIcons(path, ast),
+      () => iconsInSource(path, `<script module>${reexport}</script>`),
       /PhosphorReexports\.svelte: import icons directly from phosphor-svelte instead of re-exporting them/u,
       reexport,
     );
