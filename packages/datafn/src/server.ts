@@ -139,7 +139,7 @@ export async function createSkillplaneDatafnServer(
       return { request, principal };
     },
     authorize: (context, action, payload) => {
-      if (!["status", "query", "search"].includes(action)) return false;
+      if (!["status", "query"].includes(action)) return false;
       const resources = collectDatafnStructuralResources(payload);
       if (action !== "status" && resources.size === 0) return false;
       return [...resources].every((resource) => {
