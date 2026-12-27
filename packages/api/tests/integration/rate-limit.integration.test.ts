@@ -101,3 +101,35 @@ it("does not exhaust contention retries across request-scoped middleware stores"
     await pool.end();
   }
 });
+
+it("keeps a separate count for each address", async () => {
+  const connectionString = await resolveTestDatabaseUrl();
+  await migrateDatabase(connectionString);
+  const pool = new Pool({ connectionString });
+  try {
+    const app = createTestApp(pool);
+    const run = randomUUID();
+    const visit = async (address: string) =>
+      (
+        await app.request("/test-rate-limit", {
+          headers: { "cf-connecting-ip": `${address}-${run}` },
+        })
+      ).status;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-26T00:00:45.300Z"));
+
+    const different = await Promise.all(
+      Array.from({ length: 20 }, (_, index) => visit(`192.0.2.${String(index + 1)}`)),
+    );
+    expect(different).toEqual(Array(20).fill(200));
+
+    const same = await Promise.all(
+      Array.from({ length: 20 }, () => visit("198.51.100.1")),
+    );
+    expect(same.filter((status) => status === 200)).toHaveLength(5);
+    expect(same.filter((status) => status === 429)).toHaveLength(15);
+  } finally {
+    vi.useRealTimers();
+    await pool.end();
+  }
+});
