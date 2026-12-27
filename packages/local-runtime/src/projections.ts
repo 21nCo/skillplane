@@ -686,6 +686,13 @@ interface InstructionUninstall {
   file?: FileIdentity | null;
   /** Whether a forced backup shares the original's copy, which then stays. */
   keep?: boolean;
+  /**
+   * The target's directory when the checks ran, or null when it did not exist.
+   * Absent on markers from before uninstall recorded it.
+   */
+  directory?: DirectoryIdentity | null;
+  /** The unconfirmed marker this one replaced, which holds none itself. */
+  prior?: InstructionUninstall;
 }
 export interface InstructionStatus {
   id: string;
@@ -790,6 +797,59 @@ function openInstruction(
     closeSync(fd);
     throw error;
   }
+}
+/**
+ * observe for a target an interrupted uninstall names: a hard link to another
+ * file is neither its restore nor its removal, while the restored file itself
+ * is refused until its other links are gone.
+ */
+function observeLinked(path: string, restored?: FileIdentity | null): Observed {
+  try {
+    return observe(path, true);
+  } catch (error) {
+    if (
+      error instanceof RuntimeError &&
+      error.code === "UNSAFE_FILE" &&
+      !sameFile(identity(path), restored ?? null)
+    )
+      return { kind: "other" };
+    throw error;
+  }
+}
+/** The identity of the real directory at path, or null when nothing is there. */
+function presentDirectory(path: string): DirectoryIdentity | null {
+  try {
+    return directoryIdentity(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+/** Refuses unless path is still that directory, or still absent for null. */
+function assertDirectory(path: string, recorded: DirectoryIdentity | null): void {
+  if (recorded) directoryIdentity(path, recorded);
+  else if (presentDirectory(path))
+    throw new RuntimeError(
+      "SYMLINK_FORBIDDEN",
+      `${path} appeared while Skillplane was using it; nothing was changed there`,
+    );
+}
+/** Refuses unless path is still that file with those bytes, or absent for null. */
+function assertFile(
+  path: string,
+  digest: string | null,
+  file: FileIdentity | null,
+): Observed {
+  const observed = observe(path, true);
+  if (
+    digest === null
+      ? observed.kind !== "absent"
+      : observed.kind !== "file" ||
+        observed.digest !== digest ||
+        !sameFile(identity(path), file)
+  )
+    throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
+  return observed;
 }
 /** The bytes and mode of a regular, singly linked instructions file. */
 function readInstruction(path: string): { bytes: Buffer; mode: number } {
@@ -1725,10 +1785,23 @@ export class InstructionProjections {
       );
     this.assertUninstalling(id, path);
   }
-  /** Refuses while an uninstall of the target is in flight. */
+  /** Refuses while an uninstall of the target is in flight or unconfirmed. */
   private assertUninstalling(id: string, path: string): void {
-    if (this.store.get(`${UNINSTALL_PREFIX}${id}`))
-      throw new RuntimeError("PROJECTION_BUSY", `${path} is being uninstalled`);
+    const marker = this.store.get<InstructionUninstall>(`${UNINSTALL_PREFIX}${id}`);
+    if (marker)
+      throw new RuntimeError(
+        "PROJECTION_BUSY",
+        this.unconfirmed(marker)
+          ? `An earlier uninstall of ${path} could not be confirmed; run uninstall again for ${id}`
+          : `${path} is being uninstalled`,
+      );
+  }
+  /**
+   * Whether the marker's stopped writer recorded no directory. Nothing proves
+   * where it ran, so only the checks of a new uninstall can complete it.
+   */
+  private unconfirmed(marker: InstructionUninstall): boolean {
+    return marker.directory === undefined && !writerAlive(marker);
   }
   /**
    * Restores the target's previous generation by the same journaled rename
@@ -1859,12 +1932,22 @@ export class InstructionProjections {
       const adoption = this.adoption(id);
       if (!record && !adoption) throw new RuntimeError("PROJECTION_NOT_FOUND");
       const path = record?.path ?? requireValue(adoption).path;
-      this.assertUninstalling(id, path);
+      const prior = this.store.get<InstructionUninstall>(`${UNINSTALL_PREFIX}${id}`);
+      if (prior && !this.unconfirmed(prior)) this.assertUninstalling(id, path);
       this.assertUnwritten(id, path);
       this.assertUnshared(id);
       // Only a restore needs the directory; a removal never creates it.
       safeDirectory(dirname(path), adoption !== undefined);
-      const observed = observe(path);
+      // Every step below acts on this directory and refuses once its path
+      // names another one.
+      const directory = presentDirectory(dirname(path));
+      if (adoption && !directory)
+        throw new RuntimeError(
+          "PROJECTION_CHANGED",
+          `${dirname(path)} was removed while Skillplane was using it; try again`,
+        );
+      const observed = observe(path, true);
+      const file = identity(path);
       // Divergence is decided by what Skillplane last wrote, or for a target
       // never synced by the adopted bytes, never by whether the file already
       // holds the original: a managed file hand-edited back to it is edited.
@@ -1872,18 +1955,20 @@ export class InstructionProjections {
         adoption !== undefined &&
         observed.kind === "file" &&
         observed.digest === adoption.original.digest;
+      // The file an unconfirmed uninstall restored is not a hand edit.
+      const restoredBefore = holdsOriginal && sameFile(file, prior?.file ?? null);
       const edited = record
-        ? stateOf(record, observed) === "diverged"
+        ? stateOf(record, observed) === "diverged" && !restoredBefore
         : observed.kind !== "absent" && !holdsOriginal;
       if (edited && (!force || observed.kind !== "file"))
         throw new RuntimeError(
           "PROJECTION_DIVERGED",
           `${path} changed after Skillplane ${record ? "wrote" : "adopted"} it${force ? " and is not a regular file" : "; --force backs it up first"}`,
         );
-      const backup = edited ? this.backup(path, id, readTarget(path)) : null;
+      const backup = edited ? this.backup(path, id, readTarget(path, true)) : null;
       let original: Buffer | null = null;
       if (adoption && !holdsOriginal) {
-        original = readSafe(adoption.original.path, MAX_INSTRUCTIONS_BYTES);
+        original = readInstruction(adoption.original.path).bytes;
         if (`sha256:${hash(original)}` !== adoption.original.digest)
           throw new RuntimeError(
             "BACKUP_INVALID",
@@ -1901,23 +1986,55 @@ export class InstructionProjections {
         observed: observed.kind === "file" ? observed.digest : null,
         // A restore in place keeps the target; a staged one is named once
         // its temp file exists.
-        file: holdsOriginal ? identity(path) : null,
-        keep: backup?.path === adoption?.original.path,
+        file: holdsOriginal ? requireValue(file) : null,
+        keep: prior?.keep === true || backup?.path === adoption?.original.path,
+        directory,
+        ...(prior && { prior }),
       };
       // Committed before the temp file exists and the target changes, so
       // recover() removes the one and finishes an uninstall whose rename or
       // unlink landed before its commit.
+      if (prior && directory) this.abandon({ ...prior, directory });
       this.store.set(`${UNINSTALL_PREFIX}${id}`, marker);
-      return { marker, backup, original, restored: adoption?.original ?? null };
+      const restored = adoption?.original ?? null;
+      return { marker, backup, original, restored, prior, directory, file };
     });
-    const { backup, original, restored } = planned;
+    const { backup, original, restored, prior, directory, file: checked } = planned;
     let { marker } = planned;
+    if (prior && directory)
+      this.discard(this.uninstallCleanupKey(prior), prior.temp, directory);
     this.fault?.("after-mark");
     const progress = { replacing: false };
+    const unchanged = () => {
+      assertDirectory(dirname(marker.path), directory);
+    };
+    /** Refuses unless the target, too, is still what the checks saw. */
+    const targetUnchanged = (): Observed => {
+      unchanged();
+      return assertFile(marker.path, marker.observed ?? null, checked);
+    };
+    const replace = (point: ProjectionFault, act: () => void) => {
+      progress.replacing = true;
+      this.fault?.(point);
+      // A refusal here leaves the target as it was, so the uninstall's own
+      // cleanup runs as for any refusal before the replacement.
+      try {
+        targetUnchanged();
+        // The staged file, too, must still be the one that was prepared.
+        if (point === "before-swap")
+          assertFile(marker.temp, marker.restore, marker.file ?? null);
+      } catch (error) {
+        progress.replacing = false;
+        throw error;
+      }
+      act();
+    };
     try {
       if (original && restored) {
+        unchanged();
         const file = writeFileDurably(marker.temp, original);
-        setMode(marker.temp, restored.mode);
+        unchanged();
+        setMode(marker.temp, restored.mode, file);
         marker = this.store.transaction(() => {
           const current = this.store.get<InstructionUninstall>(
             `${UNINSTALL_PREFIX}${id}`,
@@ -1936,13 +2053,12 @@ export class InstructionProjections {
         const record = this.store.get<InstructionRecord>(`instruction:${id}`);
         const adoption = this.adoption(id);
         const { path } = marker;
-        const observed = observe(path);
+        // A file edited since the checks is checked again by a new run.
+        const observed = targetUnchanged();
         if (
           !this.store.get(`${UNINSTALL_PREFIX}${id}`) ||
           (record?.eventId ?? null) !== marker.eventId ||
-          (adoption?.original.digest ?? null) !== marker.restore ||
-          // A file edited since the checks is checked again by a new run.
-          (observed.kind === "file" ? observed.digest : null) !== marker.observed
+          (adoption?.original.digest ?? null) !== marker.restore
         )
           throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
         // Checked again in the commit that changes the target.
@@ -1957,20 +2073,23 @@ export class InstructionProjections {
           // The bytes are already there: restore the saved mode and make the
           // data and its directory entry durable before the backup goes.
           this.fault?.("before-restore-sync");
-          setMode(path, adoption.original.mode);
+          targetUnchanged();
+          setMode(path, adoption.original.mode, requireValue(marker.file));
           syncDirectory(parent);
         } else if (adoption) {
-          progress.replacing = true;
-          this.fault?.("before-swap");
-          renameSync(marker.temp, path);
+          replace("before-swap", () => {
+            renameSync(marker.temp, path);
+          });
           this.fault?.("after-rename");
           syncDirectory(parent);
         } else if (observed.kind !== "absent") {
-          progress.replacing = true;
-          this.fault?.("before-unlink");
-          unlinkSync(path);
+          replace("before-unlink", () => {
+            unlinkSync(path);
+          });
           syncDirectory(parent);
         }
+        // The directory synced above is the one that holds the change.
+        unchanged();
         this.forget(id);
         // The target now holds the original bytes, so its copy goes with the
         // adoption, under the lock so a concurrent adopt's copy is never lost.
@@ -1985,14 +2104,14 @@ export class InstructionProjections {
     } catch (error) {
       if (!progress.replacing)
         try {
-          rmSync(marker.temp, { force: true });
           this.store.transaction(() => {
             const current = this.store.get<InstructionUninstall>(
               `${UNINSTALL_PREFIX}${id}`,
             );
-            if (current?.temp === marker.temp)
-              this.store.delete(`${UNINSTALL_PREFIX}${id}`);
+            if (current?.temp === marker.temp) this.abandon(current);
           });
+          if (directory)
+            this.discard(this.uninstallCleanupKey(marker), marker.temp, directory);
         } catch {
           // recover() removes the marker and its temp file.
         }
@@ -2030,6 +2149,22 @@ export class InstructionProjections {
     // A sync planned before this commit never writes the target again.
     this.store.set(`${RELEASE_PREFIX}${id}`, randomUUID());
   }
+  private uninstallCleanupKey(marker: InstructionUninstall): string {
+    return `${GUARDED_CLEANUP_PREFIX}${marker.id}:${hash(marker.temp)}`;
+  }
+  /**
+   * Drops an uninstall that will not commit, inside the caller's transaction.
+   * A cleanup entry names its temp file until that is removed; without a
+   * directory it staged none. What a marker it replaced left unconfirmed still
+   * is, so that one is put back.
+   */
+  private abandon(marker: InstructionUninstall): void {
+    const { id, temp, directory, prior } = marker;
+    const key = `${UNINSTALL_PREFIX}${id}`;
+    if (directory) this.retire(key, this.uninstallCleanupKey(marker), temp, directory);
+    else this.store.delete(key);
+    if (prior) this.store.set(key, prior);
+  }
   /** Configuration removals queued by uninstalls, with their keys. */
   unconfigurations(): [string, InstructionUnconfigure][] {
     return this.store.entries<InstructionUnconfigure>(UNCONFIGURE_PREFIX);
@@ -2049,7 +2184,10 @@ export class InstructionProjections {
   /**
    * Finishes an uninstall whose process stopped: one whose target already
    * holds the restored bytes, or is gone when nothing was to be restored, has
-   * its state cleared; any other is dropped and the target stays managed.
+   * its state cleared; any other is dropped and the target stays managed. While
+   * the target's directory is not the recorded one the marker stays, unless
+   * none was recorded and a real one is there now. recover()
+   * then removes the temp files of dropped ones.
    */
   private recoverUninstalls(): string[] {
     const recovered: string[] = [];
@@ -2062,28 +2200,52 @@ export class InstructionProjections {
           const current = this.store.get<InstructionUninstall>(key);
           if (current?.temp !== marker.temp) return false;
           const record = this.store.get<InstructionRecord>(`instruction:${marker.id}`);
-          const observed = observe(marker.path);
+          const parent = dirname(marker.path);
+          const { directory } = current;
+          if (directory === undefined) {
+            // Only the managed file, still there and not the original, shows
+            // that this uninstall did not land; anything else is unconfirmed.
+            const present = directoryIdentity(parent);
+            if (
+              record &&
+              record.digest !== marker.restore &&
+              stateOf(record, observe(marker.path, true)) === "in-sync"
+            )
+              this.abandon({ ...current, directory: present });
+            return false;
+          }
+          // Without a directory the uninstall changed nothing on disk, so once a
+          // real one is there a new uninstall can check it.
+          if (directory === null && presentDirectory(parent)) {
+            this.abandon(current);
+            return false;
+          }
           // A restore landed only when the file the checked uninstall staged
           // or kept is at the path: matching bytes alone may be a hand-edit.
-          const done =
-            (record?.eventId ?? null) === marker.eventId &&
-            (marker.restore === null
+          const landed = () => {
+            assertDirectory(parent, directory);
+            const observed = observeLinked(marker.path, current.file);
+            return marker.restore === null
               ? observed.kind === "absent"
               : observed.kind === "file" &&
-                observed.digest === marker.restore &&
-                (marker.file === undefined ||
-                  sameFile(identity(marker.path), marker.file)));
+                  observed.digest === marker.restore &&
+                  sameFile(identity(marker.path), current.file ?? null);
+          };
+          const done = landed() && (record?.eventId ?? null) === marker.eventId;
           if (done) {
             // The uninstall may have stopped before making its rename or
             // unlink durable, or before restoring the saved mode. A failure
             // throws here, so the marker, the record and the owners stay for
             // the next run.
             this.fault?.("before-recover-sync");
+            assertDirectory(parent, directory);
             const adoption = this.adoption(marker.id);
             // setMode also makes the restored bytes durable.
             if (marker.restore !== null && adoption)
-              setMode(marker.path, adoption.original.mode);
+              setMode(marker.path, adoption.original.mode, requireValue(current.file));
             syncParent(marker.path);
+            // A file put there since then keeps everything for the next run.
+            if (!landed()) return false;
             this.forget(marker.id);
             // As uninstall does: the target holds the original bytes, so its
             // copy goes, under the lock. Edited files backed up by force stay.
@@ -2093,11 +2255,10 @@ export class InstructionProjections {
               } catch {
                 // A leftover copy is harmless; the next adopt reuses it.
               }
-          } else this.store.delete(key);
+          } else this.abandon(current);
           return done;
         });
         if (finished) recovered.push(marker.id);
-        rmSync(marker.temp, { force: true });
       } catch {
         // The marker stays for the next run.
       }
