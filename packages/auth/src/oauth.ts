@@ -26,13 +26,14 @@ export function createSkillplaneOAuth(
       registration: {
         dynamic: true,
         metadataDocuments: true,
+        // Dynamically registered clients: http://localhost only with exactly the
+        // registered port, plus the cursor scheme.
         redirectPolicy: {
           allowLocalhostLoopback: true,
           allowedNativeSchemes: ["cursor"],
         },
-        // Keeps Skillplane's present rule: a client may return to
-        // http://localhost, as Claude Code and Codex do. It holds for every
-        // metadata document client, not for chosen ones.
+        // Metadata document clients: any of them may return to http://localhost
+        // on any port, as Claude Code and Codex do.
         documentRedirectPolicy: {
           allowLocalhostLoopback: runtime.allowDocumentLocalhostRedirects,
         },
