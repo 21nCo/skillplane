@@ -189,6 +189,71 @@ test("signing in again replaces a session whose credential is gone", async () =>
   expect(profiles.list()).toHaveLength(1);
 });
 
+/** Signs in twice under one name; the answer applies to ending the first one. */
+async function signInAgain(answer: () => Promise<Response>) {
+  const { profiles, browser, secrets } = fixture();
+  await login(profiles, "work", browser);
+  const old = profiles.get("work", endpoint);
+  const name = "oauth-" + old.credentialRef;
+  const stored = JSON.parse(
+    Buffer.from(secrets.get(name) ?? "", "base64url").toString(),
+  ) as { tokens: Record<string, unknown> };
+  stored.tokens.refresh_token = "test-refresh-old";
+  secrets.set(name, Buffer.from(JSON.stringify(stored)).toString("base64url"));
+  const before = [...secrets];
+  const server = globalThis.fetch;
+  const ended: (string | null)[] = [];
+  vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) => {
+    if (!String(url).endsWith("/revoke")) return server(url, init);
+    const token = new URLSearchParams(String(init.body)).get("token");
+    ended.push(token);
+    if (token !== "test-refresh-old") return server(url, init);
+    // Until the server has answered, the old sign-in is still the stored one.
+    expect(profiles.get("work", endpoint)).toEqual(old);
+    expect(secrets.has(name)).toBe(true);
+    return answer();
+  });
+  const result = login(profiles, "work", browser);
+  await result.catch(() => undefined);
+  return { result, profiles, secrets, old, before, ended };
+}
+
+test.each([
+  ["ended", () => new Response(null, { status: 200 })],
+  ["unknown", () => Response.json({ error: "invalid_client" }, { status: 401 })],
+])("signing in again replaces a session the server calls %s", async (_, answer) => {
+  const { result, profiles, secrets, old, ended } = await signInAgain(async () =>
+    answer(),
+  );
+  await expect(result).resolves.toMatchObject({ alias: "work" });
+  const current = profiles.get("work", endpoint);
+  expect(current.credentialRef).not.toBe(old.credentialRef);
+  expect([...secrets.keys()]).toEqual(["oauth-" + current.credentialRef]);
+  expect(ended).toEqual(["test-refresh-old"]);
+});
+
+test.each([
+  ["no network", "REQUEST_FAILED", () => Promise.reject(new TypeError("fetch failed"))],
+  ["a server error", "LOGOUT_FAILED", async () => new Response(null, { status: 503 })],
+  [
+    "a rate limit",
+    "LOGOUT_FAILED",
+    async () => Response.json({ error: "rate_limited" }, { status: 429 }),
+  ],
+])(
+  "signing in again keeps the old session when it cannot be ended: %s",
+  async (_, code, answer: () => Promise<Response>) => {
+    const { result, profiles, secrets, old, before, ended } = await signInAgain(answer);
+    await expect(result).rejects.toMatchObject({
+      code,
+      message: expect.stringContaining("Try again later."),
+    });
+    expect(profiles.get("work", endpoint)).toEqual(old);
+    expect([...secrets]).toEqual(before);
+    expect(ended).toEqual(["test-refresh-old", "test-refresh-0"]);
+  },
+);
+
 test("an API key never overwrites a sign-in that finished first", async () => {
   const { profiles, browser, secrets } = fixture();
   const set = profiles.secrets.set.bind(profiles.secrets);

@@ -199,7 +199,8 @@ async function read(profiles: Profiles, profile: AccountProfile) {
   return saved;
 }
 
-async function revoke(saved: Session) {
+/** The server answers 200 for a session that has already ended. */
+async function revoke(saved: Session, unknownClientIsEnded = false) {
   const response = await fetchFn(metadata.revocation_endpoint, {
     method: "POST",
     body: new URLSearchParams({
@@ -207,12 +208,23 @@ async function revoke(saved: Session) {
       token: saved.tokens.refresh_token,
       token_type_hint: "refresh_token",
     }),
-  });
-  if (!response.ok)
+  }).catch(() => {
     throw new RuntimeError(
-      "LOGOUT_FAILED",
-      "The server could not end the sign-in, so it is still saved. Try again later.",
+      "REQUEST_FAILED",
+      "Could not reach the server, so the sign-in is still there. Try again later.",
     );
+  });
+  if (response.ok) return;
+  // A client the server no longer knows has no sessions left there.
+  if (unknownClientIsEnded && response.status < 500) {
+    const answer: unknown = await response.json().catch(() => undefined);
+    if (z.object({ error: z.literal("invalid_client") }).safeParse(answer).success)
+      return;
+  }
+  throw new RuntimeError(
+    "LOGOUT_FAILED",
+    "The server could not end the sign-in, so it is still saved. Try again later.",
+  );
 }
 
 export async function login(profiles: Profiles, alias = "default", open = openBrowser) {
@@ -248,10 +260,13 @@ export async function login(profiles: Profiles, alias = "default", open = openBr
       });
     if (previous)
       await exclusive(profiles, previous, async () => {
+        // The stored key is the only way to end the old session, so it stays
+        // until the server has ended it. The credential store works at this
+        // point (the new key was just read back), so a failed read means that
+        // there is no usable old key.
+        const old = await read(profiles, previous).catch(() => undefined);
+        if (old) await revoke(old, true);
         install();
-        await read(profiles, previous)
-          .then(revoke)
-          .catch(() => undefined);
         await profiles.secrets.delete(key(previous)).catch(() => undefined);
       });
     else install();
@@ -371,14 +386,7 @@ export async function logout(profiles: Profiles, alias = "default") {
     );
   const profile = profiles.get(alias, endpoint);
   return exclusive(profiles, profile, async () => {
-    const saved = await read(profiles, profile);
-    await revoke(saved).catch((error: unknown) => {
-      if (error instanceof RuntimeError) throw error;
-      throw new RuntimeError(
-        "REQUEST_FAILED",
-        "Could not reach the server, so the sign-in is still there. Try again later.",
-      );
-    });
+    await revoke(await read(profiles, profile));
     await profiles.secrets.delete(key(profile));
     profiles.store.delete("profile:" + alias);
     return { alias, revoked: true };
