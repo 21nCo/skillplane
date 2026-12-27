@@ -27,6 +27,7 @@ import {
 } from "./instruction-test-helpers.js";
 
 let checkedPaths: string[] | undefined;
+let changedRevision: string | undefined;
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof NodeFs>();
   return {
@@ -34,12 +35,16 @@ vi.mock("node:fs", async (importOriginal) => {
     default: real,
     lstatSync: ((...args: Parameters<typeof real.lstatSync>) => {
       checkedPaths?.push(String(args[0]));
-      return real.lstatSync(...args);
+      const stat = real.lstatSync(...args);
+      if (args[0] === changedRevision && stat && "ctimeNs" in stat)
+        stat.ctimeNs += 1n;
+      return stat;
     }) as typeof real.lstatSync,
   };
 });
 afterEach(() => {
   checkedPaths = undefined;
+  changedRevision = undefined;
 });
 
 const create = claudeInstructionFixtures("skillplane-rollback-");
@@ -109,15 +114,30 @@ describe.skipIf(process.platform === "win32")(
       });
       f.runtime.rollbackInstructions(f.id);
 
-      // The committed write also checks the directories. Stop the trace at
-      // the last checks of the two file paths, which only run before rename.
-      const lastTarget = paths.lastIndexOf(f.claude);
-      expect(paths.slice(lastTarget - 2, lastTarget + 1)).toEqual([
-        dirname(f.claude),
-        generation,
+      // The kept file check follows the target check. The later checks on the
+      // committed write walk the directories again, without checking files.
+      const lastKept = paths.lastIndexOf(generation);
+      expect(paths.slice(lastKept - 2, lastKept + 1)).toEqual([
+        dirname(generation),
         f.claude,
+        generation,
       ]);
     });
+
+    it.each(["target", "kept version"])(
+      "refuses a changed revision of the %s while its inode still matches",
+      async (where) => {
+        const f = fixture();
+        const generation = await updated(f);
+        const before = fileState(f.claude);
+        faultAt(f, "before-swap", () => {
+          changedRevision = where === "target" ? f.claude : generation;
+        });
+
+        expect(() => rollback(f)).toThrow(refusal("PROJECTION_CHANGED"));
+        expect(fileState(f.claude)).toEqual(before);
+      },
+    );
 
     for (const point of ["after-stage", "before-swap"] as const) {
       it.each(kinds)(
@@ -314,6 +334,23 @@ describe.skipIf(process.platform === "win32")(
       },
     );
 
+    it.each(["unrecorded", "different"])(
+      "keeps the copy when the directory matches but the file revision is %s",
+      async (kind) => {
+        const f = fixture();
+        await f.runtime.adoptInstructions(f.project, f.claude);
+        const adoption = requireValue(f.runtime.projections.instructions.adoption(f.id));
+        const saved = requireValue(adoption.original.file);
+        if (kind === "unrecorded") delete adoption.original.file;
+        else saved.ctimeNs = String(BigInt(saved.ctimeNs) - 1n);
+        f.store.set(`instruction-adoption:${f.id}`, adoption);
+
+        expect(uninstall(f).restored).toEqual(adoption.original);
+        expect(readFileSync(adoption.original.path, "utf8")).toBe(original);
+        expect(f.runtime.projections.instructions.adoption(f.id)).toBeUndefined();
+      },
+    );
+
     it("keeps a replacement copy when a draftless adoption is discarded", () => {
       const f = fixture();
       const instructions = f.runtime.projections.instructions;
@@ -355,7 +392,13 @@ describe.skipIf(process.platform === "win32")(
         expect(previous.original.directory).not.toEqual(directory);
         const refreshed = {
           ...previous,
-          original: { ...previous.original, directory },
+          original: {
+            ...previous.original,
+            directory,
+            file: expect.objectContaining({
+              ctimeNs: String(statSync(previous.original.path, { bigint: true }).ctimeNs),
+            }),
+          },
         };
         expect(f.runtime.projections.instructions.adoption(f.id)).toEqual(refreshed);
         expect(readFileSync(refreshed.original.path, "utf8")).toBe(original);

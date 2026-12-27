@@ -16,6 +16,7 @@ import {
   renameSync,
   unlinkSync,
   writeFileSync,
+  type BigIntStats,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, dirname } from "node:path";
@@ -692,6 +693,11 @@ interface FileIdentity {
   dev: string;
   ino: string;
 }
+interface FileRevision extends FileIdentity {
+  ctimeNs: string;
+  mtimeNs: string;
+  size: string;
+}
 type BackupDirectoryIdentity = DirectoryIdentity & { birthtimeNs?: string };
 export type InstructionState =
   | "in-sync"
@@ -710,6 +716,8 @@ export interface InstructionBackup {
   createdAt: string;
   /** The directory where the copy was saved. Absent in older backups. */
   directory?: BackupDirectoryIdentity;
+  /** The saved copy itself. Required before removing it. */
+  file?: FileRevision;
 }
 type BackupWrite = GuardedWrite & { directory: DirectoryIdentity };
 /**
@@ -939,16 +947,33 @@ function assertFile(
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
   return observed;
 }
-/** Checks the planned file again after reads and directory walks. */
-function assertFileIdentity(path: string, expected: FileIdentity | null): void {
+function fileRevision(stat: BigIntStats): FileRevision {
+  return {
+    dev: String(stat.dev),
+    ino: String(stat.ino),
+    ctimeNs: String(stat.ctimeNs),
+    mtimeNs: String(stat.mtimeNs),
+    size: String(stat.size),
+  };
+}
+function sameFileRevision(a: FileRevision, b: FileRevision | null | undefined): boolean {
+  return (
+    b != null &&
+    sameFile(a, b) &&
+    a.ctimeNs === b.ctimeNs &&
+    a.mtimeNs === b.mtimeNs &&
+    a.size === b.size
+  );
+}
+/** Checks for replacements and in-place edits without another digest read. */
+function assertFileRevision(path: string, expected: FileRevision | null): void {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
   if (!stat && !expected) return;
-  if (
-    !stat?.isFile() ||
-    !sameFile({ dev: String(stat.dev), ino: String(stat.ino) }, expected)
-  )
+  if (!stat?.isFile())
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
   assertSingleLink(stat.nlink, path);
+  if (!sameFileRevision(fileRevision(stat), expected))
+    throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
 }
 /** The bytes and mode of a regular, singly linked instructions file. */
 function readInstruction(path: string): { bytes: Buffer; mode: number } {
@@ -1008,7 +1033,7 @@ function readTarget(path: string): { bytes: Buffer; digest: string; mode: number
 function backupDirectory(path: string, id: string): string {
   return join(dirname(path), ".skillplane-projections", "instructions", id, "backup");
 }
-/** Birth time distinguishes directories that reuse a device and inode. */
+/** Records the directory creation time in addition to its device and inode. */
 function backupDirectoryIdentity(
   path: string,
   expected: DirectoryIdentity,
@@ -1024,12 +1049,18 @@ function backupDirectoryIdentity(
     ? { ...directory, birthtimeNs: String(stat.birthtimeNs) }
     : directory;
 }
-/** Removes a backup only from the directory where it was saved. */
-function removeCopy({ path, directory }: InstructionBackup): void {
-  if (!directory?.birthtimeNs) return;
+/** Removes only the verified copy, even if directory creation time was preserved. */
+function removeCopy({ path, digest, directory, file }: InstructionBackup): void {
+  if (!directory?.birthtimeNs || !file?.ctimeNs || file.ctimeNs === "0") return;
   try {
-    const current = backupDirectoryIdentity(dirname(path), directory);
-    if (current.birthtimeNs === directory.birthtimeNs) rmSync(path, { force: true });
+    const parent = dirname(path);
+    if (backupDirectoryIdentity(parent, directory).birthtimeNs !== directory.birthtimeNs)
+      return;
+    assertFile(path, digest, file);
+    if (backupDirectoryIdentity(parent, directory).birthtimeNs !== directory.birthtimeNs)
+      return;
+    assertFileRevision(path, file);
+    rmSync(path, { force: true });
   } catch {
     // A leftover copy is harmless; the next adopt reuses it.
   }
@@ -1719,7 +1750,7 @@ export class InstructionProjections {
     path: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
     guard: BackupWrite,
-  ): InstructionBackup & { directory: BackupDirectoryIdentity } {
+  ): InstructionBackup & { directory: BackupDirectoryIdentity; file: FileRevision } {
     const directory = dirname(guard.temp.path);
     this.fault?.("before-backup");
     guard.check();
@@ -1732,12 +1763,16 @@ export class InstructionProjections {
     syncDirectoryChain(directory, dirname(path));
     // Also check a copy that was already there, or a swap during durability.
     guard.check();
+    const saved = fileRevision(lstatSync(copy, { bigint: true }));
+    assertFile(copy, file.digest, saved);
+    assertFileRevision(copy, saved);
     return {
       path: copy,
       digest: file.digest,
       mode: file.mode,
       createdAt: new Date().toISOString(),
       directory: backupDirectoryIdentity(directory, guard.directory),
+      file: saved,
     };
   }
   /** Reads a candidate for import validation using the same checks as adopt(). */
@@ -1829,14 +1864,19 @@ export class InstructionProjections {
         if (prior) {
           if (
             sameFile(prior.original.directory ?? null, original.directory) &&
-            prior.original.directory?.birthtimeNs === original.directory.birthtimeNs
+            prior.original.directory?.birthtimeNs === original.directory.birthtimeNs &&
+            sameFileRevision(original.file, prior.original.file)
           )
             return { adoption: prior, bytes: file.bytes, created: false };
           // The copy was verified in this directory. Keep the rest of the
           // existing record, including the saved mode and draft identity.
           const adoption = {
             ...prior,
-            original: { ...prior.original, directory: original.directory },
+            original: {
+              ...prior.original,
+              directory: original.directory,
+              file: original.file,
+            },
           };
           this.store.set(`${ADOPTION_PREFIX}${id}`, adoption);
           return { adoption, bytes: file.bytes, created: false };
@@ -1982,7 +2022,12 @@ export class InstructionProjections {
       this.assertRollbackOwner(current, previous);
       const kept = dirname(previous.generation);
       const generationDirectory = presentDirectory(kept);
-      const generationFile = generationDirectory ? identity(previous.generation) : null;
+      const generationStat = generationDirectory
+        ? lstatSync(previous.generation, { bigint: true, throwIfNoEntry: false })
+        : undefined;
+      const generationFile = generationStat?.isFile()
+        ? fileRevision(generationStat)
+        : null;
       const staged = generationDirectory ? observe(previous.generation, true) : null;
       if (
         !generationDirectory ||
@@ -1995,14 +2040,13 @@ export class InstructionProjections {
         );
       const generation = readTarget(previous.generation);
       directoryIdentity(kept, generationDirectory);
-      if (
-        generation.digest !== previous.digest ||
-        !sameFile(identity(previous.generation), generationFile)
-      )
+      if (generation.digest !== previous.digest || !generationFile)
         throw new RuntimeError("PROJECTION_DIVERGED");
+      assertFileRevision(previous.generation, generationFile);
       const parent = dirname(current.path);
       const directory = directoryIdentity(parent);
-      const file = identity(current.path);
+      const targetStat = lstatSync(current.path, { bigint: true, throwIfNoEntry: false });
+      const file = targetStat?.isFile() ? fileRevision(targetStat) : null;
       const observed = observe(current.path, true);
       const edited = this.assertEdit(current, observed, force);
       if (observed.kind === "file" && observed.digest === null)
@@ -2055,12 +2099,10 @@ export class InstructionProjections {
           }
         },
         beforeRename: () => {
-          assertFile(previous.generation, previous.digest, generationFile);
-          assertFile(current.path, planned.digest, planned.file);
-          directoryIdentity(dirname(previous.generation), generationDirectory);
-          directoryIdentity(dirname(current.path), directory);
-          assertFileIdentity(previous.generation, generationFile);
-          assertFileIdentity(current.path, planned.file);
+          // write has checked both directories. Compare against the file
+          // revisions captured before reading either file's bytes.
+          assertFileRevision(current.path, planned.file);
+          assertFileRevision(previous.generation, generationFile);
         },
       });
       return { record, backup };
