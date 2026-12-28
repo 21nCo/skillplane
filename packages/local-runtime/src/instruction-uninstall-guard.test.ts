@@ -19,6 +19,7 @@ import { requireValue, type InstructionRecord, type ProjectionFault } from "./in
 import type * as Files from "./files.js";
 import {
   claudeInstructionFixtures,
+  created as createdFile,
   faultAt,
   managed,
   original,
@@ -74,19 +75,7 @@ async function adopted(f: Fixture): Promise<void> {
 }
 /** A file Skillplane created: uninstall removes it. */
 async function created(f: Fixture): Promise<void> {
-  unlinkSync(f.claude);
-  await f.provider.create({
-    kind: "instructions",
-    slug: "global-agents",
-    name: "Global agents",
-    description: "",
-    tags: [],
-    visibility: "private",
-    instructions: v2,
-    assets: [],
-    idempotencyKey: "create",
-  });
-  await f.runtime.sync(f.project);
+  await createdFile(f, v2);
 }
 
 const uninstall = (f: Fixture, force = false) =>
