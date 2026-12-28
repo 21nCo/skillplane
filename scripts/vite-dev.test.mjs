@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { viteNodeOptions } from "./lib/vite-node-options.mjs";
 
@@ -68,8 +69,12 @@ test("starts workspace Vite with the same Node, arguments, and supported options
   const fixture = viteFixture(
     t,
     `
-    console.log(JSON.stringify({ node: process.execPath, args: process.argv.slice(2), options: process.env.NODE_OPTIONS }));
-    process.exitCode = 23;
+    const { Worker } = require("node:worker_threads");
+    const worker = new Worker('require("node:worker_threads").parentPort.postMessage("ready")', { eval: true });
+    worker.once("message", () => {
+      console.log(JSON.stringify({ node: process.execPath, args: process.argv.slice(2), options: process.env.NODE_OPTIONS }));
+      process.exitCode = 23;
+    });
   `,
   );
   const args = ["dev", "--config", "config with spaces.ts", "--port", "5700"];
@@ -87,6 +92,27 @@ test("starts workspace Vite with the same Node, arguments, and supported options
       ? `--conditions=development ${flag}`
       : "--conditions=development",
   });
+});
+
+test("runs workbench Vite in the Playwright-managed process", (t) => {
+  const fixture = viteFixture(
+    t,
+    `
+    console.log(JSON.stringify({ pid: process.pid, args: process.argv.slice(2), options: process.env.NODE_OPTIONS }));
+    process.exitCode = 23;
+  `,
+  );
+  const args = ["--config", "config with spaces.ts"];
+  const options = viteNodeOptions(fixture.env.NODE_OPTIONS);
+  const result = spawnSync(process.execPath, [starter, "--in-process", ...args], {
+    ...fixture,
+    env: { ...fixture.env, NODE_OPTIONS: options },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 23, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { pid: result.pid, args, options });
 });
 
 test(
@@ -178,5 +204,87 @@ test(
     assert.equal(launcher.kill("SIGKILL"), true);
     assert.equal(String((await stopped)[0]).trim(), "stopped");
     assert.deepEqual(await exited, [null, "SIGKILL"]);
+  },
+);
+
+test(
+  "relays SIGHUP to Vite and its process group",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const descendant = `
+      const keepAlive = setTimeout(() => process.exit(1), 15000);
+      process.on("SIGHUP", () => {
+        clearTimeout(keepAlive);
+        console.log("descendant stopped");
+      });
+      console.log("descendant ready");
+    `;
+    const fixture = viteFixture(
+      t,
+      `
+      const { spawn } = require("node:child_process");
+      spawn(process.execPath, ["-e", ${JSON.stringify(descendant)}], { stdio: "inherit" });
+    `,
+    );
+    const launcher = spawn(process.execPath, [starter], {
+      ...fixture,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = once(launcher, "close");
+    const [ready] = await once(launcher.stdout, "data", {
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(String(ready).trim(), "descendant ready");
+    const stopped = once(launcher.stdout, "data", {
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(launcher.kill("SIGHUP"), true);
+    assert.equal(String((await stopped)[0]).trim(), "descendant stopped");
+    assert.deepEqual(await exited, [129, null]);
+  },
+);
+
+test(
+  "suspends and resumes Vite with the launcher",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const fixture = viteFixture(
+      t,
+      `
+      setTimeout(() => process.exit(1), 15000);
+      process.on("SIGCONT", () => process.exit(24));
+      console.log(process.pid);
+    `,
+    );
+    const launcher = spawn(process.execPath, [starter], {
+      ...fixture,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = once(launcher, "close");
+    const [ready] = await once(launcher.stdout, "data", {
+      signal: AbortSignal.timeout(15_000),
+    });
+    const vitePid = Number(String(ready).trim());
+    assert.ok(Number.isInteger(vitePid) && vitePid > 0);
+    assert.equal(launcher.kill("SIGTSTP"), true);
+    try {
+      const deadline = Date.now() + 5_000;
+      for (const pid of [launcher.pid, vitePid]) {
+        let stopped = false;
+        while (!stopped && Date.now() < deadline) {
+          const status = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
+            encoding: "utf8",
+            timeout: 1_000,
+          });
+          assert.ifError(status.error);
+          stopped = status.stdout.trim().startsWith("T");
+          if (!stopped) await delay(25);
+        }
+        assert.ok(stopped, `Process ${pid} was not suspended`);
+      }
+    } finally {
+      launcher.kill("SIGCONT");
+    }
+    assert.deepEqual(await exited, [24, null]);
   },
 );
