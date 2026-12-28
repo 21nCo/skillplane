@@ -34,7 +34,10 @@ test("system light matches the explicit light palette without a theme attribute"
   await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   await expect(page.locator("html")).not.toHaveAttribute("data-theme");
   const systemLight = await page.screenshot(options);
-  expect(systemLight.equals(chosenLight), "the two light renders match pixel for pixel").toBe(true);
+  expect(
+    systemLight.equals(chosenLight),
+    "the two light renders match pixel for pixel",
+  ).toBe(true);
 });
 
 test("comfortable density and destructive confirmation", async ({ page }) => {
