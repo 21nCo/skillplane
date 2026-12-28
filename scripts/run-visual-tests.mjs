@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { viteNodeOptions } from "./lib/vite-node-options.mjs";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = new URL("../", import.meta.url);
 const args = process.argv.slice(2);
 const filters = args.flatMap((argument, index) =>
   argument === "--filter" && args[index + 1] ? [args[index + 1]] : [],
