@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parse } from "svelte/compiler";
+import { compile, parse } from "svelte/compiler";
+import ts from "typescript";
 
 const root = new URL("../", import.meta.url);
 const components = [
@@ -28,33 +29,28 @@ const migratedSources = [
   ...publicRoutes.map((route) => `app/src/routes/${route}/+page.svelte`),
 ];
 
-// Migrated files need no Phosphor reference of any kind, so every string in the
-// scripts and the template counts, whichever syntax would load it.
-function phosphorReferences(path, source) {
-  const found = [];
-  function visit(node) {
-    if (!node || typeof node !== "object") return;
-    const text = node.type === "TemplateElement" ? node.value.cooked : node.value;
-    if (
-      (node.type === "Literal" || node.type === "TemplateElement") &&
-      /^phosphor-svelte(?:\/|$)/u.test(text)
-    ) {
-      found.push(`${path}: ${text}`);
-    }
-    if (node.type === "ImportExpression" && node.source.type !== "Literal") {
-      found.push(`${path}: dynamic import without a string literal`);
-    }
-    Object.values(node).forEach(visit);
-  }
-  visit(parse(source, { filename: path, modern: true }));
-  return found;
+// TypeScript's import scanner reads the scripts as written, so type-only imports
+// count, and the compiled component, so imports in template expressions count too.
+// Computed specifiers are rejected for every source in icons-complete.test.mjs.
+function phosphorImports(path, source) {
+  const { instance, module } = parse(source, { filename: path, modern: true });
+  const code = [instance, module]
+    .filter(Boolean)
+    .map(({ content }) => source.slice(content.start, content.end));
+  code.push(compile(source, { filename: path }).js.code);
+  const specifiers = code.flatMap((text) =>
+    ts.preProcessFile(text, true, true).importedFiles.map(({ fileName }) => fileName),
+  );
+  return [...new Set(specifiers)]
+    .filter((specifier) => /^phosphor-svelte(?:\/|$)/u.test(specifier))
+    .map((specifier) => `${path}: ${specifier}`);
 }
 
 test("the migrated UI components and public pages have no Phosphor imports", () => {
-  const references = migratedSources.flatMap((path) =>
-    phosphorReferences(path, readFileSync(new URL(path, root), "utf8")),
+  const imports = migratedSources.flatMap((path) =>
+    phosphorImports(path, readFileSync(new URL(path, root), "utf8")),
   );
-  assert.deepEqual(references, []);
+  assert.deepEqual(imports, []);
 });
 
 test("the import check covers scripts and template expressions", () => {
@@ -62,21 +58,23 @@ test("the import check covers scripts and template expressions", () => {
     '<script>import { HorseIcon } from "phosphor-svelte";</script>',
     '<script module>export { HorseIcon } from "phosphor-svelte";</script>',
     '<script lang="ts">import HorseIcon from "phosphor-svelte/lib/HorseIcon";</script>',
+    '<script lang="ts">import type { HorseIcon } from "phosphor-svelte";</script>',
     '<script>const icons = require("phosphor-svelte");</script>',
     '{#await import("phosphor-svelte")}{/await}',
     "{#await import(`phosphor-svelte`)}{/await}",
-    '{#await import("phosphor-" + "svelte")}{/await}',
     '<button onclick={() => import("phosphor-svelte/lib/HorseIcon")}>Load</button>',
   ]) {
-    assert.notDeepEqual(phosphorReferences("Example.svelte", source), [], source);
+    assert.notDeepEqual(phosphorImports("Example.svelte", source), [], source);
   }
   const unrelated = `<script>
     // import "phosphor-svelte";
     import Icon from "@skillplane/ui/icons";
+    const name = "phosphor-svelte";
   </script>
   <p>phosphor-svelte</p>
-  {#await import("./unrelated")}{/await}`;
-  assert.deepEqual(phosphorReferences("Example.svelte", unrelated), []);
+  {#await import("./unrelated")}{/await}
+  {#await import(\`./unrelated\`)}{/await}`;
+  assert.deepEqual(phosphorImports("Example.svelte", unrelated), []);
 });
 
 test("the IconFn sprite and generated sources are current", () => {
