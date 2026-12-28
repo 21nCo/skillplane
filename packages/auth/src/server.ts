@@ -23,7 +23,10 @@ import { createAuthApplication } from "./app.js";
 import type { OtpRateLimiter } from "./rate-limit.js";
 import { AUTH_COOKIE_CONFIG } from "./session.js";
 import type { TurnstileVerifier } from "./turnstile.js";
-import { copyOAuthEventsBeforeDeletion } from "./oauth-audit.js";
+import {
+  copyOAuthEventsBeforeDeletion,
+  withEventsCopiedBeforeErasure,
+} from "./oauth-audit.js";
 import { createOtpPolicyHook } from "./otp-policy.js";
 import {
   SERVICE_PRINCIPAL_API_KEY_PREFIX,
@@ -135,12 +138,14 @@ export function createSkillplaneAuthServer(
     namespace: "authfn",
     scopes: apiKeyScopes,
   } as const;
-  const oauthRuntime = createOAuthRuntime({
-    database: input.database,
-    config: input.oauth,
-    ...(input.now ? { now: input.now } : {}),
-    emit,
-  });
+  const oauthRuntime = withEventsCopiedBeforeErasure(
+    createOAuthRuntime({
+      database: input.database,
+      config: input.oauth,
+      ...(input.now ? { now: input.now } : {}),
+      emit,
+    }),
+  );
   const oauth = createSkillplaneOAuth(oauthRuntime, (request) =>
     authfnServer.router.handle(request),
   );
@@ -179,7 +184,7 @@ export function createSkillplaneAuthServer(
       },
     } satisfies MultiRegionPluginRuntimeConfig);
   const serverConfig = {
-    database: input.database.adapter,
+    database: oauthRuntime.store.database,
     environment: authFnMultiRegionEnvironment(multiRegion),
     pluginRuntime: {
       emailOtp: {

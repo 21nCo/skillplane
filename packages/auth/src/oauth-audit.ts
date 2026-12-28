@@ -153,7 +153,10 @@ async function auditId(
   return `audit:${event.id}`;
 }
 
-/** Whether a disconnect has stored its event while its tokens still work. */
+/**
+ * Whether a disconnect has stored its event while its tokens still work. Those of
+ * a deleted user never do.
+ */
 async function isUnfinishedDisconnect(
   runtime: OAuthRuntime,
   event: OAuthLifecycleEvent,
@@ -164,6 +167,7 @@ async function isUnfinishedDisconnect(
        FROM authfn_oauth_provider_grants
       WHERE user_id = $1 AND client_id = $2 AND resource = $3 AND created_at <= $4
         AND revoked_at IS NULL
+        AND EXISTS (SELECT 1 FROM authfn_users WHERE id = $1)
       LIMIT 1`,
     [event.userId, event.clientId, event.resource, event.occurredAt],
   );
@@ -261,6 +265,38 @@ export async function copyOAuthEventsBeforeDeletion(
       { status: 503, retryable: true },
     );
   }
+}
+
+/**
+ * Copies a deleted user's remaining events before the provider erases them: those
+ * stored after `copyOAuthEventsBeforeDeletion`, while the user still existed. The
+ * provider erases a user after the account deletion, and also from a request that
+ * finds its user gone, which runs no hook. Both begin by deleting the user's
+ * grants, so the copy belongs there. When it fails nothing is erased, and the
+ * events stay stored for the next copy.
+ */
+export function withEventsCopiedBeforeErasure(runtime: OAuthRuntime): OAuthRuntime {
+  const { database } = runtime.store;
+  const deleteMany: typeof database.deleteMany = async (query) => {
+    const owner =
+      query.model === "oauth_provider_grants"
+        ? query.where.find(({ field }) => field === "userId")
+        : undefined;
+    if (typeof owner?.value === "string") {
+      await copyOAuthLifecycleEvents(runtime, owner.value);
+    }
+    return database.deleteMany(query);
+  };
+  return {
+    ...runtime,
+    store: {
+      ...runtime.store,
+      database: new Proxy(database, {
+        get: (target, key) =>
+          key === "deleteMany" ? deleteMany : (Reflect.get(target, key) as unknown),
+      }),
+    },
+  };
 }
 
 /**

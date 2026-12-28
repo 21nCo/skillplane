@@ -378,6 +378,37 @@ describe("OAuth connection listing and revocation", () => {
     expect(await revocationAudits(consentId)).toHaveLength(1);
   });
 
+  /** Makes every write to the audit ledger fail until the result is called. */
+  function takeLedgerDown(): () => void {
+    const { pool } = environment.services.database;
+    const query = pool.query.bind(pool) as (...input: unknown[]) => unknown;
+    const spy = vi
+      .spyOn(pool, "query")
+      .mockImplementation(((...input: unknown[]) =>
+        String(input[0]).includes("INSERT INTO control_plane_audit_events")
+          ? Promise.reject(new Error("audit ledger unavailable"))
+          : query(...input)) as never);
+    return () => spy.mockRestore();
+  }
+
+  async function whileLedgerIsDown<T>(operation: () => Promise<T>): Promise<T> {
+    const restore = takeLedgerDown();
+    try {
+      return await operation();
+    } finally {
+      restore();
+    }
+  }
+
+  function deleteAccountOf(as: OAuthTestUser): Promise<Response> {
+    return environment.app.fetch(
+      new Request(`${OAUTH_ISSUER}/auth/account`, {
+        method: "DELETE",
+        headers: { cookie: as.cookie, [AUTH_CSRF_HEADER]: as.csrfToken },
+      }),
+    );
+  }
+
   describe("deleting an account with an event that was not copied", () => {
     const suffix = `oauth-deletion-${crypto.randomUUID().slice(0, 8)}`;
     let fixture: TenantFixture;
@@ -395,29 +426,7 @@ describe("OAuth connection listing and revocation", () => {
 
     afterAll(() => purgeTenantFixture(environment.databaseUrl, suffix));
 
-    async function whileLedgerIsDown<T>(operation: () => Promise<T>): Promise<T> {
-      const { pool } = environment.services.database;
-      const query = pool.query.bind(pool) as (...input: unknown[]) => unknown;
-      const spy = vi
-        .spyOn(pool, "query")
-        .mockImplementation(((...input: unknown[]) =>
-          String(input[0]).includes("INSERT INTO control_plane_audit_events")
-            ? Promise.reject(new Error("audit ledger unavailable"))
-            : query(...input)) as never);
-      try {
-        return await operation();
-      } finally {
-        spy.mockRestore();
-      }
-    }
-
-    const deleteAccount = () =>
-      environment.app.fetch(
-        new Request(`${OAUTH_ISSUER}/auth/account`, {
-          method: "DELETE",
-          headers: { cookie: user.cookie, [AUTH_CSRF_HEADER]: user.csrfToken },
-        }),
-      );
+    const deleteAccount = () => deleteAccountOf(user);
 
     async function rows(sql: string): Promise<number> {
       const { pool } = environment.services.database;
@@ -475,6 +484,191 @@ describe("OAuth connection listing and revocation", () => {
         liveGrants: 0,
         tokens: 0,
       });
+    });
+  });
+
+  describe("deleting an account with an event stored after the first copy", () => {
+    const suffixes: string[] = [];
+
+    afterAll(async () => {
+      for (const suffix of suffixes) {
+        await purgeTenantFixture(environment.databaseUrl, suffix);
+      }
+    });
+
+    /** A user with one connection, whose approval is already in the ledger. */
+    async function connectedUser() {
+      const suffix = `oauth-late-${crypto.randomUUID().slice(0, 8)}`;
+      suffixes.push(suffix);
+      const fixture = await seedTenantFixture(environment.databaseUrl, suffix);
+      const { userId, workspaceId } = fixture;
+      const user = { cookie: sessionCookie(fixture), csrfToken: fixture.csrfToken };
+      const client = await environment.registerClient({
+        name: "Late Event Agent",
+        network: "203.0.113.8",
+      });
+      let { refresh_token: token } = await connect(client, user);
+      const { pool } = environment.services.database;
+      return {
+        userId,
+        workspaceId,
+        client,
+        deleteAccount: () => deleteAccountOf(user),
+        refresh: () => refresh(client, token),
+        /** A refresh that hands out tokens and whose event is still waiting. */
+        async refreshUnrecorded() {
+          const response = await whileLedgerIsDown(() => refresh(client, token));
+          expect(response.status, await response.clone().text()).toBe(200);
+          token = ((await response.json()) as TokenPair).refresh_token;
+        },
+        async events() {
+          const stored = await pool.query(
+            "SELECT 1 FROM authfn_oauth_provider_events WHERE user_id = $1",
+            [userId],
+          );
+          return stored.rows.length;
+        },
+        async ledger() {
+          const written = await pool.query<{ row: unknown[] }>(
+            `SELECT jsonb_build_array(event_type, workspace_id, metadata->'scopes') AS row
+               FROM control_plane_audit_events
+              WHERE user_id = $1
+              ORDER BY occurred_at, event_type`,
+            [userId],
+          );
+          return written.rows.map(({ row }) => row);
+        },
+      };
+    }
+
+    /** Runs `step` in place of the deletion of the user row, after the first copy. */
+    async function atUserDeletion(
+      step: (remove: () => Promise<number>) => Promise<number>,
+      operation: () => Promise<Response>,
+    ): Promise<Response> {
+      const { adapter } = environment.services.database;
+      const remove = adapter.deleteMany.bind(adapter);
+      const spy = vi
+        .spyOn(adapter, "deleteMany")
+        .mockImplementation((query) =>
+          query.model === "users" ? step(() => remove(query)) : remove(query),
+        );
+      try {
+        return await operation();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    const scopes = ["skills:read"];
+
+    it("records it once, also when the deletion is repeated after an error", async () => {
+      const user = await connectedUser();
+      const { pool } = environment.services.database;
+      const session = await pool.query<{ row: unknown }>(
+        "SELECT to_jsonb(s) AS row FROM authfn_sessions s WHERE user_id = $1",
+        [user.userId],
+      );
+      const failed = await atUserDeletion(async () => {
+        await user.refreshUnrecorded();
+        throw new Error("database unavailable");
+      }, user.deleteAccount);
+      expect(failed.status).toBe(500);
+      expect(await user.events()).toBe(1);
+
+      // The failed deletion ended the session, so the user signs in again.
+      await pool.query(
+        `INSERT INTO authfn_sessions
+         SELECT * FROM jsonb_populate_record(NULL::authfn_sessions, $1)`,
+        [session.rows[0]?.row],
+      );
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        return remove();
+      }, user.deleteAccount);
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+
+      // The last row has its scopes, so nothing was erased before it was written.
+      // Its user had left every workspace by then.
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
+      expect(await user.events()).toBe(0);
+    });
+
+    it("records it when the deletion reports an error although the user is gone", async () => {
+      const user = await connectedUser();
+      const failed = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        await remove();
+        throw new Error("connection lost");
+      }, user.deleteAccount);
+      expect(failed.status).toBe(500);
+      expect((await user.deleteAccount()).status).toBe(401);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
+      expect(await user.events()).toBe(0);
+    });
+
+    it("keeps it for a later copy when it cannot be recorded", async () => {
+      const user = await connectedUser();
+      let restore: (() => void) | undefined;
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        // A disconnect that stopped before it revoked the tokens.
+        await environment.services.database.pool.query(
+          `INSERT INTO authfn_oauth_provider_events
+             (id, kind, user_id, client_id, resource, witness_model, witness_id,
+              witness_field, claim_id, occurred_at, committed_at, created_at)
+           SELECT 'oev_' || id, 'oauth.consent.revoked', user_id, client_id, resource,
+                  '', '', 'writer', id, now(), now(), now()
+             FROM authfn_oauth_provider_grants WHERE user_id = $1`,
+          [user.userId],
+        );
+        restore = takeLedgerDown();
+        return remove();
+      }, user.deleteAccount).finally(() => restore?.());
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await user.events()).toBe(2);
+      expect(await user.ledger()).toHaveLength(1);
+
+      // Any OAuth request copies the events that are waiting.
+      expect((await user.refresh()).status).toBe(400);
+      expect(await user.events()).toBe(0);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+        ["oauth.consent.revoked", null, null],
+      ]);
+    });
+
+    it("records it when a refused refresh erases the deleted user first", async () => {
+      const user = await connectedUser();
+      const { adapter } = environment.services.database;
+      const create = adapter.create.bind(adapter);
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        let removed: number | undefined;
+        const spy = vi.spyOn(adapter, "create").mockImplementation((async (
+          query: Parameters<typeof create>[0],
+        ) => {
+          removed ??= await remove();
+          return create(query);
+        }) as typeof adapter.create);
+        const refused = await user.refresh().finally(() => spy.mockRestore());
+        expect(refused.status).toBe(400);
+        expect(await user.events()).toBe(0);
+        return removed ?? 0;
+      }, user.deleteAccount);
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
     });
   });
 
