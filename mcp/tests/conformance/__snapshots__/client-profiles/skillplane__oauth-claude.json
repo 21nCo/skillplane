@@ -5,7 +5,7 @@
     "id": "skillplane/oauth-claude",
     "version": "1"
   },
-  "catalogHash": "ef412905325cdb4e240968eba8e66175f383307454b81e80069b68624a017a96",
+  "catalogHash": "c71d1b4666275edd4d0084e0fe5d180e4fa785a15bf073e3b895b73edf9466d1",
   "tools": [
     {
       "name": "context_archive",
@@ -189,7 +189,7 @@
     },
     {
       "name": "skill_amend",
-      "hash": "1eeaec40f0b4099f2ca27f4178961a08f2156283dcf3b1ffc119e07bbb197e94",
+      "hash": "bcf6b35d1246a0fb32ed5f31b3d51519504ad98e0c4dbb5fa013fd6affb3a9dd",
       "inputProperties": [
         "skillId",
         "baseVersionId",
@@ -671,5 +671,5 @@
       "outputSchema": true
     }
   ],
-  "catalogBytes": 171391
+  "catalogBytes": 171525
 }
