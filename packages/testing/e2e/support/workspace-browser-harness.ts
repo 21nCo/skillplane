@@ -322,7 +322,8 @@ export async function startWorkspaceBrowserHarness(
       const versionId = `skill-version:${suffix}`;
       const days = [0, 1, 2].map((offset) => {
         const value = new Date(Date.now() - offset * 86_400_000);
-        value.setUTCHours(12, 0, 0, 0);
+        // The audit screenshots hide the timestamp text, but it still takes up space.
+        value.setUTCHours(7, 41, 0, 0);
         return value;
       });
       for (let index = 0; index < 12; index += 1) {
@@ -367,7 +368,7 @@ export async function startWorkspaceBrowserHarness(
         });
       }
       const amendmentAt = new Date((days[0] as Date).getTime());
-      amendmentAt.setUTCMinutes(1);
+      amendmentAt.setUTCMinutes(amendmentAt.getUTCMinutes() + 1);
       await writeAuditEvent(services.database.pool, {
         id: `audit:browser-observability:amendment:${suffix}`,
         workspaceId: fixture.workspaceId,
@@ -408,6 +409,10 @@ export async function startWorkspaceBrowserHarness(
           workspaceId: fixture.workspaceId,
         });
       }
+      await services.database.pool.query(
+        "UPDATE analytics_rollup_runs SET completed_at = $2 WHERE workspace_id = $1",
+        [fixture.workspaceId, "2026-12-01T12:00:00Z"],
+      );
     },
     async deleteOAuthClient(clientId) {
       await services.database.pool.query(

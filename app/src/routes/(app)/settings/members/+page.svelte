@@ -216,9 +216,14 @@
     <div class="notice" role="status">
       <CheckCircle size={17} weight="fill" aria-hidden="true" />
       {notice}
-      <button type="button" aria-label="Dismiss message" onclick={() => (notice = null)}
-        ><X size={14} weight="bold" aria-hidden="true" /></button
+      <IconButton
+        class="notice-dismiss"
+        label="Dismiss message"
+        size="sm"
+        onclick={() => (notice = null)}
       >
+        <X weight="bold" />
+      </IconButton>
     </div>
   {/if}
 
@@ -457,10 +462,6 @@
     font-size: 0.75rem;
   }
 
-  button {
-    cursor: pointer;
-  }
-
   .notice {
     gap: 0.5rem;
     margin-bottom: 1rem;
@@ -472,12 +473,8 @@
     font-size: 0.77rem;
   }
 
-  .notice button {
-    display: grid;
+  .notice :global(.notice-dismiss) {
     margin-left: auto;
-    border: 0;
-    background: transparent;
-    color: inherit;
   }
 
   .invite-card,

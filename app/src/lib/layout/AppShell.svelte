@@ -5,6 +5,7 @@
   import {
     CommandMenu,
     ErrorState,
+    IconButton,
     Skeleton,
     applyAppearance,
     isTheme,
@@ -141,12 +142,14 @@
       onClose={() => (navigationOpen = false)}
     />
     {#if navigationOpen}
-      <button
+      {#snippet scrimContent()}{/snippet}
+      <IconButton
         class="scrim"
-        type="button"
-        aria-label="Close navigation"
+        label="Close navigation"
+        title=""
         onclick={() => (navigationOpen = false)}
-      ></button>
+        children={scrimContent}
+      />
     {/if}
     <div class="content" inert={navigationOpen ? true : undefined}>
       <Topbar
@@ -198,7 +201,7 @@
     min-width: 0;
   }
 
-  .scrim {
+  .shell :global(.scrim) {
     display: none;
   }
 
@@ -207,14 +210,21 @@
       display: block;
     }
 
-    .scrim {
+    .shell :global(.scrim) {
       position: fixed;
       z-index: 25;
       inset: 0;
       display: block;
+      width: 100%;
+      height: 100%;
       border: 0;
+      border-radius: 0;
+      padding: 0;
       background: var(--sp-color-overlay);
-      cursor: pointer;
+    }
+
+    .shell :global(.scrim:hover) {
+      background: var(--sp-color-overlay);
     }
   }
 </style>
