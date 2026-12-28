@@ -170,6 +170,9 @@ export interface StagedFile {
   digest: string;
   linked?: FileRevision & { birthtimeNs: string; links: string };
 }
+/** A copy may fail before the complete contents can be recorded. */
+export type StagedTemp = StagedFile | { file: FileIdentity; digest?: never; linked?: never };
+
 export function linkedRevision(stat: BigIntStats): NonNullable<StagedFile["linked"]> {
   return {
     ...fileRevision(stat),
@@ -182,7 +185,7 @@ export interface AtomicWriteTemp {
   path: string;
   /** True once exclusive creation succeeds, until the rename consumes it. */
   pending: boolean;
-  staged?: StagedFile;
+  staged?: StagedTemp;
 }
 
 export interface GuardedWrite {
@@ -247,9 +250,10 @@ export function writeAtomic(
       pending = true;
       if (guard) {
         guard.temp.pending = true;
-        guard.temp.staged = { file: staged, digest: `sha256:${hash(data)}` };
+        guard.temp.staged = { file: staged };
       }
       writeFileSync(fd, data);
+      if (guard) guard.temp.staged = { file: staged, digest: `sha256:${hash(data)}` };
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -260,7 +264,8 @@ export function writeAtomic(
     if (source) {
       guard?.check();
       linked = fileRevision(source);
-      if (guard?.temp.staged) guard.temp.staged.linked = linkedRevision(source);
+      if (guard?.temp.staged?.digest !== undefined)
+        guard.temp.staged.linked = linkedRevision(source);
       throw new RuntimeError("UNSAFE_FILE");
     }
     pending = false;

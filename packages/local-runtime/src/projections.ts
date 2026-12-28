@@ -49,6 +49,7 @@ import {
   type FileRevision,
   type GuardedWrite,
   type StagedFile,
+  type StagedTemp,
 } from "./files.js";
 import {
   RuntimeError,
@@ -659,7 +660,7 @@ type InstructionHistory = InstructionRecord & { sequence?: number };
 interface InstructionCleanup {
   temp: string;
   directory?: DirectoryIdentity;
-  staged?: StagedFile;
+  staged?: StagedTemp;
   /** When the entry was retired. Recovery adds it to entries stored without it. */
   retiredAt?: string;
   writer?: { pid: number; startedAt: string };
@@ -1168,15 +1169,15 @@ function setMode(path: string, mode: number, expected?: FileIdentity | null): vo
   }
 }
 /**
- * Whether the journaled write's rename landed: its staged temp file is gone
- * and the target is that file. Matching bytes alone are not proof, since a
+ * Whether the journaled write's rename landed: the temp name no longer points
+ * to the staged inode and the target does. Matching bytes alone are not proof, since a
  * user may have written the planned content themselves. A failed read throws.
  */
 function installed(journal: InstructionJournal): boolean {
   const { file } = journal;
   return (
     !!file &&
-    !renameSource(journal.temp) &&
+    !renameSource(journal.temp, file) &&
     sameFile(identity(journal.record.path, true), file)
   );
 }
@@ -1834,8 +1835,8 @@ export class InstructionProjections {
    * Unlinks a retired temp file, then forgets it. An unlink that fails keeps
    * the cleanup entry for the next recover() and never fails the caller: the
    * entry is not project-scoped, so throwing would stop every sync, resolve
-   * and doctor that shares the store. A file that is no longer the prepared
-   * one stays without an entry, and the command that prepared it is refused.
+   * and doctor that shares the store. A replaced file is left alone. A linked
+   * staged file whose revision is uncertain keeps its entry for retry.
    */
   private discard(
     cleanupKey: string,
@@ -1863,22 +1864,29 @@ export class InstructionProjections {
       if (prepared?.file && lstatSync(temp, { throwIfNoEntry: false }))
         assertWritten(prepared);
       if (staged?.linked) {
-        let revision: FileRevision;
+        let revision: FileRevision | null;
         directoryAway = true;
         try {
-          if (!renameSource(temp, staged.file))
-            throw new RuntimeError("PROJECTION_CHANGED");
-          revision = assertLinkedTemp(temp, staged, staged.linked);
+          revision = renameSource(temp, staged.file)
+            ? assertLinkedTemp(temp, staged, staged.linked)
+            : null;
         } finally {
           directoryIdentity(parent, found);
           directoryAway = false;
+        }
+        if (!revision) {
+          this.store.delete(cleanupKey);
+          return;
         }
         assertFileRevision(temp, revision, false);
       } else if (staged) {
         const revision = revisionAt(temp);
         directoryAway = true;
         try {
-          assertWritten({ path: temp, ...staged }, true);
+          if (staged.digest !== undefined)
+            assertWritten({ path: temp, file: staged.file, digest: staged.digest }, true);
+          else if (!sameFile(revision, staged.file))
+            throw new RuntimeError("PROJECTION_CHANGED");
         } finally {
           directoryIdentity(parent, found);
           directoryAway = false;
@@ -1888,11 +1896,11 @@ export class InstructionProjections {
       }
       rmSync(temp, { force: true });
     } catch (error) {
-      // A consumed or replaced staged file needs no further cleanup.
-      if (!(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED") {
+      if (staged?.linked || !(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED") {
         this.keepCleanup(cleanupKey, directoryAway && confirmedLoss(error));
         return;
       }
+      // A consumed or replaced staged file needs no further cleanup.
       this.store.delete(cleanupKey);
       if (!staged) throw error;
       return;
@@ -2798,7 +2806,7 @@ export class InstructionProjections {
           // or kept is at the path: matching bytes alone may be a hand-edit.
           const landed = () => {
             assertDirectory(parent, directory);
-            if (marker.restore !== null && renameSource(current.temp)) return false;
+            if (marker.restore !== null && renameSource(current.temp, current.file)) return false;
             const observed = observeLinked(marker.path, current.file);
             return marker.restore === null
               ? observed.kind === "absent"
