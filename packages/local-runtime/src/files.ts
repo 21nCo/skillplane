@@ -242,7 +242,8 @@ export function writeAtomic(
       0o600,
     );
     try {
-      staged = fileRevision(fstatSync(fd, { bigint: true }));
+      const stat = fstatSync(fd, { bigint: true });
+      staged = { dev: String(stat.dev), ino: String(stat.ino) };
       pending = true;
       if (guard) {
         guard.temp.pending = true;
