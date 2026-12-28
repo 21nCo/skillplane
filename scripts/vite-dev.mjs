@@ -21,10 +21,14 @@ function relayTerminalInput(child) {
   const followForegroundJob = () => {
     pause();
     if (child.stdin.destroyed || input.destroyed) return;
-    const status = spawnSync("ps", ["-o", "pgid=,tpgid=", "-p", String(process.pid)], {
-      encoding: "utf8",
-      timeout: 1_000,
-    });
+    const status = spawnSync(
+      "/bin/ps",
+      ["-o", "pgid=,tpgid=", "-p", String(process.pid)],
+      {
+        encoding: "utf8",
+        timeout: 1_000,
+      },
+    );
     if (status.status !== 0) return;
     const [group, foreground] = status.stdout.trim().split(/\s+/).map(Number);
     if (group === foreground && group > 0) {
@@ -42,58 +46,123 @@ function relayTerminalInput(child) {
   return { pause, followForegroundJob };
 }
 
-function startVite(vite) {
-  const hasProcessGroup = process.platform !== "win32";
-  const hasTerminal = hasProcessGroup && isatty(0);
-  const interactive = hasTerminal && !process.env.CI;
+function forkVite(vite, args, nodeOptions, interactive) {
   const preload = new URL(import.meta.url);
   if (interactive) preload.searchParams.set("terminal", "1");
-  const child = fork(vite, process.argv.slice(2), {
-    env: { ...process.env, NODE_OPTIONS: viteNodeOptions(process.env.NODE_OPTIONS) },
+  return fork(vite, args, {
+    env: { ...process.env, NODE_OPTIONS: nodeOptions },
     execArgv: ["--import", preload.href],
-    // A signal to the launcher's process group reaches Vite only through this relay.
-    detached: hasProcessGroup,
-    stdio: [
-      interactive ? "pipe" : hasTerminal ? "ignore" : "inherit",
-      "inherit",
-      "inherit",
-      "ipc",
-    ],
+    detached: process.platform !== "win32",
+    stdio: ["inherit", "inherit", "inherit", "ipc"],
   });
-  const terminal = interactive && child.stdin ? relayTerminalInput(child) : undefined;
+}
 
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.on(signal, () => child.kill(signal));
+function sendIfConnected(peer, message) {
+  if (peer.connected) {
+    peer.send(message, () => {
+      // The peer can exit before the message is written.
+    });
   }
+}
 
-  if (hasProcessGroup) {
-    const signalGroup = (signal) => {
-      if (child.pid === undefined || child.exitCode !== null || child.signalCode)
-        return;
-      try {
-        process.kill(-child.pid, signal);
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-      }
-    };
-    process.on("SIGHUP", () => {
-      terminal?.pause();
-      signalGroup("SIGHUP");
-    });
-    process.on("SIGTSTP", () => {
-      terminal?.pause();
-      // An orphaned process group ignores terminal stop signals with default handlers.
-      signalGroup("SIGSTOP");
-      process.kill(process.pid, "SIGSTOP");
-    });
-    process.on("SIGCONT", () => {
+function superviseVite({ vite, args, nodeOptions, interactive }) {
+  // This process stays runnable while the shell's job and Vite are both stopped.
+  const child = forkVite(vite, args, nodeOptions, interactive);
+  const signalGroup = (signal) => {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode) return;
+    try {
+      process.kill(-child.pid, signal);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  };
+  let suspended = false;
+  let stopping = false;
+  const stop = (signal) => {
+    if (!stopping) {
+      stopping = true;
+      signalGroup(signal);
+    }
+    if (suspended) {
+      suspended = false;
       signalGroup("SIGCONT");
-      terminal?.followForegroundJob();
+    }
+  };
+  const launcherExited = () => stop("SIGTERM");
+  process.once("disconnect", launcherExited);
+  if (!process.connected) launcherExited();
+  process.on("message", (signal) => {
+    if (signal === "SIGSTOP" || signal === "SIGCONT") {
+      if (stopping) return;
+      signalGroup(signal);
+      suspended = signal === "SIGSTOP";
+      if (suspended) sendIfConnected(process, "stopped");
+    } else {
+      stop(signal);
+    }
+  });
+  inheritExitStatus(child);
+  child.once("close", () => {
+    if (process.connected) process.disconnect();
+  });
+}
+
+function startVite(vite) {
+  const args = process.argv.slice(2);
+  const nodeOptions = viteNodeOptions(process.env.NODE_OPTIONS);
+  if (process.platform === "win32") {
+    const child = forkVite(vite, args, nodeOptions, false);
+    process.on("SIGINT", () => {
+      // The shared console already delivers Ctrl+C to Vite.
     });
-  } else {
-    process.on("SIGHUP", () => child.kill("SIGHUP"));
+    for (const signal of ["SIGTERM", "SIGHUP"]) {
+      process.on(signal, () => child.kill(signal));
+    }
+    inheritExitStatus(child);
+    return;
   }
 
+  const hasTerminal = isatty(0);
+  const interactive = hasTerminal && !process.env.CI;
+  let stdin = "inherit";
+  if (interactive) stdin = "pipe";
+  else if (hasTerminal) stdin = "ignore";
+  const supervisor = fork(import.meta.filename, ["--supervise-vite"], {
+    // The launcher and Vite handle user options. The supervisor only forwards signals.
+    env: { ...process.env, NODE_OPTIONS: "" },
+    execArgv: [],
+    detached: true,
+    stdio: [stdin, "inherit", "inherit", "ipc"],
+  });
+  inheritExitStatus(supervisor);
+  sendIfConnected(supervisor, { vite, args, nodeOptions, interactive });
+  const terminal =
+    interactive && supervisor.stdin ? relayTerminalInput(supervisor) : undefined;
+  let suspending = false;
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.on(signal, () => {
+      suspending = false;
+      terminal?.pause();
+      sendIfConnected(supervisor, signal);
+    });
+  }
+  process.on("SIGTSTP", () => {
+    terminal?.pause();
+    suspending = true;
+    // An orphaned process group ignores terminal stop signals with default handlers.
+    sendIfConnected(supervisor, "SIGSTOP");
+  });
+  supervisor.on("message", (message) => {
+    if (message === "stopped" && suspending) process.kill(process.pid, "SIGSTOP");
+  });
+  process.on("SIGCONT", () => {
+    suspending = false;
+    sendIfConnected(supervisor, "SIGCONT");
+    terminal?.followForegroundJob();
+  });
+}
+
+function inheritExitStatus(child) {
   child.on("error", (error) => {
     console.error(error.message);
     process.exitCode = 1;
@@ -103,11 +172,14 @@ function startVite(vite) {
   });
 }
 
-if (
+const isEntry =
   isMainThread &&
   process.argv[1] &&
-  realpathSync(process.argv[1]) === import.meta.filename
-) {
+  realpathSync(process.argv[1]) === import.meta.filename;
+
+if (isEntry && process.argv[2] === "--supervise-vite" && process.send) {
+  process.once("message", superviseVite);
+} else if (isEntry) {
   const requireFromWorkspace = createRequire(resolve("package.json"));
   const vite = resolve(
     dirname(requireFromWorkspace.resolve("vite/package.json")),
@@ -125,7 +197,7 @@ if (
   if (new URL(import.meta.url).searchParams.has("terminal")) {
     process.stdin.isTTY = true;
   }
-  // Shut Vite down if a supervisor kills the launcher before it can relay a signal.
+  // Shut Vite down if its parent disappears before it can relay a signal.
   if (!process.connected) process.exit(128 + constants.signals.SIGTERM);
   process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
   process.channel.unref();

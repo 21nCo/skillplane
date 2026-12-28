@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -136,6 +136,22 @@ test("starts the inspector only in the Vite process for the app dev command", (t
   assert.equal(result.stderr.match(/Debugger listening/g)?.length, 1, result.stderr);
 });
 
+function launchVite(fixture, { detached = false } = {}) {
+  const launcher = spawn(process.execPath, [starter], {
+    ...fixture,
+    detached,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const exited = once(launcher, "close");
+  const nextOutput = async () => {
+    const [output] = await once(launcher.stdout, "data", {
+      signal: AbortSignal.timeout(15_000),
+    });
+    return String(output).trim();
+  };
+  return { launcher, exited, nextOutput };
+}
+
 test(
   "forwards SIGTERM to Vite and waits for its exit code",
   { skip: process.platform === "win32" },
@@ -151,15 +167,8 @@ test(
     console.log("ready");
   `,
     );
-    const launcher = spawn(process.execPath, [starter], {
-      ...fixture,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const exited = once(launcher, "close");
-    const [ready] = await once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    assert.equal(String(ready).trim(), "ready");
+    const { launcher, exited, nextOutput } = launchVite(fixture);
+    assert.equal(await nextOutput(), "ready");
     assert.equal(launcher.kill("SIGTERM"), true);
     assert.deepEqual(await exited, [24, null]);
   },
@@ -180,16 +189,8 @@ test(
     console.log("ready");
   `,
     );
-    const launcher = spawn(process.execPath, [starter], {
-      ...fixture,
-      detached: true,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const exited = once(launcher, "close");
-    const [ready] = await once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    assert.equal(String(ready).trim(), "ready");
+    const { launcher, exited, nextOutput } = launchVite(fixture, { detached: true });
+    assert.equal(await nextOutput(), "ready");
     process.kill(-launcher.pid, "SIGTERM");
     assert.deepEqual(await exited, [24, null]);
   },
@@ -210,60 +211,62 @@ test(
     console.log("ready");
   `,
     );
-    const launcher = spawn(process.execPath, [starter], {
-      ...fixture,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const exited = once(launcher, "close");
-    const [ready] = await once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    assert.equal(String(ready).trim(), "ready");
-    const stopped = once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
+    const { launcher, exited, nextOutput } = launchVite(fixture);
+    assert.equal(await nextOutput(), "ready");
+    const stopped = nextOutput();
     assert.equal(launcher.kill("SIGKILL"), true);
-    assert.equal(String((await stopped)[0]).trim(), "stopped");
+    assert.equal(await stopped, "stopped");
     assert.deepEqual(await exited, [null, "SIGKILL"]);
   },
 );
 
 test(
-  "relays SIGHUP to Vite and its process group",
+  "relays stop signals to Vite and its process group",
   { skip: process.platform === "win32" },
   async (t) => {
-    const descendant = `
+    for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+      const descendant = `
       const keepAlive = setTimeout(() => process.exit(1), 15000);
-      process.on("SIGHUP", () => {
+      process.on("${signal}", () => {
         clearTimeout(keepAlive);
         console.log("descendant stopped");
       });
       console.log("descendant ready");
     `;
-    const fixture = viteFixture(
-      t,
-      `
+      const fixture = viteFixture(
+        t,
+        `
       const { spawn } = require("node:child_process");
       spawn(process.execPath, ["-e", ${JSON.stringify(descendant)}], { stdio: "inherit" });
     `,
-    );
-    const launcher = spawn(process.execPath, [starter], {
-      ...fixture,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const exited = once(launcher, "close");
-    const [ready] = await once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    assert.equal(String(ready).trim(), "descendant ready");
-    const stopped = once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    assert.equal(launcher.kill("SIGHUP"), true);
-    assert.equal(String((await stopped)[0]).trim(), "descendant stopped");
-    assert.deepEqual(await exited, [129, null]);
+      );
+      const { launcher, exited, nextOutput } = launchVite(fixture);
+      assert.equal(await nextOutput(), "descendant ready");
+      const stopped = nextOutput();
+      assert.equal(launcher.kill(signal), true);
+      assert.equal(await stopped, "descendant stopped");
+      assert.deepEqual(await exited, [128 + constants.signals[signal], null]);
+    }
   },
 );
+
+async function waitForSuspension(launcher, vitePid) {
+  assert.ok(Number.isInteger(vitePid) && vitePid > 0);
+  const deadline = Date.now() + 5_000;
+  for (const pid of [launcher.pid, vitePid]) {
+    let stopped = false;
+    while (!stopped && Date.now() < deadline) {
+      const status = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
+        encoding: "utf8",
+        timeout: 1_000,
+      });
+      assert.ifError(status.error);
+      stopped = status.stdout.trim().startsWith("T");
+      if (!stopped) await delay(25);
+    }
+    assert.ok(stopped, `Process ${pid} was not suspended`);
+  }
+}
 
 test(
   "suspends and resumes Vite with the launcher",
@@ -277,35 +280,34 @@ test(
       console.log(process.pid);
     `,
     );
-    const launcher = spawn(process.execPath, [starter], {
-      ...fixture,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const exited = once(launcher, "close");
-    const [ready] = await once(launcher.stdout, "data", {
-      signal: AbortSignal.timeout(15_000),
-    });
-    const vitePid = Number(String(ready).trim());
-    assert.ok(Number.isInteger(vitePid) && vitePid > 0);
+    const { launcher, exited, nextOutput } = launchVite(fixture);
+    const vitePid = Number(await nextOutput());
     assert.equal(launcher.kill("SIGTSTP"), true);
     try {
-      const deadline = Date.now() + 5_000;
-      for (const pid of [launcher.pid, vitePid]) {
-        let stopped = false;
-        while (!stopped && Date.now() < deadline) {
-          const status = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
-            encoding: "utf8",
-            timeout: 1_000,
-          });
-          assert.ifError(status.error);
-          stopped = status.stdout.trim().startsWith("T");
-          if (!stopped) await delay(25);
-        }
-        assert.ok(stopped, `Process ${pid} was not suspended`);
-      }
+      await waitForSuspension(launcher, vitePid);
     } finally {
       launcher.kill("SIGCONT");
     }
     assert.deepEqual(await exited, [24, null]);
+  },
+);
+
+test(
+  "shuts down Vite when the suspended launcher is killed",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const fixture = viteFixture(
+      t,
+      `
+      setTimeout(() => process.exit(1), 15000);
+      console.log(process.pid);
+    `,
+    );
+    const { launcher, exited, nextOutput } = launchVite(fixture);
+    const vitePid = Number(await nextOutput());
+    assert.equal(launcher.kill("SIGTSTP"), true);
+    await waitForSuspension(launcher, vitePid);
+    assert.equal(launcher.kill("SIGKILL"), true);
+    assert.deepEqual(await exited, [null, "SIGKILL"]);
   },
 );

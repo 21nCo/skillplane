@@ -11,7 +11,13 @@ const filters = args.flatMap((argument, index) =>
   argument === "--filter" && args[index + 1] ? [args[index + 1]] : [],
 );
 
-if (filters.length === 1 && filters[0] === "skill-pages") {
+const visualSelectors = new Map([
+  ["skill-pages", ["skill-pages.visual.spec.ts"]],
+  ["amendment-review", ["--grep", "@amendment-review"]],
+  ["analytics-audit", ["analytics-audit.visual.spec.ts"]],
+]);
+const selector = filters.length === 1 ? visualSelectors.get(filters[0]) : undefined;
+if (selector) {
   const result = spawnSync(
     "pnpm",
     [
@@ -20,64 +26,7 @@ if (filters.length === 1 && filters[0] === "skill-pages") {
       "test",
       "--config",
       "packages/testing/playwright.config.ts",
-      "skill-pages.visual.spec.ts",
-    ],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"]
-            .filter(Boolean)
-            .join(" "),
-        ),
-      },
-    },
-  );
-  process.exit(result.status ?? 1);
-}
-
-if (filters.length === 1 && filters[0] === "amendment-review") {
-  const result = spawnSync(
-    "pnpm",
-    [
-      "exec",
-      "playwright",
-      "test",
-      "--config",
-      "packages/testing/playwright.config.ts",
-      "--grep",
-      "@amendment-review",
-    ],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"]
-            .filter(Boolean)
-            .join(" "),
-        ),
-      },
-    },
-  );
-  process.exit(result.status ?? 1);
-}
-
-if (filters.length === 1 && filters[0] === "analytics-audit") {
-  const result = spawnSync(
-    "pnpm",
-    [
-      "exec",
-      "playwright",
-      "test",
-      "--config",
-      "packages/testing/playwright.config.ts",
-      "analytics-audit.visual.spec.ts",
+      ...selector,
     ],
     {
       cwd: repoRoot,
