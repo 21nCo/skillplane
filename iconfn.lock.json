@@ -218,6 +218,241 @@
           "bodySha256": "94c4ccc77ec7430d3d789653d11cc4fedf4e20520c584ae112663933ccd20e34",
           "width": 256,
           "height": 256
+        },
+        "ph:git-diff-duotone": {
+          "bodySha256": "97b2531e4dd123ca69ad18210e61d237e07ed0a9a0b25c321dabb7483913f3d7",
+          "width": 256,
+          "height": 256
+        },
+        "ph:github-logo-bold": {
+          "bodySha256": "296e5d0d260fae1e8dd09fb388c12c5d38f0fc5c8f764ccd62f88df3d95f25cf",
+          "width": 256,
+          "height": 256
+        },
+        "ph:github-logo-duotone": {
+          "bodySha256": "9ad8b53c4d7c13c17900659b2b0c52be407e9d0f26336587e9262abbda1808aa",
+          "width": 256,
+          "height": 256
+        },
+        "ph:globe-hemisphere-west-bold": {
+          "bodySha256": "cca9682e996f259aa32d38b9d261811c7b4c34155781b1d5372c4ffa3cbf4099",
+          "width": 256,
+          "height": 256
+        },
+        "ph:globe-hemisphere-west-duotone": {
+          "bodySha256": "5e1fa1e3b6493c02dc10869cc29a5ae3ff39505c2492ff3440b729bb3c3009bd",
+          "width": 256,
+          "height": 256
+        },
+        "ph:globe-hemisphere-west-fill": {
+          "bodySha256": "8aeaf696fad5c0aaa8ea3527b85ec59ce9a5f176113ba9952192b8d88a80eb2f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:info-fill": {
+          "bodySha256": "29a01064d23a659a5e1e7eaf35a56101d7efa3fa2f2cd6c0d25d7c91de4d98f0",
+          "width": 256,
+          "height": 256
+        },
+        "ph:key-duotone": {
+          "bodySha256": "c631a8954a57489e55edb2ad3b25519b89ce290f4d27603d64c191a12141f40f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:lightbulb-fill": {
+          "bodySha256": "b0eb571ad81f6d667dfbb0a66e0e79d8bc0fa90467fd0baf56cc2872907e1a9e",
+          "width": 256,
+          "height": 256
+        },
+        "ph:link-bold": {
+          "bodySha256": "cbcbf998f2f4040d51cf1a2928b518f1d051a6266d3360e6f129b2425956526b",
+          "width": 256,
+          "height": 256
+        },
+        "ph:list-bold": {
+          "bodySha256": "76a83b7a983e13083136ba2062a52013c3b4b55a159d197ff061a7631a1ba6ad",
+          "width": 256,
+          "height": 256
+        },
+        "ph:lock-key-bold": {
+          "bodySha256": "f179446da78f014241b7401c8172e937d2f94b48a1d890e55e0f64d795e4d370",
+          "width": 256,
+          "height": 256
+        },
+        "ph:lock-key-duotone": {
+          "bodySha256": "4276a8c253158ef8d74e2b5e2e901dda3877b4f6f4f385fd00a25c3caeb5d56e",
+          "width": 256,
+          "height": 256
+        },
+        "ph:magnifying-glass": {
+          "bodySha256": "4103f2ad4a9c32a4e3098e173990fff81050afcb7b5d155ca9a622fb584d18a7",
+          "width": 256,
+          "height": 256
+        },
+        "ph:magnifying-glass-bold": {
+          "bodySha256": "ab78876558732e65fadf1264514375125f6c0642d66c9f03a10248e94d297216",
+          "width": 256,
+          "height": 256
+        },
+        "ph:magnifying-glass-duotone": {
+          "bodySha256": "15939a466f845ab5c8fe15e46934d08b655b2ef1cde17182a7a2418e52ebb5aa",
+          "width": 256,
+          "height": 256
+        },
+        "ph:moon-bold": {
+          "bodySha256": "454840abc8ce7f10062bc13146581b26d1cdd810178dd6181fa10b84b8ce0f83",
+          "width": 256,
+          "height": 256
+        },
+        "ph:note-pencil-bold": {
+          "bodySha256": "8e755b46f881a400e256d441bb8d089523bc091f735f6883aace8fd9292754c0",
+          "width": 256,
+          "height": 256
+        },
+        "ph:note-pencil-duotone": {
+          "bodySha256": "e50c295cc48c4c1c4b99b042153abd9b85d325abe67e17a499e63c2ba171a6f0",
+          "width": 256,
+          "height": 256
+        },
+        "ph:pencil-simple-bold": {
+          "bodySha256": "2936d2c006c3f512ef2a5862697c132bf0db1fa6fa6d46c7c08a416bb01d23a8",
+          "width": 256,
+          "height": 256
+        },
+        "ph:plugs-connected": {
+          "bodySha256": "5a4513b3cb1f8728d60467ddf933e633dd90b8e206b286b0c7d775992ab5849e",
+          "width": 256,
+          "height": 256
+        },
+        "ph:plugs-connected-duotone": {
+          "bodySha256": "0aedd3119de4473e0a99c31aaf9a0daa3c23ffb4b17f24db5e749bf47ad8533b",
+          "width": 256,
+          "height": 256
+        },
+        "ph:plus": {
+          "bodySha256": "00d15420ca68eb5ff2e68245034adaac6ee129c5db234827aafd085adcae5f35",
+          "width": 256,
+          "height": 256
+        },
+        "ph:plus-bold": {
+          "bodySha256": "651bf6ecfb751ee5b9062654cb23cd9fd20cec71110f52b2753251e12534683a",
+          "width": 256,
+          "height": 256
+        },
+        "ph:robot": {
+          "bodySha256": "9db647268523fda7f6f67f2948c516bacab3dfbf31e38e3d3fd65dc7217a6392",
+          "width": 256,
+          "height": 256
+        },
+        "ph:robot-duotone": {
+          "bodySha256": "7336570c899b68ad0263ed48518d12c3484f0b3c1b0b94eb7d0e784cf76b9926",
+          "width": 256,
+          "height": 256
+        },
+        "ph:scroll-duotone": {
+          "bodySha256": "de093e8387e2a51e2070091183fd9c41941f743902a017dbd2d4ae15c5ac5226",
+          "width": 256,
+          "height": 256
+        },
+        "ph:shield-check": {
+          "bodySha256": "1491fa140c5506d85f5000d7d4d12a0bb9cfe297569833762e3150542ac76fa1",
+          "width": 256,
+          "height": 256
+        },
+        "ph:shield-check-duotone": {
+          "bodySha256": "6f41eca4961189a6b161c32f9fc4f858224324bb772c7b35b49915b67289d4e1",
+          "width": 256,
+          "height": 256
+        },
+        "ph:shield-check-fill": {
+          "bodySha256": "af234bdfef9773cafac88c570c1d780c27542532d121fa91451b4a38139ad01a",
+          "width": 256,
+          "height": 256
+        },
+        "ph:squares-four": {
+          "bodySha256": "0d447173270620e76ea6bfb5ac42b524ecfcdc47183791c1f9ce21c33af77de7",
+          "width": 256,
+          "height": 256
+        },
+        "ph:squares-four-duotone": {
+          "bodySha256": "968df93374a480a9e4d2be08dd856ed2268e2f6fbdca88e7daecee91b6a9e8fb",
+          "width": 256,
+          "height": 256
+        },
+        "ph:stack-duotone": {
+          "bodySha256": "0fe3b528befd19d8af1f39312870bb366f5b02931cbc58443b3b542b40cdaca9",
+          "width": 256,
+          "height": 256
+        },
+        "ph:sun-bold": {
+          "bodySha256": "c02c8aa0ab6e37d658bc2d20576770263a69dca2fd0a9e850246702c2c8bc85c",
+          "width": 256,
+          "height": 256
+        },
+        "ph:trash-bold": {
+          "bodySha256": "9375e722a524ea006e1148427d3af8f05f69437cf6e3d6a11740e7f070bdbb6f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:upload-simple-bold": {
+          "bodySha256": "9ba3d550909839ea51e25e5898d64f8c3e1afa1fcae3c529e18ab56d5df9531f",
+          "width": 256,
+          "height": 256
+        },
+        "ph:user-circle-duotone": {
+          "bodySha256": "63d0960c7030716dc4a3e258602f5fb18159eeb68dc8b2611ba5e109889fd93c",
+          "width": 256,
+          "height": 256
+        },
+        "ph:user-plus-bold": {
+          "bodySha256": "9836521164e06d25d4a475659e849a281caac418b8554e2eb1031e634075351a",
+          "width": 256,
+          "height": 256
+        },
+        "ph:users-three": {
+          "bodySha256": "cb3d1ae081ea5cdede3cae8e5fbd7f80df55a4205cb531549b135358c61666be",
+          "width": 256,
+          "height": 256
+        },
+        "ph:users-three-duotone": {
+          "bodySha256": "2cca8aeac3ea880c00ee3f2befafe8263be5c2a541ca85e39b6adeced0b1b332",
+          "width": 256,
+          "height": 256
+        },
+        "ph:warning-circle-bold": {
+          "bodySha256": "10844c31c7d1734cc25fd123b2cc59df8c1a93a95ffc430761b080fe22ffee01",
+          "width": 256,
+          "height": 256
+        },
+        "ph:warning-circle-duotone": {
+          "bodySha256": "6bed224f7bbecf05fccb1813da656141cc01dfc3518a6216aa733eba55ce8fac",
+          "width": 256,
+          "height": 256
+        },
+        "ph:warning-circle-fill": {
+          "bodySha256": "0eae379f0854ae03b96145f114b7c4d61fa0c0cb41e818b8e7f0352a9dd61c16",
+          "width": 256,
+          "height": 256
+        },
+        "ph:warning-duotone": {
+          "bodySha256": "9f41cb33fd397cb9ce552310829970cb050b24e679fda26dd4da569e8020945b",
+          "width": 256,
+          "height": 256
+        },
+        "ph:warning-fill": {
+          "bodySha256": "ac8f251f350dd5903237de2b059348bf26f15bfa0ccf180182dc93ce5fb2cd96",
+          "width": 256,
+          "height": 256
+        },
+        "ph:x-bold": {
+          "bodySha256": "8d4c6f546a0e4b2bc99f6618a3e006cf8aff64916f5749d4a43f4d7b5b64d3e2",
+          "width": 256,
+          "height": 256
+        },
+        "ph:x-circle-duotone": {
+          "bodySha256": "baac972d07d2169e67e35860d34e33f5e1c558d225656d5079e4c0550f7a1a0f",
+          "width": 256,
+          "height": 256
         }
       }
     }
