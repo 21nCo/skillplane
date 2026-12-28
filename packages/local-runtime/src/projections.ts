@@ -1060,6 +1060,9 @@ function removeCopy({ path, digest, directory, file }: InstructionBackup): void 
     if (backupDirectoryIdentity(parent, directory).birthtimeNs !== directory.birthtimeNs)
       return;
     assertFileRevision(path, file);
+    // A file stat can still resolve through a replaced parent symlink.
+    if (backupDirectoryIdentity(parent, directory).birthtimeNs !== directory.birthtimeNs)
+      return;
     rmSync(path, { force: true });
   } catch {
     // A leftover copy is harmless; the next adopt reuses it.
@@ -2103,6 +2106,8 @@ export class InstructionProjections {
           // revisions captured before reading either file's bytes.
           assertFileRevision(current.path, planned.file);
           assertFileRevision(previous.generation, generationFile);
+          // An edit during the kept-file check would otherwise be overwritten.
+          assertFileRevision(current.path, planned.file);
         },
       });
       return { record, backup };

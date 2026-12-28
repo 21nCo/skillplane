@@ -28,6 +28,8 @@ import {
 
 let checkedPaths: string[] | undefined;
 let changedRevision: string | undefined;
+let changedDirectory: string | undefined;
+let onRevisionCheck: ((path: string) => void) | undefined;
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof NodeFs>();
   return {
@@ -35,9 +37,11 @@ vi.mock("node:fs", async (importOriginal) => {
     default: real,
     lstatSync: ((...args: Parameters<typeof real.lstatSync>) => {
       checkedPaths?.push(String(args[0]));
+      if (args[1]?.throwIfNoEntry === false) onRevisionCheck?.(String(args[0]));
       const stat = real.lstatSync(...args);
       if (args[0] === changedRevision && stat && "ctimeNs" in stat)
         stat.ctimeNs += 1n;
+      if (args[0] === changedDirectory && stat) stat.isDirectory = () => false;
       return stat;
     }) as typeof real.lstatSync,
   };
@@ -45,6 +49,8 @@ vi.mock("node:fs", async (importOriginal) => {
 afterEach(() => {
   checkedPaths = undefined;
   changedRevision = undefined;
+  changedDirectory = undefined;
+  onRevisionCheck = undefined;
 });
 
 const create = claudeInstructionFixtures("skillplane-rollback-");
@@ -136,6 +142,26 @@ describe.skipIf(process.platform === "win32")(
 
         expect(() => rollback(f)).toThrow(refusal("PROJECTION_CHANGED"));
         expect(fileState(f.claude)).toEqual(before);
+      },
+    );
+
+    it.each([false, true])(
+      "preserves a target edited during the final kept-file check (force: %s)",
+      async (force) => {
+        const f = fixture();
+        const generation = await updated(f);
+        if (force) writeFileSync(f.claude, edited);
+        const latestEdit = "# Edited during rollback\n";
+        const { mode } = fileState(f.claude);
+        faultAt(f, "before-swap", () => {
+          onRevisionCheck = (path) => {
+            if (path === generation) writeFileSync(f.claude, latestEdit);
+          };
+        });
+
+        expect(() => rollback(f, force)).toThrow(refusal("PROJECTION_CHANGED"));
+        expect(fileState(f.claude)).toEqual({ bytes: latestEdit, mode });
+        expect(readFileSync(generation, "utf8")).toBe(original);
       },
     );
 
@@ -368,6 +394,26 @@ describe.skipIf(process.platform === "win32")(
       expect(instructions.adoption(f.id)).toBeUndefined();
       expect(readFileSync(path, "utf8")).toBe("replacement copy");
       expect(readFileSync(join(moved, basename(path)), "utf8")).toBe(original);
+    });
+
+    it("keeps the saved copy if its directory changes during the last file check", () => {
+      const f = fixture();
+      const instructions = f.runtime.projections.instructions;
+      const { adoption } = instructions.adopt({
+        path: f.claude,
+        project: f.project,
+        artifact: "global-agents",
+        validated: sha(original),
+      });
+      const { path } = adoption.original;
+      onRevisionCheck = (checked) => {
+        // The copy still resolves, but a directory check now refuses its path.
+        if (checked === path) changedDirectory = dirname(path);
+      };
+
+      instructions.discardAdoption(adoption);
+      expect(instructions.adoption(f.id)).toBeUndefined();
+      expect(readFileSync(path, "utf8")).toBe(original);
     });
 
     it.each(["replaced", "unrecorded"])(
