@@ -15,13 +15,7 @@
     sendOtp,
   } from "$lib/auth/client.js";
   import { renderTurnstile } from "$lib/auth/turnstile.js";
-  import {
-    ArrowRightIcon as ArrowRight,
-    CheckCircleIcon as CheckCircle,
-    MoonIcon as Moon,
-    ShieldCheckIcon as ShieldCheck,
-    SunIcon as Sun,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount } from "svelte";
 
   type FormState =
@@ -153,9 +147,9 @@
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={17} weight="bold" />
+        <Icon name="ph-sun-bold" size={17} />
       {:else}
-        <Moon size={17} weight="bold" />
+        <Icon name="ph-moon-bold" size={17} />
       {/if}
     </IconButton>
   </header>
@@ -170,20 +164,20 @@
       </p>
       <ul>
         <li>
-          <CheckCircle size={18} weight="fill" aria-hidden="true" /> Versioned by design
+          <Icon name="ph-check-circle-fill" size={18} aria-hidden="true" /> Versioned by design
         </li>
         <li>
-          <CheckCircle size={18} weight="fill" aria-hidden="true" /> Context-aware knowledge
+          <Icon name="ph-check-circle-fill" size={18} aria-hidden="true" /> Context-aware knowledge
         </li>
         <li>
-          <CheckCircle size={18} weight="fill" aria-hidden="true" /> MCP-native access
+          <Icon name="ph-check-circle-fill" size={18} aria-hidden="true" /> MCP-native access
         </li>
       </ul>
     </div>
 
     <div class="auth-card">
       <div class="card-icon" aria-hidden="true">
-        <ShieldCheck size={22} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-shield-check-duotone" size={22} aria-hidden="true" />
       </div>
       <p class="card-kicker">Welcome</p>
       <h2 id="sign-in-title">Continue to Skillplane</h2>
@@ -209,7 +203,7 @@
           <div bind:this={turnstileContainer}></div>
           {#if riskReady}
             <span class="risk-ready">
-              <CheckCircle size={15} weight="fill" aria-hidden="true" /> Security check complete
+              <Icon name="ph-check-circle-fill" size={15} aria-hidden="true" /> Security check complete
             </span>
           {/if}
         </div>
@@ -228,7 +222,7 @@
           disabled={!riskToken || !email.trim() || formState.kind === "submitting"}
         >
           {formState.kind === "submitting" ? "Sending code…" : "Continue with email"}
-          {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+          {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={17} />{/snippet}
         </Button>
       </form>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { CaretDownIcon, CheckIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
+  import { ICON_SIZES } from "../theme.js";
   import { tick } from "svelte";
   import Button from "./Button.svelte";
 
@@ -100,7 +101,7 @@
     onclick={toggle}
   >
     {label}
-    {#snippet trailing()}<CaretDownIcon size={14} weight="bold" />{/snippet}
+    {#snippet trailing()}<Icon name="ph-caret-down-bold" size={ICON_SIZES.sm} />{/snippet}
   </Button>
   {#if open}
     <div
@@ -125,7 +126,7 @@
             {#if item.description}<small>{item.description}</small>{/if}
           </span>
           {#if item.id === selectedId}
-            <CheckIcon size={14} weight="bold" aria-hidden="true" />
+            <Icon name="ph-check-bold" size={ICON_SIZES.sm} aria-hidden="true" />
           {/if}
         </button>
       {/each}

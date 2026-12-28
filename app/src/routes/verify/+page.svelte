@@ -1,7 +1,7 @@
 <script lang="ts">
   import { env } from "$env/dynamic/public";
   import { resolve } from "$app/paths";
-  import { BrandMark, Button, IconButton, Input } from "@skillplane/ui";
+  import { BrandMark, Button, IconButton, Input, ICON_SIZES } from "@skillplane/ui";
   import AuthAlert from "$lib/auth/AuthAlert.svelte";
   import {
     AuthClientError,
@@ -14,16 +14,7 @@
     type OtpContext,
   } from "$lib/auth/client.js";
   import { renderTurnstile } from "$lib/auth/turnstile.js";
-  import {
-    ArrowLeftIcon as ArrowLeft,
-    ArrowRightIcon as ArrowRight,
-    CheckCircleIcon as CheckCircle,
-    ClockCountdownIcon as ClockCountdown,
-    EnvelopeSimpleIcon as EnvelopeSimple,
-    MoonIcon as Moon,
-    SunIcon as Sun,
-    WarningCircleIcon as WarningCircle,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount, tick } from "svelte";
 
   type VerifyState =
@@ -220,9 +211,9 @@
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={17} weight="bold" />
+        <Icon name="ph-sun-bold" size={17} />
       {:else}
-        <Moon size={17} weight="bold" />
+        <Icon name="ph-moon-bold" size={17} />
       {/if}
     </IconButton>
   </header>
@@ -235,7 +226,7 @@
     {:else if verifyState.kind === "recovery"}
       <div class="verify-card recovery">
         <div class="card-icon danger" aria-hidden="true">
-          <WarningCircle size={23} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-warning-circle-duotone" size={23} aria-hidden="true" />
         </div>
         <p class="card-kicker">Verification unavailable</p>
         <h1 id="verify-title">Start with your email</h1>
@@ -246,17 +237,17 @@
         <div class="recovery-action">
           <Button variant="primary" href={resolve("/sign-in")}>
             Back to sign in
-            {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+            {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={17} />{/snippet}
           </Button>
         </div>
       </div>
     {:else}
       <div class="verify-card">
         <a class="back" href={resolve("/sign-in")}>
-          <ArrowLeft size={15} weight="bold" aria-hidden="true" /> Use another email
+          <Icon name="ph-arrow-left-bold" size={15} aria-hidden="true" /> Use another email
         </a>
         <div class="card-icon" aria-hidden="true">
-          <EnvelopeSimple size={23} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-envelope-simple-duotone" size={23} aria-hidden="true" />
         </div>
         <p class="card-kicker">Check your inbox</p>
         <h1 id="verify-title">Enter your verification code</h1>
@@ -287,7 +278,7 @@
           </div>
 
           <div class="countdown" id="countdown">
-            <ClockCountdown size={16} weight="duotone" aria-hidden="true" />
+            <Icon name="ph-clock-countdown-duotone" size={ICON_SIZES.md} aria-hidden="true" />
             {#if secondsRemaining > 0}
               Expires in {Math.floor(secondsRemaining / 60)}:{String(
                 secondsRemaining % 60,
@@ -307,7 +298,7 @@
 
           {#if verifyState.kind === "success"}
             <div class="success" role="status">
-              <CheckCircle size={18} weight="fill" aria-hidden="true" /> Verified. Opening
+              <Icon name="ph-check-circle-fill" size={18} aria-hidden="true" /> Verified. Opening
               Skillplane…
             </div>
           {/if}
@@ -319,7 +310,7 @@
               ["verifying", "success", "expired"].includes(verifyState.kind)}
           >
             {verifyState.kind === "verifying" ? "Verifying…" : "Verify and continue"}
-            {#snippet trailing()}<ArrowRight size={17} weight="bold" />{/snippet}
+            {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={17} />{/snippet}
           </Button>
         </form>
 
