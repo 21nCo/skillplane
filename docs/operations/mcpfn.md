@@ -235,5 +235,4 @@ client records.
 
 A rollback of the Workers does not bring back the connections that
 `0063_control_oauth_cutover.sql` revoked. The migration stays in force, so users
-authorize their clients again. Connections made on the newer Workers stop working
-too.
+authorize their clients again.
