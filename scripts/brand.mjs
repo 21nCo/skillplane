@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fetches the pinned Skillplane brand version from the 21n CDN and writes the files each surface builds from:
-// - packages/ui/src/brand/: tokens.css (colours for both themes, type, radii) and marks.ts (the mark's SVGs);
+// - packages/ui/src/brand/: tokens.css and uifn.css (theme colours, type, radii) and marks.ts (the mark's SVGs);
 // - app/static/: favicons, app icons and the web manifest;
 // - mcp/src/assets/: the MCP Worker's favicons, icons, mark and theme colour (brand.ts);
 // - docs/public/: the docs site's favicon, icons and marks.

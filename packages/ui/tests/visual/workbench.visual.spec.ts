@@ -29,11 +29,12 @@ test("system light matches the explicit light palette without a theme attribute"
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.goto("/?theme=light&density=compact");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  const options = { fullPage: true, animations: "disabled" } as const;
+  const chosenLight = await page.screenshot(options);
   await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   await expect(page.locator("html")).not.toHaveAttribute("data-theme");
-  await expect(page).toHaveScreenshot("workbench-light-1440.png", {
-    fullPage: true,
-  });
+  const systemLight = await page.screenshot(options);
+  expect(systemLight.equals(chosenLight), "the two light renders match pixel for pixel").toBe(true);
 });
 
 test("comfortable density and destructive confirmation", async ({ page }) => {

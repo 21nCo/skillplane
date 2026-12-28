@@ -44,16 +44,27 @@ function declarations(source: string): Map<string, string> {
   return tokens;
 }
 
-function themeDeclarations(source: string): Map<string, string>[] {
+function themeDeclarations(source: string) {
   const css = withoutComments(source);
   const media = css.indexOf("@media");
   const explicitLight = css.lastIndexOf(':root[data-theme="light"]');
-  const dark = declarations(css.slice(0, media));
-  return [
+  return {
+    dark: declarations(css.slice(0, media)),
+    systemLight: declarations(css.slice(media, explicitLight)),
+    chosenLight: declarations(css.slice(explicitLight)),
+  };
+}
+
+function effectivePalettes({
+  dark,
+  systemLight,
+  chosenLight,
+}: ReturnType<typeof themeDeclarations>) {
+  return {
     dark,
-    new Map([...dark, ...declarations(css.slice(media, explicitLight))]),
-    new Map([...dark, ...declarations(css.slice(explicitLight))]),
-  ];
+    systemLight: new Map([...dark, ...systemLight]),
+    chosenLight: new Map([...dark, ...chosenLight]),
+  };
 }
 
 function normalizeColor(value: string | undefined): string | undefined {
@@ -95,11 +106,9 @@ describe("appearance contract", () => {
 
   test("text roles meet WCAG AA contrast in both themes", async () => {
     const brand = await readFile(join(packageRoot, "src/brand/uifn.css"), "utf8");
-    const [dark, mediaLight, light] = themeDeclarations(brand);
-    // The light palette under the system preference is the same as the one data-theme="light" picks.
-    expect(mediaLight).toEqual(light);
-    for (const tokens of [dark, light]) {
-      const role = (name: string) => tokens?.get(`uifn-color-${name}`) ?? "";
+    const { dark, chosenLight } = effectivePalettes(themeDeclarations(brand));
+    for (const tokens of [dark, chosenLight]) {
+      const role = (name: string) => tokens.get(`uifn-color-${name}`) ?? "";
       expect(
         contrast(role("surface-canvas"), role("text-primary")),
       ).toBeGreaterThanOrEqual(7);
@@ -121,19 +130,35 @@ describe("appearance contract", () => {
     }
   });
 
-  test("UIfn aliases and six legacy exceptions preserve both brand palettes and typography", async () => {
+  test("UIfn aliases and six legacy exceptions preserve all three palettes", async () => {
     const legacy = themeDeclarations(
       await readFile(join(packageRoot, "src/brand/tokens.css"), "utf8"),
     );
     const uifn = themeDeclarations(
       await readFile(join(packageRoot, "src/brand/uifn.css"), "utf8"),
     );
+    // Compare declarations before dark defaults can fill in a missing light override.
+    expect(legacy.systemLight.size).toBeGreaterThan(0);
+    expect(legacy.systemLight).toEqual(legacy.chosenLight);
+    expect(uifn.systemLight.size).toBeGreaterThan(0);
+    expect(uifn.systemLight).toEqual(uifn.chosenLight);
     const source = withoutComments(
       await readFile(join(packageRoot, "src/styles/tokens.css"), "utf8"),
     );
     expect(source).toContain('@import "../brand/tokens.css";');
     expect(source).toContain('@import "../brand/uifn.css";');
-    const aliases = [...declarations(source)].filter(([, value]) =>
+    const tokens = declarations(source);
+    for (const [alias, role] of Object.entries({
+      canvas: "surface-canvas",
+      surface: "surface-depth-1",
+      text: "text-primary",
+      "text-muted": "text-muted",
+      "text-subtle": "text-subtle",
+      accent: "accent-solid",
+    })) {
+      expect(tokens.get(`sp-color-${alias}`)).toBe(`var(--uifn-color-${role})`);
+    }
+    const aliases = [...tokens].filter(([, value]) =>
       /^var\(--(?:uifn|skillplane)-/u.test(value),
     );
     expect(aliases).toHaveLength(43);
@@ -150,8 +175,11 @@ describe("appearance contract", () => {
       "sp-font-size-7",
       "sp-weight-semibold",
     ]);
-    for (const [index, palette] of legacy.entries()) {
-      const allTokens = new Map([...palette, ...(uifn[index] ?? [])]);
+    const legacyPalettes = effectivePalettes(legacy);
+    const uifnPalettes = effectivePalettes(uifn);
+    for (const theme of ["dark", "systemLight", "chosenLight"] as const) {
+      const palette = legacyPalettes[theme];
+      const allTokens = new Map([...palette, ...uifnPalettes[theme]]);
       for (const [alias, value] of aliases) {
         const target = value.slice(6, -1);
         const previous = alias
@@ -159,7 +187,7 @@ describe("appearance contract", () => {
           .replace(/^sp-weight-/u, "skillplane-font-weight-")
           .replace(/^sp-/u, "skillplane-");
         expect(palette.get(previous), previous).toBeDefined();
-        expect(normalizeColor(allTokens.get(target)), `${index}: ${alias}`).toBe(
+        expect(normalizeColor(allTokens.get(target)), `${theme}: ${alias}`).toBe(
           normalizeColor(palette.get(previous)),
         );
       }
