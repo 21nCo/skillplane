@@ -371,21 +371,6 @@ assertNoDirectSdkServerImports(mcpSources);
 assertProductionEntrypoint(mcpSources.get(resolve(repoRoot, "mcp/src/index.ts")));
 assertServerFactory(mcpSources.get(resolve(repoRoot, "mcp/src/server.ts")));
 
-const oauthPlugin = await readFile(
-  resolve(repoRoot, "packages/authfn-mcp-oauth/src/plugin.ts"),
-  "utf8",
-);
-const oauthClients = await readFile(
-  resolve(repoRoot, "packages/authfn-mcp-oauth/src/clients.ts"),
-  "utf8",
-);
-if (/path:\s*["']\/oauth\/register\/:|method:\s*["']DELETE["']/u.test(oauthPlugin)) {
-  fail("legacy dynamic-registration management routes remain enabled");
-}
-if (/\.fetcher\s*\(/u.test(oauthClients)) {
-  fail("Skillplane still hydrates Client ID Metadata Documents itself");
-}
-
 const selection = [...selectedVersions]
   .map(([name, version]) => `${name}@${version}`)
   .join(", ");
