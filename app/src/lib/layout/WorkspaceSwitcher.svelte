@@ -1,9 +1,12 @@
 <script lang="ts">
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
-  import { CaretDownIcon } from "phosphor-svelte";
   import type { WorkspaceStore } from "$lib/workspaces/store.svelte.js";
+  import { Select } from "@skillplane/ui";
 
   let { store }: { store: WorkspaceStore } = $props();
+  const options = $derived(
+    store.workspaces.map(({ id, name, role }) => ({ value: id, label: `${name} · ${role}` })),
+  );
 
   function selectWorkspace(event: Event) {
     store.select((event.currentTarget as HTMLSelectElement).value);
@@ -11,70 +14,31 @@
   }
 </script>
 
-<label>
-  <span>Active workspace</span>
-  <div>
-    <select
-      value={store.activeId ?? ""}
-      onchange={selectWorkspace}
-      aria-label="Active workspace"
-      disabled={store.loading || store.workspaces.length === 0}
-    >
-      {#each store.workspaces as workspace (workspace.id)}
-        <option value={workspace.id}>{workspace.name} · {workspace.role}</option>
-      {/each}
-    </select>
-    <CaretDownIcon size={14} weight="bold" aria-hidden="true" />
-  </div>
-</label>
+<div class="workspace-switcher">
+  <Select
+    label="Active workspace"
+    aria-label="Active workspace"
+    {options}
+    value={store.activeId ?? ""}
+    onchange={selectWorkspace}
+    disabled={store.loading || store.workspaces.length === 0}
+  />
+</div>
 
 <style>
-  label {
-    display: block;
+  .workspace-switcher {
     padding: var(--sp-space-4) var(--sp-space-3) var(--sp-space-2);
   }
 
-  label > span {
-    display: block;
-    margin: 0 0 var(--sp-space-2) var(--sp-space-1);
-    color: var(--sp-color-text-subtle);
-    font-size: var(--sp-font-size-1);
-    font-weight: var(--sp-weight-semibold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
-  label > div {
-    position: relative;
-  }
-
-  select {
+  .workspace-switcher :global(select) {
     width: 100%;
-    height: var(--sp-control-height);
-    appearance: none;
     overflow: hidden;
-    border: 1px solid var(--sp-color-border);
-    border-radius: var(--sp-radius-md);
-    padding: 0 calc(var(--sp-space-4) + var(--sp-icon-sm)) 0 var(--sp-control-padding-x);
-    background: var(--sp-color-surface-muted);
-    color: var(--sp-color-text);
-    cursor: pointer;
-    font-size: var(--sp-font-size-2);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  select:disabled {
+  .workspace-switcher :global(select:disabled) {
     cursor: wait;
     opacity: 0.6;
-  }
-
-  div :global(svg) {
-    position: absolute;
-    top: 50%;
-    right: var(--sp-space-3);
-    pointer-events: none;
-    color: var(--sp-color-text-subtle);
-    transform: translateY(-50%);
   }
 </style>

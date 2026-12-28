@@ -4,6 +4,8 @@ import {
   type WorkspaceBrowserHarness,
 } from "./support/workspace-browser-harness.js";
 
+test.use({ timezoneId: "Asia/Kolkata", locale: "en-US" });
+
 let harness: WorkspaceBrowserHarness;
 
 async function authenticate(context: BrowserContext): Promise<void> {
@@ -72,6 +74,9 @@ async function visit(
       .skill-heading h1 {
         display: inline-block !important;
         width: 16rem !important;
+      }
+      .audit-page time {
+        width: 6rem !important;
       }
       *,
       *::before,
