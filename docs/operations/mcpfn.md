@@ -232,3 +232,8 @@ lookup index from `0057_control_authfn_otp_email_index.sql` and its ledger entry
 in place during a code rollback. If rollback does not restore the flow, roll
 forward to the recorded release pair and investigate before changing token or
 client records.
+
+A rollback of the Workers does not bring back the connections that
+`0063_control_oauth_cutover.sql` revoked. The migration stays in force, so users
+authorize their clients again. Connections made on the newer Workers stop working
+too.
