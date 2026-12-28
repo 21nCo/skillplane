@@ -975,6 +975,25 @@ function assertFileRevision(path: string, expected: FileRevision | null): void {
   if (!sameFileRevision(fileRevision(stat), expected))
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
 }
+/** Refuses unless path is still the file Skillplane wrote, naming what it found. */
+function assertWritten(
+  written: Pick<InstructionBackup, "path" | "digest" | "directory"> & {
+    file?: FileIdentity | FileRevision | undefined;
+  },
+): void {
+  const { path, digest, directory, file } = written;
+  if (directory) directoryIdentity(dirname(path), directory);
+  try {
+    assertFile(path, digest, file ?? null);
+    if (file && "ctimeNs" in file) assertFileRevision(path, file);
+  } catch {
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    throw new RuntimeError(
+      "PROJECTION_CHANGED",
+      `${path}, written by Skillplane, ${found ? "was edited or replaced" : "is missing"}; nothing further was changed`,
+    );
+  }
+}
 /** The bytes and mode of a regular, singly linked instructions file. */
 function readInstruction(path: string): { bytes: Buffer; mode: number } {
   const stat = lstatSync(path);
@@ -1553,7 +1572,7 @@ export class InstructionProjections {
     // Set once the target may be replaced. Until then nothing reached the
     // target, so the journal and temp file go; after it they stay for
     // recover(), which needs the temp file's absence as proof of the rename.
-    const progress = { renaming: false };
+    const progress = { renaming: false, foreign: false };
     let result: InstructionRecord;
     try {
       // The journal is committed before the temp file exists, so recover()
@@ -1603,6 +1622,11 @@ export class InstructionProjections {
         // cleanup runs as for any refusal before the rename.
         try {
           unchanged();
+          // A temp file that is no longer the one written is never removed.
+          progress.foreign = true;
+          assertWritten({ path: temp, digest: record.digest, file: journal.file });
+          progress.foreign = false;
+          unchanged();
           checkGeneration();
           input.beforeRename?.();
         } catch (error) {
@@ -1626,14 +1650,15 @@ export class InstructionProjections {
         // Cleanup failures never replace the original error. A journal left
         // behind is rolled back by recover(), as is a cleanup entry.
         try {
-          this.store.transaction(() =>
-            this.retire(journalKey, cleanupKey, temp, directory),
-          );
+          this.store.transaction(() => {
+            if (progress.foreign) this.store.delete(journalKey);
+            else this.retire(journalKey, cleanupKey, temp, directory);
+          });
         } catch {
           // The journal stays; the temp file is still removed below.
         }
         try {
-          this.discard(cleanupKey, temp, directory);
+          if (!progress.foreign) this.discard(cleanupKey, temp, directory);
         } catch {
           // recover() removes the temp file its cleanup entry names.
         }
@@ -1753,22 +1778,27 @@ export class InstructionProjections {
     path: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
     guard: BackupWrite,
+    recorded?: string,
   ): InstructionBackup & { directory: BackupDirectoryIdentity; file: FileRevision } {
     const directory = dirname(guard.temp.path);
     this.fault?.("before-backup");
     guard.check();
-    const copy = join(directory, file.digest.slice(7));
-    const existing = observe(copy, true);
-    if (existing.kind !== "file" || existing.digest !== file.digest)
-      writeAtomic(copy, file.bytes, guard);
+    const name = join(directory, file.digest.slice(7));
+    let copy = recorded ?? name;
+    let existing = observe(copy, true);
+    // An edited copy stays as it is; this one gets a free name beside it.
+    for (let n = 1; existing.kind === "file" && existing.digest !== file.digest; n++) {
+      copy = `${name}-${String(n)}`;
+      existing = observe(copy, true);
+    }
+    if (existing.kind !== "file") writeAtomic(copy, file.bytes, guard);
+    const saved = fileRevision(lstatSync(copy, { bigint: true }));
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
     syncDirectoryChain(directory, dirname(path));
     // Also check a copy that was already there, or a swap during durability.
     guard.check();
-    const saved = fileRevision(lstatSync(copy, { bigint: true }));
-    assertFile(copy, file.digest, saved);
-    assertFileRevision(copy, saved);
+    assertWritten({ path: copy, digest: file.digest, file: saved });
     return {
       path: copy,
       digest: file.digest,
@@ -1863,7 +1893,7 @@ export class InstructionProjections {
       this.store.transaction(() => {
         guard.check();
         const { file, prior } = prepare();
-        const original = this.backup(path, file, guard);
+        const original = this.backup(path, file, guard, prior?.original.path);
         if (prior) {
           if (
             sameFile(prior.original.directory ?? null, original.directory) &&
@@ -1877,6 +1907,7 @@ export class InstructionProjections {
             ...prior,
             original: {
               ...prior.original,
+              path: original.path,
               directory: original.directory,
               file: original.file,
             },
@@ -2102,6 +2133,7 @@ export class InstructionProjections {
           }
         },
         beforeRename: () => {
+          if (backup) assertWritten(backup);
           // write has checked both directories. Compare against the file
           // revisions captured before reading either file's bytes.
           assertFileRevision(current.path, planned.file);
@@ -2326,6 +2358,7 @@ export class InstructionProjections {
       // A refusal here leaves the target as it was, so the uninstall's own
       // cleanup runs as for any refusal before the replacement.
       try {
+        if (backup) assertWritten(backup);
         targetUnchanged();
         // The staged file, too, must still be the one that was prepared.
         if (point === "before-swap")

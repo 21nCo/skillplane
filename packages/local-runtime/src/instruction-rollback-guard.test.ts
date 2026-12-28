@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { directoryIdentity } from "./files.js";
 import { requireValue, type InstructionRecord } from "./index.js";
 import {
+  approve,
   claudeInstructionFixtures,
   faultAt,
   managed,
@@ -30,6 +31,8 @@ let checkedPaths: string[] | undefined;
 let changedRevision: string | undefined;
 let changedDirectory: string | undefined;
 let onRevisionCheck: ((path: string) => void) | undefined;
+let onOpen: ((path: string) => void) | undefined;
+let withoutBirthTimes = false;
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof NodeFs>();
   return {
@@ -42,8 +45,18 @@ vi.mock("node:fs", async (importOriginal) => {
       if (args[0] === changedRevision && stat && "ctimeNs" in stat)
         stat.ctimeNs += 1n;
       if (args[0] === changedDirectory && stat) stat.isDirectory = () => false;
+      if (withoutBirthTimes && stat && "birthtimeNs" in stat) stat.birthtimeNs = 0n;
       return stat;
     }) as typeof real.lstatSync,
+    statSync: ((...args: Parameters<typeof real.statSync>) => {
+      const stat = real.statSync(...args);
+      if (withoutBirthTimes && stat && "birthtimeNs" in stat) stat.birthtimeNs = 0n;
+      return stat;
+    }) as typeof real.statSync,
+    openSync: (...args: Parameters<typeof real.openSync>) => {
+      onOpen?.(String(args[0]));
+      return real.openSync(...args);
+    },
   };
 });
 afterEach(() => {
@@ -51,6 +64,8 @@ afterEach(() => {
   changedRevision = undefined;
   changedDirectory = undefined;
   onRevisionCheck = undefined;
+  onOpen = undefined;
+  withoutBirthTimes = false;
 });
 
 const create = claudeInstructionFixtures("skillplane-rollback-");
@@ -84,10 +99,17 @@ const fileState = (path: string) => ({
   bytes: readFileSync(path, "utf8"),
   mode: statSync(path).mode & 0o777,
 });
-const savedDirectory = (path: string) => ({
-  ...directoryIdentity(path),
-  birthtimeNs: String(statSync(path, { bigint: true }).birthtimeNs),
-});
+const savedDirectory = (path: string) => {
+  const { birthtimeNs } = statSync(path, { bigint: true });
+  return {
+    ...directoryIdentity(path),
+    // Recorded only where the file system gives a birth time.
+    ...(birthtimeNs > 0n && { birthtimeNs: String(birthtimeNs) }),
+  };
+};
+/** A refusal whose message names the path it is about. */
+const refusalAt = (code: string, path: string) =>
+  expect.objectContaining({ code, message: expect.stringContaining(path) });
 
 describe.skipIf(process.platform === "win32")(
   "guarded instruction rollback and backups",
@@ -348,7 +370,7 @@ describe.skipIf(process.platform === "win32")(
         const f = fixture();
         await f.runtime.adoptInstructions(f.project, f.claude);
         const adoption = requireValue(f.runtime.projections.instructions.adoption(f.id));
-        const { birthtimeNs, ...directory } = savedDirectory(f.backup);
+        const { birthtimeNs = "1", ...directory } = savedDirectory(f.backup);
         adoption.original.directory = kind === "unrecorded"
           ? directory
           : { ...directory, birthtimeNs: String(BigInt(birthtimeNs) - 1n) };
@@ -459,5 +481,208 @@ describe.skipIf(process.platform === "win32")(
         expect(existsSync(refreshed.original.path)).toBe(false);
       },
     );
+
+    const changes: Record<string, (path: string) => void> = {
+      missing: (path) => {
+        renameSync(path, `${path}.moved`);
+      },
+      edited: (path) => {
+        writeFileSync(path, "changed by someone else\n");
+      },
+      "replaced by an identical file": (path) => {
+        const { bytes, mode } = fileState(path);
+        renameSync(path, `${path}.moved`);
+        writeFileSync(path, bytes, { mode });
+      },
+    };
+    const allFiles = (dir: string) =>
+      Object.fromEntries(
+        readdirSync(dir).map((name) => [name, fileState(join(dir, name))]),
+      );
+
+    for (const [name, point, run] of [
+      ["rollback", "before-swap", rollback],
+      ["uninstall", "before-swap", uninstall],
+      ["uninstall without an original", "before-unlink", uninstall],
+    ] as const) {
+      const forced = async () => {
+        const f = fixture();
+        await updated(f);
+        if (point === "before-unlink") f.store.delete(`instruction-adoption:${f.id}`);
+        writeFileSync(f.claude, edited);
+        return { f, saved: join(f.backup, sha(edited).slice(7)) };
+      };
+
+      it.each(Object.keys(changes))(
+        `stops a forced ${name} when the saved copy is %s before ${point}`,
+        async (change) => {
+          const { f, saved } = await forced();
+          const before = fileState(f.claude);
+          let found: ReturnType<typeof allFiles> | undefined;
+          const resume = faultAt(f, point, () => {
+            changes[change](saved);
+            found = allFiles(f.backup);
+          });
+
+          expect(() => run(f, true)).toThrow(refusalAt("PROJECTION_CHANGED", saved));
+          expect(fileState(f.claude)).toEqual(before);
+          expect(allFiles(f.backup)).toEqual(requireValue(found));
+          resume();
+          const backup = requireValue(run(f, true).backup);
+          expect(readFileSync(backup.path, "utf8")).toBe(edited);
+          // A finished uninstall removes only its own copy of the original.
+          const own = sha(original).slice(7);
+          const kept = Object.fromEntries(
+            Object.entries(requireValue(found)).filter(([file]) => file !== own),
+          );
+          expect(allFiles(f.backup)).toMatchObject(kept);
+        },
+      );
+
+      it.each(kinds)(
+        `stops a forced ${name} when the copy's folder becomes a %s before ${point}`,
+        async (kind) => {
+          const { f, saved } = await forced();
+          const before = fileState(f.claude);
+          let swapped: ReturnType<typeof swap> | undefined;
+          faultAt(f, point, () => {
+            swapped = swap(f, f.backup, kind);
+            writeFileSync(saved, edited);
+          });
+
+          expect(() => run(f, true)).toThrow(refusalAt("SYMLINK_FORBIDDEN", f.backup));
+          expect(fileState(f.claude)).toEqual(before);
+          expect(readFileSync(saved, "utf8")).toBe(edited);
+          const { moved } = requireValue(swapped);
+          expect(readFileSync(join(moved, basename(saved)), "utf8")).toBe(edited);
+        },
+      );
+    }
+
+    for (const command of ["rollback", "sync"])
+      it.each(Object.keys(changes))(
+        `stops a ${command} when the prepared file is %s before the rename`,
+        async (change) => {
+          const f = fixture();
+          const skillId = await managed(f);
+          await publish(f.provider, skillId, v2);
+          if (command === "rollback") await f.runtime.sync(f.project);
+          const run = async () => {
+            if (command === "rollback") rollback(f);
+            else await f.runtime.sync(f.project);
+          };
+          const parent = dirname(f.claude);
+          const prepared = () =>
+            readdirSync(parent).filter((name) =>
+              name.startsWith(".skillplane-instructions-"),
+            );
+          const before = fileState(f.claude);
+          let temp = "";
+          let found: Record<string, unknown> = {};
+          const states = () =>
+            Object.fromEntries(prepared().map((n) => [n, fileState(join(parent, n))]));
+          const resume = faultAt(f, "before-swap", () => {
+            temp = join(parent, prepared()[0]);
+            changes[change](temp);
+            found = states();
+          });
+
+          const refused: unknown = await run().catch((error: unknown) => error);
+          expect(temp).not.toBe("");
+          expect(refused).toEqual(refusalAt("PROJECTION_CHANGED", temp));
+          expect(fileState(f.claude)).toEqual(before);
+          expect(states()).toEqual(found);
+          resume();
+          f.runtime.projections.recover();
+          await run();
+          expect(readFileSync(f.claude, "utf8")).toBe(
+            command === "rollback" ? original : v2,
+          );
+          expect(states()).toEqual(found);
+        },
+      );
+
+    it("refuses a saved copy replaced by an identical file while its folders are synced", () => {
+      const f = fixture();
+      const saved = join(f.backup, sha(original).slice(7));
+      // Only the sync of the whole folder chain opens this folder.
+      onOpen = (path) => {
+        if (path !== f.generations) return;
+        onOpen = undefined;
+        changes["replaced by an identical file"](saved);
+      };
+
+      expect(() =>
+        f.runtime.projections.instructions.adopt({
+          path: f.claude,
+          project: f.project,
+          artifact: "global-agents",
+          validated: sha(original),
+        }),
+      ).toThrow(refusalAt("PROJECTION_CHANGED", saved));
+      expect(f.runtime.projections.instructions.adoption(f.id)).toBeUndefined();
+      expect(readFileSync(saved, "utf8")).toBe(original);
+      expect(readFileSync(`${saved}.moved`, "utf8")).toBe(original);
+    });
+
+    it("keeps an edited copy and records a new one beside it on a repeated adoption", async () => {
+      const f = fixture();
+      const { draft } = await f.runtime.adoptInstructions(f.project, f.claude);
+      const adoption = () =>
+        requireValue(f.runtime.projections.instructions.adoption(f.id));
+      const first = adoption();
+      const mine = "my notes in the saved copy\n";
+      writeFileSync(first.original.path, mine);
+
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      const second = adoption();
+      const free = `${first.original.path}-1`;
+      expect(second.original).toEqual({
+        ...first.original,
+        path: free,
+        file: expect.objectContaining({
+          ino: String(statSync(free, { bigint: true }).ino),
+        }),
+      });
+      expect(readFileSync(first.original.path, "utf8")).toBe(mine);
+      expect(readFileSync(free, "utf8")).toBe(original);
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      expect(adoption()).toEqual(second);
+
+      // A lost copy is written again under the name the record gives.
+      renameSync(free, join(f.outside, "lost"));
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      expect(adoption().original.path).toBe(free);
+      expect(readFileSync(free, "utf8")).toBe(original);
+
+      const { skill, versionId } = requireValue(draft);
+      await approve(f.provider, skill.id, versionId);
+      await f.runtime.sync(f.project);
+      await publish(f.provider, skill.id, v2);
+      await f.runtime.sync(f.project);
+      expect(readFileSync(f.claude, "utf8")).toBe(v2);
+      uninstall(f);
+      expect(fileState(f.claude)).toEqual({
+        bytes: original,
+        mode: first.original.mode,
+      });
+      expect(readFileSync(first.original.path, "utf8")).toBe(mine);
+      // Without a birth time the copy cannot be proven to be Skillplane's own.
+      expect(existsSync(free)).toBe(
+        second.original.directory?.birthtimeNs === undefined,
+      );
+    });
+
+    it("saves a forced copy on a file system without birth times", async () => {
+      withoutBirthTimes = true;
+      const f = fixture();
+      await updated(f);
+      writeFileSync(f.claude, edited);
+
+      const backup = requireValue(rollback(f, true).backup);
+      expect(backup.directory).toEqual(directoryIdentity(f.backup));
+      expect(savedDirectory(f.backup)).toEqual(backup.directory);
+      expect(readFileSync(backup.path, "utf8")).toBe(edited);
+    });
   },
 );
