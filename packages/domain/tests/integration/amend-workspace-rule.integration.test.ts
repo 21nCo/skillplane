@@ -302,10 +302,12 @@ it("counts a UTC day in a non-UTC database and charges moved positions only to t
       `INSERT INTO skill_versions
          (id, workspace_id, skill_id, revision, semantic_version, status, base_version_id,
           source, content_digest, r2_object_key, bundle_byte_size, manifest, learning_metadata,
-          change_summary, created_by_actor_type, created_by_actor_id, published_at, policy_decision)
+          change_summary, created_by_actor_type, created_by_actor_id, created_by_agent,
+          created_by_model, published_at, policy_decision)
        SELECT $2, workspace_id, skill_id, $3, $4, 'published', id,
               $5, content_digest, r2_object_key, bundle_byte_size, manifest, learning_metadata,
-              'Test historical publication', 'service_principal', $6, $7,
+              'Test historical publication', 'service_principal', $6, 'test-agent',
+              'test-model', $7,
               jsonb_build_object('outcome', $8::text, 'matchedRule', $9::integer)
          FROM skill_versions WHERE id = $1`,
       [
