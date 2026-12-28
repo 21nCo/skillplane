@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { viteNodeOptions } from "./lib/vite-node-options.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -34,9 +35,11 @@ if (focusedSpec) {
       stdio: "inherit",
       env: {
         ...process.env,
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, "--conditions=development"]
-          .filter(Boolean)
-          .join(" "),
+        NODE_OPTIONS: viteNodeOptions(
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
+        ),
       },
     },
   );
@@ -85,9 +88,11 @@ for (const spec of focusedSpecs.values()) {
       stdio: "inherit",
       env: {
         ...process.env,
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, "--conditions=development"]
-          .filter(Boolean)
-          .join(" "),
+        NODE_OPTIONS: viteNodeOptions(
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
+        ),
       },
     },
   );
