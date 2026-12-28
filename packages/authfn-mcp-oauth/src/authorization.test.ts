@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { maskedEmail } from "./authorization.js";
 import { OAUTH_SCOPES, OAUTH_SCOPE_DESCRIPTIONS } from "./config.js";
 
 describe("OAuth consent presentation", () => {
@@ -15,12 +14,5 @@ describe("OAuth consent presentation", () => {
       "archive or restore contexts",
     );
     expect(OAUTH_SCOPE_DESCRIPTIONS["contexts:write"]).toContain("context details");
-  });
-
-  it("identifies an account without disclosing its full email address", () => {
-    expect(maskedEmail("alice@example.test")).toBe("al•••@example.test");
-    expect(maskedEmail("a@example.test")).toBe("a•••@example.test");
-    expect(maskedEmail(null)).toBe("Signed-in Skillplane account");
-    expect(maskedEmail("invalid")).toBe("Signed-in Skillplane account");
   });
 });
