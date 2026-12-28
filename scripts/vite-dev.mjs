@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { fork, spawnSync } from "node:child_process";
+import { fork, spawn, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { constants } from "node:os";
@@ -65,6 +65,17 @@ function sendIfConnected(peer, message) {
   }
 }
 
+function guardSuspendedVite(pid) {
+  // A stopped Vite cannot react to losing its supervisor. This shell sees its input
+  // close and resumes the group, so Vite's disconnect handler can shut it down.
+  const guard = spawn("/bin/sh", ["-c", `read -r _; kill -CONT -${pid}`], {
+    detached: true,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  guard.on("error", (error) => console.error(error.message));
+  return guard;
+}
+
 function superviseVite({ vite, args, nodeOptions, interactive }) {
   // This process stays runnable while the shell's job and Vite are both stopped.
   const child = forkVite(vite, args, nodeOptions, interactive);
@@ -78,6 +89,11 @@ function superviseVite({ vite, args, nodeOptions, interactive }) {
   };
   let suspended = false;
   let stopping = false;
+  let guard;
+  const releaseGuard = () => {
+    guard?.kill("SIGKILL");
+    guard = undefined;
+  };
   const stop = (signal) => {
     if (!stopping) {
       stopping = true;
@@ -86,6 +102,7 @@ function superviseVite({ vite, args, nodeOptions, interactive }) {
     if (suspended) {
       suspended = false;
       signalGroup("SIGCONT");
+      releaseGuard();
     }
   };
   const launcherExited = () => stop("SIGTERM");
@@ -94,14 +111,17 @@ function superviseVite({ vite, args, nodeOptions, interactive }) {
   process.on("message", (signal) => {
     if (signal === "SIGSTOP" || signal === "SIGCONT") {
       if (stopping) return;
-      signalGroup(signal);
       suspended = signal === "SIGSTOP";
+      if (suspended && child.pid !== undefined) guard ??= guardSuspendedVite(child.pid);
+      signalGroup(signal);
       if (suspended) sendIfConnected(process, "stopped");
+      else releaseGuard();
     } else {
       stop(signal);
     }
   });
   inheritExitStatus(child);
+  child.once("exit", releaseGuard);
   child.once("close", () => {
     if (process.connected) process.disconnect();
   });
@@ -127,18 +147,11 @@ function startVite(vite) {
   let stdin = "inherit";
   if (interactive) stdin = "pipe";
   else if (hasTerminal) stdin = "ignore";
-  const supervisor = fork(import.meta.filename, ["--supervise-vite"], {
-    // The launcher and Vite handle user options. The supervisor only forwards signals.
-    env: { ...process.env, NODE_OPTIONS: "" },
-    execArgv: [],
-    detached: true,
-    stdio: [stdin, "inherit", "inherit", "ipc"],
-  });
-  inheritExitStatus(supervisor);
-  sendIfConnected(supervisor, { vite, args, nodeOptions, interactive });
-  const terminal =
-    interactive && supervisor.stdin ? relayTerminalInput(supervisor) : undefined;
+  let supervisor;
+  let terminal;
   let suspending = false;
+  // Register these first: a signal during startup then waits for the setup below
+  // instead of stopping only the launcher.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
       suspending = false;
@@ -152,14 +165,24 @@ function startVite(vite) {
     // An orphaned process group ignores terminal stop signals with default handlers.
     sendIfConnected(supervisor, "SIGSTOP");
   });
-  supervisor.on("message", (message) => {
-    if (message === "stopped" && suspending) process.kill(process.pid, "SIGSTOP");
-  });
   process.on("SIGCONT", () => {
     suspending = false;
     sendIfConnected(supervisor, "SIGCONT");
     terminal?.followForegroundJob();
   });
+  supervisor = fork(import.meta.filename, ["--supervise-vite"], {
+    // The launcher and Vite handle user options. The supervisor only forwards signals.
+    env: { ...process.env, NODE_OPTIONS: "" },
+    execArgv: [],
+    detached: true,
+    stdio: [stdin, "inherit", "inherit", "ipc"],
+  });
+  inheritExitStatus(supervisor);
+  sendIfConnected(supervisor, { vite, args, nodeOptions, interactive });
+  supervisor.on("message", (message) => {
+    if (message === "stopped" && suspending) process.kill(process.pid, "SIGSTOP");
+  });
+  if (interactive && supervisor.stdin) terminal = relayTerminalInput(supervisor);
 }
 
 function inheritExitStatus(child) {

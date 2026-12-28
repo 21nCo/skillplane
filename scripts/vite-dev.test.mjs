@@ -299,7 +299,11 @@ test(
     const fixture = viteFixture(
       t,
       `
-      setTimeout(() => process.exit(1), 15000);
+      const keepAlive = setTimeout(() => process.exit(1), 15000);
+      process.once("SIGTERM", () => {
+        clearTimeout(keepAlive);
+        console.log("stopped");
+      });
       console.log(process.pid);
     `,
     );
@@ -307,7 +311,39 @@ test(
     const vitePid = Number(await nextOutput());
     assert.equal(launcher.kill("SIGTSTP"), true);
     await waitForSuspension(launcher, vitePid);
+    const stopped = nextOutput();
     assert.equal(launcher.kill("SIGKILL"), true);
+    assert.equal(await stopped, "stopped");
     assert.deepEqual(await exited, [null, "SIGKILL"]);
+  },
+);
+
+test(
+  "shuts down suspended Vite when its supervisor is killed",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const fixture = viteFixture(
+      t,
+      `
+      const keepAlive = setTimeout(() => process.exit(1), 15000);
+      process.once("SIGTERM", () => {
+        clearTimeout(keepAlive);
+        console.log("stopped");
+      });
+      console.log(process.pid + " " + process.ppid);
+    `,
+    );
+    const { launcher, exited, nextOutput } = launchVite(fixture);
+    const [vitePid, supervisorPid] = (await nextOutput()).split(" ").map(Number);
+    try {
+      assert.equal(launcher.kill("SIGTSTP"), true);
+      await waitForSuspension(launcher, vitePid);
+      const stopped = nextOutput();
+      process.kill(supervisorPid, "SIGKILL");
+      assert.equal(await stopped, "stopped");
+    } finally {
+      launcher.kill("SIGCONT");
+    }
+    assert.deepEqual(await exited, [128 + constants.signals.SIGKILL, null]);
   },
 );
