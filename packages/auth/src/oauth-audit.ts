@@ -102,15 +102,16 @@ async function authorizedScopes(
   event: OAuthLifecycleEvent,
 ): Promise<AuthorizedScopes | undefined> {
   if (event.kind === "oauth.consent.granted") {
-    const grant = await runtime.pool.query<AuthorizedScopes>(
-      `SELECT id AS grant_id, scopes
-         FROM authfn_oauth_provider_grants
-        WHERE user_id = $1 AND client_id = $2 AND resource = $3 AND created_at >= $4
-        ORDER BY created_at, id
-        LIMIT 1`,
-      [event.userId, event.clientId, event.resource, event.occurredAt],
+    // Approvals of one user that overlap cannot be told apart, so name no grant then.
+    const { rows } = await runtime.pool.query<AuthorizedScopes>(
+      `SELECT g.id AS grant_id, g.scopes
+         FROM authfn_oauth_provider_events e
+         JOIN authfn_oauth_provider_grants g USING (user_id, client_id, resource)
+        WHERE e.id = $1 AND g.created_at BETWEEN e.occurred_at AND e.committed_at
+        LIMIT 2`,
+      [event.id],
     );
-    return grant.rows[0];
+    return rows.length === 1 ? rows[0] : undefined;
   }
   if (event.kind === "oauth.refresh.rotated") {
     // A refresh that lost a race leaves a token its refresh token did not claim.
@@ -200,36 +201,51 @@ async function copyEvent(
   });
 }
 
-/**
- * Events copied by one call, small because a token response waits for it. The
- * next call continues with the rest.
- */
+/** Events one call looks at, small because a token response waits for it. */
 const COPY_LIMIT = 25;
+
+/** The `sf_kv` row with the last event looked at, where the next call continues. */
+const COPY_POSITION = "oauth:lifecycle-copy";
 
 /**
  * Copies the provider's undelivered lifecycle events into the audit ledger. The
  * provider keeps each event until it is acknowledged, so events left by an
  * earlier failure or a stopped request are copied by a later call. An event that
- * cannot be copied does not hold back the others. With a `userId` it copies all
- * events of that user, and fails when one has to stay.
+ * cannot be copied does not hold back the others: each call continues after the
+ * last one, and starts over at the end. With a `userId` it copies all events of
+ * that user, and fails when one has to stay.
  */
 export async function copyOAuthLifecycleEvents(
   runtime: OAuthRuntime,
   userId?: string,
 ): Promise<void> {
-  let after: string | undefined;
-  let copiedCount = 0;
+  const position = await runtime.pool.query<{ readonly value: string }>(
+    "SELECT value FROM sf_kv WHERE key = $1",
+    [COPY_POSITION],
+  );
+  const start = userId ? "" : (position.rows[0]?.value ?? "");
+  let after = start;
   do {
     const page = await readOAuthLifecycleEvents(runtime.store, {
       ...(after ? { after } : {}),
       limit: COPY_LIMIT,
       now: runtime.now,
     });
+    after = page.nextCursor ?? "";
+    if (!userId && after !== start) {
+      // Of calls that looked at the same events, only the first moves on.
+      await runtime.pool.query(
+        `INSERT INTO sf_kv (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value
+          WHERE sf_kv.value = $3`,
+        [COPY_POSITION, after, start],
+      );
+    }
     const copied: string[] = [];
     const failures: unknown[] = [];
     const due = userId
       ? page.events.filter((event) => event.userId === userId)
-      : page.events.slice(0, COPY_LIMIT - copiedCount);
+      : page.events;
     for (const event of due) {
       try {
         if (await isUnfinishedDisconnect(runtime, event)) {
@@ -246,9 +262,7 @@ export async function copyOAuthLifecycleEvents(
     if (failures.length > 0) {
       throw new AggregateError(failures, "OAuth lifecycle events were not copied");
     }
-    copiedCount += copied.length;
-    after = page.nextCursor ?? undefined;
-  } while (after && (userId || copiedCount < COPY_LIMIT));
+  } while (userId && after);
 }
 
 /** Deleting an account erases its events, so it is refused until they are copied. */

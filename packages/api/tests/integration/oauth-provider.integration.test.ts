@@ -4,9 +4,10 @@ import {
   copyOAuthLifecycleEvents,
   type OAuthRuntime,
 } from "@skillplane/auth";
+import { createDatabaseClient } from "@skillplane/db";
 import { purgeTenantFixture, seedTenantFixture } from "@skillplane/testing";
 import { createHash, createHmac } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_ISSUER,
   OAUTH_PEPPER,
@@ -326,6 +327,49 @@ describe("Skillplane rules around the OAuth provider", () => {
     ).toHaveLength(1);
   });
 
+  it("names no grant when two approvals of one client overlap", async () => {
+    const { adapter } = environment.services.database;
+    const create = adapter.create.bind(adapter);
+    const overlapping = await environment.registerClient({ name: "Overlap Agent" });
+    let second: Promise<unknown> | undefined;
+    // The first approval has stored its event but no grant when the second runs.
+    const spy = vi.spyOn(adapter, "create").mockImplementation((async (
+      query: Parameters<typeof create>[0],
+    ) => {
+      if (query.model === "oauth_provider_consents" && !second) {
+        second = environment.authorize(overlapping, "contexts:read");
+        await second;
+      }
+      return create(query);
+    }) as typeof adapter.create);
+    await environment
+      .authorize(overlapping, "skills:read")
+      .finally(() => spy.mockRestore());
+    await copyOAuthLifecycleEvents(environment.services.auth.oauth);
+
+    const { pool } = environment.services.database;
+    const recorded = await pool.query<{ metadata: AuditRow["metadata"] }>(
+      `SELECT metadata FROM control_plane_audit_events
+        WHERE event_type = 'oauth.consent.granted' AND resource_id = $1
+        ORDER BY occurred_at`,
+      [overlapping.clientId],
+    );
+    const grants = await pool.query<{ id: string }>(
+      `SELECT id FROM authfn_oauth_provider_grants
+        WHERE client_id = $1 AND scopes = '["contexts:read"]'`,
+      [overlapping.clientId],
+    );
+    // Only the second approval has exactly one grant between its start and its end.
+    expect(recorded.rows.map((row) => row.metadata)).toEqual([
+      { resource: OAUTH_RESOURCE },
+      {
+        resource: OAUTH_RESOURCE,
+        grantId: grants.rows[0]?.id,
+        scopes: ["contexts:read"],
+      },
+    ]);
+  });
+
   it("keeps an event that could not be copied and copies it later", async () => {
     const runtime = environment.services.auth.oauth;
     const tokens = await connect();
@@ -439,38 +483,103 @@ describe("Skillplane rules around the OAuth provider", () => {
     expect(rows.rows).toEqual([{ workspace_id: null }]);
   });
 
-  it("copies at most 25 events in one call and the rest later", async () => {
-    const runtime = environment.services.auth.oauth;
-    await copyOAuthLifecycleEvents(runtime);
-    const { pool } = runtime;
-    // The first event is not decided yet, so the first page holds only 24.
-    await pool.query(
-      `INSERT INTO authfn_oauth_provider_events
-         (id, kind, user_id, client_id, resource, witness_field, claim_id,
-          occurred_at, committed_at, created_at)
-       SELECT 'oev_limit_' || lpad(n::text, 3, '0'), 'oauth.token.revoked', $1, $2, $3,
-              'generation', 'undecided', now(),
-              CASE WHEN n = 0 THEN NULL ELSE now() END, now()
-         FROM generate_series(0, 59) n`,
-      [environment.fixture.userId, client.clientId, OAUTH_RESOURCE],
-    );
-    const waiting = async () =>
-      (
-        await pool.query(
-          "SELECT id FROM authfn_oauth_provider_events WHERE id LIKE 'oev_limit_%'",
-        )
-      ).rows.length;
-    try {
-      await copyOAuthLifecycleEvents(runtime);
-      expect(await waiting()).toBe(35);
-      await copyOAuthLifecycleEvents(runtime);
-      await copyOAuthLifecycleEvents(runtime);
-      expect(await waiting()).toBe(1);
-    } finally {
-      await pool.query(
-        "DELETE FROM authfn_oauth_provider_events WHERE id LIKE 'oev_limit_%'",
+  describe("with a queue of its own", () => {
+    const schema = `oauth_queue_${crypto.randomUUID().replaceAll("-", "")}`;
+    let database: ReturnType<typeof createDatabaseClient>;
+    let runtime: OAuthRuntime;
+
+    // Other test files copy from the shared queue, so these tests count in a queue
+    // that only their own calls read.
+    beforeAll(async () => {
+      await environment.services.database.pool.query(
+        `CREATE SCHEMA ${schema};
+         CREATE TABLE ${schema}.authfn_oauth_provider_events
+           (LIKE public.authfn_oauth_provider_events INCLUDING ALL);
+         CREATE TABLE ${schema}.sf_kv (LIKE public.sf_kv INCLUDING ALL)`,
       );
-    }
+      const url = new URL(environment.databaseUrl);
+      url.searchParams.set("options", `-c search_path=${schema},public`);
+      database = createDatabaseClient({ connectionString: url.toString() });
+      const shared = environment.services.auth.oauth;
+      runtime = {
+        ...shared,
+        pool: database.pool,
+        store: { ...shared.store, database: database.adapter },
+      };
+    });
+
+    beforeEach(async () => {
+      await database.pool.query("DELETE FROM authfn_oauth_provider_events");
+      await database.pool.query("DELETE FROM sf_kv");
+    });
+
+    afterAll(async () => {
+      await database.close();
+      await environment.services.database.pool.query(`DROP SCHEMA ${schema} CASCADE`);
+    });
+
+    /** Stores events 0 to `last`; only those from `committedFrom` on are finished. */
+    const store = (last: number, committedFrom: number) =>
+      database.pool.query(
+        `INSERT INTO authfn_oauth_provider_events
+           (id, kind, user_id, client_id, resource, witness_field, claim_id,
+            occurred_at, committed_at, created_at)
+         SELECT 'oev_limit_' || lpad(n::text, 3, '0'), 'oauth.token.revoked', $1, $2, $3,
+                'generation', 'undecided', now(),
+                CASE WHEN n < $5 THEN NULL ELSE now() END, now()
+           FROM generate_series(0, $4) n`,
+        [
+          environment.fixture.userId,
+          client.clientId,
+          OAUTH_RESOURCE,
+          last,
+          committedFrom,
+        ],
+      );
+
+    const waiting = async () =>
+      (await database.pool.query("SELECT id FROM authfn_oauth_provider_events")).rows
+        .length;
+
+    it("copies at most 25 events in one call and the rest later", async () => {
+      // The first event is not decided yet, so the first call copies only 24.
+      await store(59, 1);
+      const left: number[] = [];
+      for (let call = 0; call < 3; call += 1) {
+        await copyOAuthLifecycleEvents(runtime);
+        left.push(await waiting());
+      }
+      expect(left).toEqual([36, 11, 1]);
+    });
+
+    it("reaches every event behind many that are not decided", async () => {
+      await store(200, 200);
+      const findMany = database.adapter.findMany.bind(database.adapter);
+      const read: number[] = [];
+      const spy = vi.spyOn(database.adapter, "findMany").mockImplementation((async (
+        query: Parameters<typeof findMany>[0],
+      ) => {
+        const rows = await findMany(query);
+        if (query.model === "oauth_provider_events") read.push(rows.length);
+        return rows;
+      }) as typeof database.adapter.findMany);
+      try {
+        // 201 events, 25 in each call.
+        for (let call = 0; call < 9; call += 1) await copyOAuthLifecycleEvents(runtime);
+        expect(await waiting()).toBe(200);
+        // One that is decided only after a call has passed it gets its turn again.
+        await database.pool.query(
+          `UPDATE authfn_oauth_provider_events SET committed_at = now()
+            WHERE id = 'oev_limit_110'`,
+        );
+        for (let call = 0; call < 5; call += 1) await copyOAuthLifecycleEvents(runtime);
+        expect(await waiting()).toBe(199);
+        expect(read).toHaveLength(14);
+        expect(Math.max(...read)).toBe(25);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   it("rejects refresh tokens issued before the cutover", async () => {
