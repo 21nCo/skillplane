@@ -33,6 +33,8 @@ describe("OAuth 2.1 authorization server integration", () => {
     await expect(authorization.json()).resolves.toMatchObject({
       issuer: OAUTH_ISSUER,
       token_endpoint: `${OAUTH_ISSUER}/auth/oauth/token`,
+      revocation_endpoint: `${OAUTH_ISSUER}/auth/oauth/revoke`,
+      grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       client_id_metadata_document_supported: true,
     });

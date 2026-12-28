@@ -35,11 +35,6 @@ const consumers = [
     packageJsonPath: resolve(repoRoot, "packages", "auth", "package.json"),
     required: { dependencies: ["@mcpfn/auth"], devDependencies: [] },
   },
-  {
-    label: "oauth",
-    packageJsonPath: resolve(repoRoot, "packages", "authfn-mcp-oauth", "package.json"),
-    required: { dependencies: ["@mcpfn/auth"], devDependencies: [] },
-  },
 ];
 const exactStableVersion = /^\d+\.\d+\.\d+$/u;
 const selectedVersions = new Map();
