@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parse } from "svelte/compiler";
-import ts from "typescript";
 
 const root = new URL("../", import.meta.url);
 const components = [
@@ -29,23 +28,55 @@ const migratedSources = [
   ...publicRoutes.map((route) => `app/src/routes/${route}/+page.svelte`),
 ];
 
-test("the migrated UI components and public pages have no Phosphor imports", () => {
-  const legacyImports = [];
-  for (const path of migratedSources) {
-    const source = readFileSync(new URL(path, root), "utf8");
-    const { instance, module } = parse(source, { filename: path, modern: true });
-    for (const script of [instance, module]) {
-      if (!script) continue;
-      const { start, end } = script.content;
-      const { importedFiles } = ts.preProcessFile(source.slice(start, end), true, true);
-      for (const { fileName } of importedFiles) {
-        if (/^phosphor-svelte(?:\/|$)/u.test(fileName)) {
-          legacyImports.push(`${path}: ${fileName}`);
-        }
-      }
+// Migrated files need no Phosphor reference of any kind, so every string in the
+// scripts and the template counts, whichever syntax would load it.
+function phosphorReferences(path, source) {
+  const found = [];
+  function visit(node) {
+    if (!node || typeof node !== "object") return;
+    const text = node.type === "TemplateElement" ? node.value.cooked : node.value;
+    if (
+      (node.type === "Literal" || node.type === "TemplateElement") &&
+      /^phosphor-svelte(?:\/|$)/u.test(text)
+    ) {
+      found.push(`${path}: ${text}`);
     }
+    if (node.type === "ImportExpression" && node.source.type !== "Literal") {
+      found.push(`${path}: dynamic import without a string literal`);
+    }
+    Object.values(node).forEach(visit);
   }
-  assert.deepEqual(legacyImports, []);
+  visit(parse(source, { filename: path, modern: true }));
+  return found;
+}
+
+test("the migrated UI components and public pages have no Phosphor imports", () => {
+  const references = migratedSources.flatMap((path) =>
+    phosphorReferences(path, readFileSync(new URL(path, root), "utf8")),
+  );
+  assert.deepEqual(references, []);
+});
+
+test("the import check covers scripts and template expressions", () => {
+  for (const source of [
+    '<script>import { HorseIcon } from "phosphor-svelte";</script>',
+    '<script module>export { HorseIcon } from "phosphor-svelte";</script>',
+    '<script lang="ts">import HorseIcon from "phosphor-svelte/lib/HorseIcon";</script>',
+    '<script>const icons = require("phosphor-svelte");</script>',
+    '{#await import("phosphor-svelte")}{/await}',
+    "{#await import(`phosphor-svelte`)}{/await}",
+    '{#await import("phosphor-" + "svelte")}{/await}',
+    '<button onclick={() => import("phosphor-svelte/lib/HorseIcon")}>Load</button>',
+  ]) {
+    assert.notDeepEqual(phosphorReferences("Example.svelte", source), [], source);
+  }
+  const unrelated = `<script>
+    // import "phosphor-svelte";
+    import Icon from "@skillplane/ui/icons";
+  </script>
+  <p>phosphor-svelte</p>
+  {#await import("./unrelated")}{/await}`;
+  assert.deepEqual(phosphorReferences("Example.svelte", unrelated), []);
 });
 
 test("the IconFn sprite and generated sources are current", () => {
