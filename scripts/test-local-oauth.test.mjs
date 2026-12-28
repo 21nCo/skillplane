@@ -176,6 +176,10 @@ describe("dynamic registration cleanup", () => {
     ]);
     assert.deepEqual(calls[1], ["connect"]);
     assert.deepEqual(calls[2], ["query", "BEGIN", undefined]);
+    assert.match(
+      calls[3][1],
+      /DELETE FROM authfn_oauth_provider_consents WHERE client_id = \$1/u,
+    );
     assert.match(calls[3][1], /oauth_consent_requests/u);
     assert.match(calls[3][1], /params->>'client_id' = \$1/u);
     assert.deepEqual(calls[3][2], ["dynamic-client"]);

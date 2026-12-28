@@ -193,7 +193,10 @@ export async function deleteDynamicRegistration(databaseUrl, clientId, options =
     await client.query("BEGIN");
     transactionStarted = true;
     await client.query(
-      `DELETE FROM oauth_consent_requests
+      `WITH consents AS (
+         DELETE FROM authfn_oauth_provider_consents WHERE client_id = $1
+       )
+       DELETE FROM oauth_consent_requests
        WHERE params->>'client_id' = $1`,
       [clientId],
     );
