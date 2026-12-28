@@ -145,6 +145,30 @@ export interface GuardedWrite {
   check: () => void;
 }
 
+/** A rename of two names for the same inode returns without consuming the source. */
+export function renameConsumed(temp: string): boolean {
+  try {
+    return !lstatSync(temp, { throwIfNoEntry: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return true;
+    throw error;
+  }
+}
+
+/** Reports directory refusals raised once the file has already been replaced. */
+export function afterFileReplacement(path: string, check: () => void): void {
+  try {
+    check();
+  } catch (error) {
+    if (error instanceof RuntimeError && error.code === "SYMLINK_FORBIDDEN")
+      throw new RuntimeError(
+        error.code,
+        `${path} was replaced, but the directory check failed afterwards`,
+      );
+    throw error;
+  }
+}
+
 /** Replaces path by a same-directory rename and checks the guard before returning. */
 export function writeAtomic(
   path: string,
@@ -174,9 +198,12 @@ export function writeAtomic(
     }
     guard?.check();
     renameSync(temp, path);
+    if (!renameConsumed(temp)) throw new RuntimeError("UNSAFE_FILE");
     if (guard) guard.temp.pending = false;
-    syncDirectory(parent);
-    guard?.check();
+    afterFileReplacement(path, () => {
+      syncDirectory(parent);
+      guard?.check();
+    });
   } finally {
     if (!guard) rmSync(temp, { force: true });
   }

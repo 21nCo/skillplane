@@ -1,0 +1,295 @@
+import type * as NodeFs from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+
+const events: string[] = [];
+const descriptors = new Map<number, string>();
+let beforeRename: ((from: string, to: string) => void) | undefined;
+let afterRename: ((to: string) => void) | undefined;
+let beforeFsync: ((path: string) => void) | undefined;
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof NodeFs>();
+  return {
+    ...real,
+    default: real,
+    openSync: (...args: Parameters<typeof real.openSync>) => {
+      const fd = real.openSync(...args);
+      descriptors.set(fd, String(args[0]));
+      return fd;
+    },
+    fsyncSync: (fd: number) => {
+      const path = descriptors.get(fd) ?? String(fd);
+      events.push(`fsync ${path}`);
+      beforeFsync?.(path);
+      real.fsyncSync(fd);
+    },
+    renameSync: (from: string, to: string) => {
+      beforeRename?.(from, to);
+      real.renameSync(from, to);
+      events.push(`rename ${to}`);
+      afterRename?.(to);
+    },
+  };
+});
+
+const fs = await vi.importActual<typeof NodeFs>("node:fs");
+const { directoryIdentity, writeAtomic } = await import("./files.js");
+const { InstructionProjections, requireValue } = await import("./index.js");
+const { claudeInstructionFixtures, created, managed, original, publish } =
+  await import("./instruction-test-helpers.js");
+
+const fixture = claudeInstructionFixtures("skillplane-write-result-");
+const target = { adapter: "claude", scope: "user", artifact: "global-agents" } as const;
+const latest = "# Global agents\n\nPrefer small commits.\n";
+const journals = "instruction-guarded-journal:";
+const cleanups = "instruction-guarded-cleanup:";
+const uninstalls = "instruction-uninstall:";
+const replacedMessage = /was replaced, but the directory check failed afterwards/;
+
+afterEach(() => {
+  beforeRename = afterRename = beforeFsync = undefined;
+  events.length = 0;
+  descriptors.clear();
+  vi.restoreAllMocks();
+});
+
+function tempNames(path: string): string[] {
+  const parent = dirname(path);
+  return fs
+    .readdirSync(parent)
+    .filter((name) => name.startsWith(".skillplane-instructions-"))
+    .map((name) => join(parent, name));
+}
+
+function linkStagedTo(path: string): void {
+  beforeRename = (from, to) => {
+    if (to !== path) return;
+    fs.rmSync(to, { force: true });
+    fs.linkSync(from, to);
+  };
+}
+
+function moveParentAfterRename(path: string): string {
+  const parent = dirname(path);
+  const moved = `${parent}.moved`;
+  afterRename = (to) => {
+    if (to !== path) return;
+    fs.renameSync(parent, moved);
+    fs.mkdirSync(parent);
+  };
+  return moved;
+}
+
+describe.skipIf(process.platform === "win32")("same-file renames", () => {
+  it("refuses the sync, preserves its prior record and cleans the staged name on recovery", async () => {
+    const f = fixture();
+    const skillId = await created(f, original);
+    await publish(f.provider, skillId, latest);
+    const previous = f.store.get(`instruction:${f.id}`);
+    const snapshot = await f.provider.retrieve(skillId);
+    linkStagedTo(f.claude);
+    const writer = new InstructionProjections(f.store, (point) => {
+      if (point === "before-discard") throw new Error("interrupted cleanup");
+    });
+    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
+      expect.objectContaining({ code: "UNSAFE_FILE" }),
+    );
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(f.store.entries(journals)).toEqual([]);
+    expect(f.store.entries(cleanups)).toHaveLength(1);
+    expect(tempNames(f.claude)).toHaveLength(1);
+
+    expect(new InstructionProjections(f.store).recover()).toEqual([]);
+    expect(tempNames(f.claude)).toEqual([]);
+    expect(f.store.entries(cleanups)).toEqual([]);
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(fs.readFileSync(f.claude, "utf8")).toBe(latest);
+  });
+
+  it("refuses an atomic copy and removes its staged name", () => {
+    const { claude } = fixture();
+    linkStagedTo(claude);
+    expect(() => writeAtomic(claude, latest)).toThrow(
+      expect.objectContaining({ code: "UNSAFE_FILE" }),
+    );
+    expect(fs.readdirSync(dirname(claude))).toEqual(["CLAUDE.md"]);
+    expect(fs.readFileSync(claude, "utf8")).toBe(latest);
+  });
+
+  it("refuses an uninstall restore and preserves the record and backup", async () => {
+    const f = fixture();
+    await publish(f.provider, await managed(f), latest);
+    await f.runtime.sync(f.project);
+    const previous = f.store.get(`instruction:${f.id}`);
+    const uninstall = new InstructionProjections(f.store);
+    linkStagedTo(f.claude);
+    expect(() => uninstall.uninstall(f.id)).toThrow(
+      expect.objectContaining({ code: "UNSAFE_FILE" }),
+    );
+    expect(uninstall.recover()).toEqual([]);
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(uninstall.adoption(f.id)).toBeDefined();
+    expect(tempNames(f.claude)).toEqual([]);
+    expect(f.store.entries(uninstalls)).toEqual([]);
+  });
+});
+
+it("says a sync replaced the file before its directory check failed", async () => {
+  const f = fixture();
+  const skillId = await created(f, original);
+  await publish(f.provider, skillId, latest);
+  const snapshot = await f.provider.retrieve(skillId);
+  const moved = moveParentAfterRename(f.claude);
+  expect(() =>
+    new InstructionProjections(f.store).sync(snapshot, target, f.project),
+  ).toThrow(
+    expect.objectContaining({
+      code: "SYMLINK_FORBIDDEN",
+      message: expect.stringMatching(replacedMessage),
+    }),
+  );
+  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
+  expect(f.store.entries(journals)).toHaveLength(1);
+});
+
+it("says a guarded copy replaced the file before its directory check failed", () => {
+  const { claude } = fixture();
+  const parent = dirname(claude);
+  const expected = directoryIdentity(parent);
+  const moved = moveParentAfterRename(claude);
+  const temp = { path: join(parent, "staged-copy"), pending: false };
+  expect(() =>
+    writeAtomic(claude, latest, {
+      temp,
+      check: () => {
+        directoryIdentity(parent, expected);
+      },
+    }),
+  ).toThrow(
+    expect.objectContaining({
+      code: "SYMLINK_FORBIDDEN",
+      message: expect.stringMatching(replacedMessage),
+    }),
+  );
+  expect(temp.pending).toBe(false);
+  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
+});
+
+it("says the uninstall restored the file before its directory check failed", async () => {
+  const f = fixture();
+  await publish(f.provider, await managed(f), latest);
+  await f.runtime.sync(f.project);
+  const moved = moveParentAfterRename(f.claude);
+  expect(() => new InstructionProjections(f.store).uninstall(f.id)).toThrow(
+    expect.objectContaining({
+      code: "SYMLINK_FORBIDDEN",
+      message: expect.stringMatching(replacedMessage),
+    }),
+  );
+  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(original);
+  expect(f.store.entries(uninstalls)).toHaveLength(1);
+});
+
+it.each([false, true])(
+  "keeps the temp only if both retirement writes fail (%s)",
+  async (bothFail) => {
+    const f = fixture();
+    const skillId = await created(f, original);
+    await publish(f.provider, skillId, latest);
+    const previous = f.store.get(`instruction:${f.id}`);
+    const snapshot = await f.provider.retrieve(skillId);
+    const writer = new InstructionProjections(f.store, (point) => {
+      if (point === "before-write") fs.writeFileSync(f.claude, "My edits\n");
+    });
+    const set = f.store.set.bind(f.store);
+    let originalJournalWrites = 0;
+    const failing = vi.spyOn(f.store, "set").mockImplementation((key, value) => {
+      if (key.startsWith(`${cleanups}${f.id}:`))
+        throw new Error("cleanup write failed");
+      if (key.startsWith(journals) && ++originalJournalWrites > 2 && bothFail)
+        throw new Error("journal update failed");
+      set(key, value);
+    });
+
+    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
+      "it was not overwritten",
+    );
+    failing.mockRestore();
+    const [, journal] = requireValue(
+      f.store.entries<{ file?: unknown; temp: string }>(journals)[0],
+    );
+    expect(fs.existsSync(journal.temp)).toBe(bothFail);
+    expect(journal.file !== undefined).toBe(bothFail);
+    expect(new InstructionProjections(f.store).recover()).toEqual([]);
+    expect(f.store.entries(journals)).toEqual([]);
+    expect(tempNames(f.claude)).toEqual([]);
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(fs.readFileSync(f.claude, "utf8")).toBe("My edits\n");
+  },
+);
+
+it.skipIf(!process.getuid)(
+  "syncs the directories above a new target before journaling, including on retry",
+  async () => {
+    const f = fixture();
+    const skillId = await created(f, latest, false);
+    const snapshot = await f.provider.retrieve(skillId);
+    const nested = join(f.home, "new", "nested", "AGENTS.md");
+    const custom = { ...target, path: nested };
+    const writer = new InstructionProjections(f.store);
+    const set = f.store.set.bind(f.store);
+    vi.spyOn(f.store, "set").mockImplementation((key, value) => {
+      if (key.startsWith(journals)) events.push("journal");
+      set(key, value);
+    });
+    const fsyncError = new Error("ancestor fsync failed");
+    beforeFsync = (path) => {
+      if (path === f.home) throw fsyncError;
+    };
+
+    expect(() => writer.sync(snapshot, custom, f.project)).toThrow(fsyncError);
+    expect(fs.existsSync(dirname(nested))).toBe(true);
+    expect(fs.existsSync(nested)).toBe(false);
+    expect(events).not.toContain("journal");
+    expect(events).not.toContain(`rename ${nested}`);
+
+    beforeFsync = undefined;
+    events.length = 0;
+    writer.sync(snapshot, custom, f.project);
+    const firstJournal = events.indexOf("journal");
+    const chain = [dirname(nested), dirname(dirname(nested)), f.home, f.root];
+    expect(firstJournal).toBeGreaterThan(0);
+    expect(
+      events
+        .slice(0, firstJournal)
+        .filter((event) => chain.some((path) => event === `fsync ${path}`)),
+    ).toEqual(chain.map((path) => `fsync ${path}`));
+    expect(events.indexOf(`rename ${nested}`)).toBeGreaterThan(firstJournal);
+  },
+);
+
+it("fences older writes to the same target until the guarded journal is recovered", async () => {
+  const f = fixture();
+  const skillId = await created(f, latest, false);
+  const snapshot = await f.provider.retrieve(skillId);
+  const stopped = new InstructionProjections(f.store, (point) => {
+    if (point === "after-rename") throw new Error("interrupted write");
+  });
+  const oldInsert = f
+    .reopen()
+    .db.prepare("INSERT INTO kv (key, value) VALUES (?, '{}')");
+  expect(() => stopped.sync(snapshot, target, f.project)).toThrow("interrupted write");
+  const other = InstructionProjections.id(f.codex);
+  for (const key of [`${uninstalls}${f.id}`, `instruction-journal:${f.id}:test-event`])
+    expect(() => oldInsert.run(key)).toThrow("RECOVERY_PENDING");
+  const unrelated = [
+    `${uninstalls}${other}`,
+    `instruction-journal:${other}:test-event`,
+  ];
+  for (const key of unrelated) expect(oldInsert.run(key).changes).toBe(1);
+  for (const key of unrelated) f.store.delete(key);
+
+  expect(new InstructionProjections(f.store).recover()).toEqual([f.id]);
+  for (const key of [`${uninstalls}${f.id}`, `instruction-journal:${f.id}:test-event`])
+    expect(oldInsert.run(key).changes).toBe(1);
+});
