@@ -28,6 +28,7 @@ import {
   defineMcpFnServer,
   type McpFnClientProfileEvidence,
   type McpFnObjectSchema,
+  type McpFnSchemaIssue,
   type McpFnServerInfo,
   type McpFnToolDefinition,
 } from "@mcpfn/core";
@@ -82,7 +83,7 @@ import {
 } from "@skillplane/mcp-schema";
 import { skillplaneClientProfiles } from "./client-profiles.js";
 import { WORKSPACE_ROUTED_MCP_TOOL_NAMES } from "./tool-catalog.js";
-import { skillAmend } from "./tools/amend.js";
+import { rejectInvalidSkillAmend, skillAmend } from "./tools/amend.js";
 import { skillAssetRetrieve } from "./tools/assets.js";
 import { skillsList, workspacesList } from "./tools/catalog.js";
 import {
@@ -172,14 +173,27 @@ function tool<TInput>(options: {
   output: ZodType;
   annotations: ToolAnnotations;
   run(runtime: McpToolRuntime, input: TInput): Promise<unknown>;
+  handleInvalidArguments?: (
+    runtime: McpToolRuntime,
+    args: Record<string, unknown>,
+    wire: { issues: readonly McpFnSchemaIssue[]; schema: McpFnObjectSchema },
+  ) => Awaited<ReturnType<McpFnToolDefinition<McpToolRuntime>["handler"]>>;
 }): McpFnToolDefinition<McpToolRuntime> {
+  const inputSchema = objectSchema(options.input, "input");
+  const handleInvalidArguments = options.handleInvalidArguments;
   return {
     name: options.name,
     title: options.title,
     description: options.description,
-    inputSchema: objectSchema(options.input, "input"),
+    inputSchema,
     outputSchema: objectSchema(options.output, "output"),
     annotations: options.annotations,
+    ...(handleInvalidArguments
+      ? {
+          handleInvalidArguments: (args, issues, runtime) =>
+            handleInvalidArguments(runtime, args, { issues, schema: inputSchema }),
+        }
+      : {}),
     handler: async (args, runtime) => {
       if (
         runtime.services.database.role === "control" &&
@@ -461,6 +475,7 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       output: skillAmendOutputSchema,
       annotations: MUTATION_ANNOTATIONS,
       run: skillAmend,
+      handleInvalidArguments: rejectInvalidSkillAmend,
     }),
     tool({
       name: "skill_create",

@@ -4,7 +4,12 @@ import {
   type SkillAmendOutput,
 } from "@skillplane/mcp-schema";
 import { amendmentResultSummary } from "@skillplane/domain";
-import { collectMcpAmendmentFaults } from "../schema-issues.js";
+import {
+  McpFnValidationError,
+  type McpFnJsonSchema,
+  type McpFnSchemaIssue,
+} from "@mcpfn/core";
+import { amendmentWireIssues, collectMcpAmendmentFaults } from "../schema-issues.js";
 import { resolveSkill } from "./resolve.js";
 import {
   executeMutationTool,
@@ -17,13 +22,18 @@ import {
 export function rejectInvalidSkillAmend(
   runtime: Pick<McpToolRuntime, "requestId">,
   args: Record<string, unknown>,
+  wire?: { issues: readonly McpFnSchemaIssue[]; schema: McpFnJsonSchema },
 ) {
   const parsed = skillAmendInputSchema.safeParse(args);
   const faults = collectMcpAmendmentFaults(args, parsed.error?.issues ?? []);
-  return errorResult(
-    mapMcpToolError(faults),
-    runtime.requestId ?? `mcp:${crypto.randomUUID()}`,
-  );
+  const error = mapMcpToolError(faults);
+  if (wire) {
+    throw new McpFnValidationError(error.message, {
+      issues: amendmentWireIssues(args, wire.issues, wire.schema),
+      ...error.details,
+    });
+  }
+  return errorResult(error, runtime.requestId ?? `mcp:${crypto.randomUUID()}`);
 }
 
 export function skillAmend(runtime: McpToolRuntime, input: SkillAmendInput) {

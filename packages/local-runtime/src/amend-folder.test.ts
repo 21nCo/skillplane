@@ -102,6 +102,7 @@ type Mode =
   | "malformed-result"
   | "timeout"
   | "faults"
+  | "form-faults"
   | "damaged-faults"
   | "third"
   | "race"
@@ -221,6 +222,37 @@ function fixture(mode: Mode = "published") {
       keyword: "additionalProperties",
       instancePath,
     });
+    if (mode === "form-faults") {
+      const faults = [
+        {
+          field: "changes[0].expectedSha256",
+          fault: "leave it out or send null for a new file",
+          expected: "leave it out or send null for a new file",
+        },
+        {
+          field: "caller.agentName",
+          fault: "caller.agentName is invalid",
+          expected: "A value of type string",
+        },
+      ];
+      const payload = {
+        ok: false,
+        error: {
+          code: "MCPFN_INVALID_ARGUMENTS",
+          message: faults[0]?.fault,
+          details: {
+            issues: [unknown("testField")],
+            field: faults[0]?.field,
+            faults: JSON.stringify(faults),
+            faultCount: 2,
+          },
+        },
+      };
+      return response({
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify(payload) }],
+      });
+    }
     if (
       request.includeResult &&
       [
@@ -379,6 +411,20 @@ function fixture(mode: Mode = "published") {
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("prints the form refusal's full fault list and clears the rejected request", async () => {
+  const f = fixture("form-faults");
+  f.write("references/change.txt", "test-edit");
+  await expect(f.run()).rejects.toMatchObject({
+    code: "MCPFN_INVALID_ARGUMENTS",
+    message: [
+      "- changes[0].expectedSha256: leave it out or send null for a new file (expected leave it out or send null for a new file)",
+      "- caller.agentName: caller.agentName is invalid (expected A value of type string)",
+    ].join("\n"),
+  });
+  expect(f.requests).toHaveLength(1);
+  expect(existsSync(f.pending)).toBe(false);
+});
 
 it("sends just one add, replace and delete with exact bytes and base checksums", async () => {
   const f = fixture();

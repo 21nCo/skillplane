@@ -104,7 +104,14 @@ export class McpReplyError extends RuntimeError {
   readonly details: z.infer<typeof mcpErrorSchema>["error"]["details"];
   readonly retryable: boolean;
 
-  constructor(reply: z.infer<typeof mcpErrorSchema>["error"]) {
+  constructor(
+    reply: Omit<z.infer<typeof mcpErrorSchema>["error"], "code" | "requestId"> & {
+      code: string;
+    },
+    readonly argumentIssues?: z.infer<
+      typeof invalidArgumentsSchema
+    >["error"]["details"]["issues"],
+  ) {
     super(reply.code, reply.message);
     this.details = reply.details;
     this.retryable = reply.retryable;
@@ -123,15 +130,26 @@ export function verifyRetrievedFile(
 const invalidArgumentsSchema = z.object({
   error: z.object({
     code: z.literal("MCPFN_INVALID_ARGUMENTS"),
-    details: z.object({
-      issues: z.array(
-        z.object({
-          keyword: z.string(),
-          instancePath: z.string(),
-          rejectedProperty: z.string().optional(),
-        }),
-      ),
-    }),
+    message: z.unknown().optional(),
+    details: z
+      .object({
+        issues: z.array(
+          z.object({
+            keyword: z.string(),
+            instancePath: z.string(),
+            rejectedProperty: z.string().optional(),
+          }),
+        ),
+      })
+      .loose(),
+  }),
+});
+const argumentFaultReplySchema = z.object({
+  message: mcpErrorSchema.shape.error.shape.message,
+  details: z.object({
+    field: z.string().min(1).max(500),
+    faults: z.string().min(1).max(16_384),
+    faultCount: z.number().int().positive(),
   }),
 });
 const textContentSchema = z.array(
@@ -144,10 +162,7 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
-function invalidArguments(error: unknown) {
-  if (!(error instanceof RuntimeError) || error.code !== "CLOUD_REQUEST_REJECTED")
-    return [];
-  const value = parseJson(error.message);
+function invalidArgumentReplies(value: unknown) {
   const content = textContentSchema.safeParse(value);
   const payloads = content.success
     ? content.data.flatMap((item) =>
@@ -156,8 +171,18 @@ function invalidArguments(error: unknown) {
     : [value];
   return payloads.flatMap((payload) => {
     const parsed = invalidArgumentsSchema.safeParse(payload);
-    return parsed.success ? [parsed.data.error.details.issues] : [];
+    return parsed.success ? [parsed.data.error] : [];
   });
+}
+
+function invalidArguments(error: unknown) {
+  if (error instanceof McpReplyError && error.argumentIssues)
+    return [error.argumentIssues];
+  if (!(error instanceof RuntimeError) || error.code !== "CLOUD_REQUEST_REJECTED")
+    return [];
+  return invalidArgumentReplies(parseJson(error.message)).map(
+    (reply) => reply.details.issues,
+  );
 }
 /** True when the server's input schema rejected an undeclared top-level argument. */
 export function rejectsArgument(error: unknown, property: string): boolean {
@@ -227,10 +252,18 @@ export class McpTransport implements CloudTransport {
         const structured = redacted(result.structuredContent);
         const parsed = mcpErrorSchema.safeParse(structured);
         if (parsed.success) throw new McpReplyError(parsed.data.error);
-        throw new RuntimeError(
-          "CLOUD_REQUEST_REJECTED",
-          JSON.stringify(structured ?? redacted(result.content)),
-        );
+        const payload = structured ?? redacted(result.content);
+        if (name === "skill_amend" && signal) {
+          for (const reply of invalidArgumentReplies(payload)) {
+            const faultReply = argumentFaultReplySchema.safeParse(reply);
+            if (faultReply.success)
+              throw new McpReplyError(
+                { ...faultReply.data, code: reply.code, retryable: false },
+                reply.details.issues,
+              );
+          }
+        }
+        throw new RuntimeError("CLOUD_REQUEST_REJECTED", JSON.stringify(payload));
       }
       if (result.structuredContent) return redacted(result.structuredContent);
       const content = result.content as {

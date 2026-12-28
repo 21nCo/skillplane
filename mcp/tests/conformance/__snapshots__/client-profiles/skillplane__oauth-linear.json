@@ -5,7 +5,7 @@
     "id": "skillplane/oauth-linear",
     "version": "1"
   },
-  "catalogHash": "8977cd05eda8ba490ca875834d9df9547dca30552d9da314af8e3d3d29afd872",
+  "catalogHash": "8f9aa2b8be84f45fbc27d65b5a643fd1280fc347ee366fb7ba3b51bc9012b923",
   "tools": [
     {
       "name": "context_archive",
@@ -189,14 +189,15 @@
     },
     {
       "name": "skill_amend",
-      "hash": "fafa7a660f13bdb293ac0ec91d0e17a7c9289b89b12de349041af543ca34b7c4",
+      "hash": "6af3585ace561cf3c2255c49b8bc1e33e950f029e8929b490cd9639fc79a2aea",
       "inputProperties": [
         "skillId",
         "baseVersionId",
         "idempotencyKey",
         "proposedBump",
         "changes",
-        "learning"
+        "learning",
+        "includeResult"
       ],
       "required": [
         "skillId",
@@ -670,5 +671,5 @@
       "outputSchema": false
     }
   ],
-  "catalogBytes": 32318
+  "catalogBytes": 32336
 }

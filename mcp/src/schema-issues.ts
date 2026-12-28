@@ -272,6 +272,55 @@ export function collectMcpAmendmentFaults(
   );
 }
 
+function isPlainFieldName(name: string): boolean {
+  return /^[a-z][A-Za-z0-9]{0,31}$/u.test(name);
+}
+
+function redactAmendmentIssues(issues: McpFnSchemaIssue[]): McpFnSchemaIssue[] {
+  // A Workers false-schema issue can name the rejected key in its instance path.
+  return issues
+    .filter((issue) => issue.keyword !== "false")
+    .map((issue) => {
+      if (
+        issue.rejectedProperty === undefined ||
+        (issue.instancePath === "/" && isPlainFieldName(issue.rejectedProperty))
+      ) {
+        return issue;
+      }
+      const redacted = { ...issue, rejectedProperty: "[unknown]" };
+      return { ...redacted, message: structuralMessage(redacted) };
+    });
+}
+
+export function amendmentWireIssues(
+  args: Record<string, unknown>,
+  reported: readonly McpFnSchemaIssue[],
+  schema: McpFnJsonSchema,
+): McpFnSchemaIssue[] {
+  const normalized = normalizeMcpSchemaIssues(reported, schema);
+  const reportedRootKeys = new Set(
+    normalized
+      .filter((issue) => issue.instancePath === "/")
+      .map((issue) => issue.rejectedProperty),
+  );
+  // Ajv can stop before checking unknown properties when a required field is absent.
+  const missingIssues = Object.keys(args)
+    .filter((key) => !declaresProperty(schema, key) && !reportedRootKeys.has(key))
+    .slice(0, 50)
+    .map((rejectedProperty) => {
+      const issue = {
+        path: "/",
+        instancePath: "/",
+        schemaPath: "#/additionalProperties",
+        keyword: "additionalProperties",
+        rejectedProperty,
+        message: "",
+      };
+      return { ...issue, message: structuralMessage(issue) };
+    });
+  return redactAmendmentIssues([...normalized, ...missingIssues]);
+}
+
 /** Reads the structural fields used for normalization and discards the validator's original message. */
 function schemaIssue(value: unknown): McpFnSchemaIssue | null {
   if (
@@ -322,12 +371,14 @@ function normalizeInvalidArgumentsPayload(
     declaresProperty(schema, "changes") &&
     declaresProperty(schema, "learning");
   payload.error.details.issues = amendment
-    ? normalized.map((issue) => {
-        if (issue.rejectedProperty === undefined) return issue;
-        const redacted = { ...issue, rejectedProperty: "[unknown]" };
-        return { ...redacted, message: structuralMessage(redacted) };
-      })
+    ? redactAmendmentIssues(normalized)
     : normalized;
+  if (
+    amendment &&
+    payload.error.details.lifecycleStage === "invalid-arguments-handler"
+  ) {
+    payload.error.details.lifecycleStage = "input-validation";
+  }
   return true;
 }
 

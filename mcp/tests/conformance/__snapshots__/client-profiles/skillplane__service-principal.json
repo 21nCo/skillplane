@@ -5,7 +5,7 @@
     "id": "skillplane/service-principal",
     "version": "1"
   },
-  "catalogHash": "1c95a5d57c159feb7ed98c8a0f10552c5e57b2bddea3b8f626df2b0baf960d90",
+  "catalogHash": "51ef87170f21c8acb3f78456aaa9e1d861c0b1728528d4f48f5649f25f3e7c1f",
   "tools": [
     {
       "name": "context_archive",
@@ -209,7 +209,7 @@
     },
     {
       "name": "skill_amend",
-      "hash": "a10356746c5959bf9881f00ec8bbdd919fe200bf7b30b97f9b9e6ccd8850ccf6",
+      "hash": "20d1c860fe8a53d7899e5ad6a9f1a99ed1dcb19e856165e5b301d33f0938760e",
       "inputProperties": [
         "skillId",
         "baseVersionId",
@@ -217,7 +217,8 @@
         "proposedBump",
         "changes",
         "learning",
-        "caller"
+        "caller",
+        "includeResult"
       ],
       "required": [
         "skillId",
@@ -749,5 +750,5 @@
       "outputSchema": true
     }
   ],
-  "catalogBytes": 202149
+  "catalogBytes": 203969
 }
