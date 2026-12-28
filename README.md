@@ -38,6 +38,25 @@ note with `partial: true` and list the checksums for the whole version.
 Exit codes are 3 for signed out, 4 for not found, 5 for network failure, 6 for
 a checksum or size mismatch, 7 for timeout, and 1 for other failures.
 
+```sh
+skillplane amend ./example --summary "Clarify setup" --why "The first step was ambiguous" --dry-run
+skillplane amend ./example --summary "Clarify setup" --why "The first step was ambiguous"
+```
+
+Amend a fully fetched skill in the project's primary cloud workspace using an
+access key with `skills:amend`. Add the key with `skillplane profile add`.
+The CLI compares the folder with its fetch note and submits additions,
+replacements, and deletions. Use `--evidence TEXT`, `--checked TEXT`,
+`--step patch|minor|major`, `--agent NAME`, and `--model NAME` for attribution
+and review context. The default step is `patch`.
+
+If a newer version exists, the CLI lists its changed files and any overlap.
+`--onto-latest` submits on that version when the changes do not overlap.
+Fetch again after moving an amendment onto a newer version. Otherwise a
+publication refreshes the fetch note, and a change waiting for review keeps
+the existing base. If the answer is lost, run the same command again to
+recover the result of the saved request.
+
 CLI publication and Cloudflare production deployments are driven by protected
 Git tags. See [tagged releases](docs/operations/tagged-releases.md) for the tag
 formats, required GitHub environment configuration, and the exact gates each

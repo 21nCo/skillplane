@@ -28,6 +28,8 @@ import {
   skillCandidateDecisionOutputSchema,
   skillUsageReportOutputSchema,
   versionSelectorSchema,
+  amendmentPolicyDecisionSchema,
+  skillAmendInputSchema,
   type CallerDeclaration,
   type SkillRetrieveInput,
   type SkillRetrieveOutput,
@@ -64,6 +66,51 @@ export interface CloudTransport {
 
 type RetrievedFile = SkillRetrieveOutput["files"][number];
 
+export const folderAmendRequestSchema = skillAmendInputSchema
+  .extend({ includeResult: z.literal(true).optional() })
+  .strict();
+export type FolderAmendRequest = z.infer<typeof folderAmendRequestSchema>;
+
+const amendResultSchema = z.object({
+  outcome: z.enum(["published", "waiting"]),
+  message: z.string().min(1),
+  versionId: skillAmendOutputSchema.shape.candidate.shape.id,
+  semanticVersion: skillAmendOutputSchema.shape.candidate.shape.semanticVersion,
+  reason: amendmentPolicyDecisionSchema.shape.reason,
+  rule: z
+    .object({
+      source: z.enum(["skill", "workspace"]),
+      index: z.number().int().nonnegative().nullable(),
+    })
+    .nullable(),
+  limit: z
+    .object({
+      scope: z.enum(["skill", "workspace"]),
+      used: z.number().int().nonnegative(),
+      allowed: z.number().int().positive(),
+      resetsAt: z.iso.datetime(),
+    })
+    .nullable(),
+  reviewUrl: z.url({ protocol: /^https?$/ }).nullable(),
+});
+const amendOutputSchema = skillAmendOutputSchema
+  .extend({
+    result: amendResultSchema.optional(),
+  })
+  .strip();
+export type FolderAmendAnswer = z.infer<typeof amendOutputSchema>;
+
+export class McpReplyError extends RuntimeError {
+  readonly details: z.infer<typeof mcpErrorSchema>["error"]["details"];
+  readonly retryable: boolean;
+
+  constructor(reply: z.infer<typeof mcpErrorSchema>["error"]) {
+    super(reply.code, reply.message);
+    this.details = reply.details;
+    this.retryable = reply.retryable;
+  }
+}
+
 export function verifyRetrievedFile(
   file: { sha256: string; byteSize: number },
   bytes: Uint8Array,
@@ -97,10 +144,9 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
-/** True when the server's input schema rejected an undeclared top-level argument. */
-export function rejectsArgument(error: unknown, property: string): boolean {
+function invalidArguments(error: unknown) {
   if (!(error instanceof RuntimeError) || error.code !== "CLOUD_REQUEST_REJECTED")
-    return false;
+    return [];
   const value = parseJson(error.message);
   const content = textContentSchema.safeParse(value);
   const payloads = content.success
@@ -108,18 +154,25 @@ export function rejectsArgument(error: unknown, property: string): boolean {
         item.type === "text" && item.text !== undefined ? [parseJson(item.text)] : [],
       )
     : [value];
-  return payloads.some((payload) => {
+  return payloads.flatMap((payload) => {
     const parsed = invalidArgumentsSchema.safeParse(payload);
-    return (
-      parsed.success &&
-      parsed.data.error.details.issues.some(
-        (issue) =>
-          issue.keyword === "additionalProperties" &&
-          (issue.instancePath === "/" || issue.instancePath === "") &&
-          issue.rejectedProperty === property,
-      )
-    );
+    return parsed.success ? [parsed.data.error.details.issues] : [];
   });
+}
+/** True when the server's input schema rejected an undeclared top-level argument. */
+export function rejectsArgument(error: unknown, property: string): boolean {
+  const issues = invalidArguments(error).flat();
+  const matches = (issue: (typeof issues)[number]) =>
+    issue.keyword === "additionalProperties" &&
+    (issue.instancePath === "/" || issue.instancePath === "") &&
+    issue.rejectedProperty === property;
+  return property === "includeResult"
+    ? issues.length > 0 && issues.every(matches)
+    : issues.some(matches);
+}
+
+export function isAmendArgumentRefusal(error: unknown): boolean {
+  return invalidArguments(error).length > 0;
 }
 export class McpTransport implements CloudTransport {
   constructor(
@@ -162,23 +215,37 @@ export class McpTransport implements CloudTransport {
         undefined,
         request ?? { timeout: 15000 },
       );
+      const redacted = (value: unknown): unknown =>
+        name === "skill_amend" && token && value !== undefined
+          ? parseJson(
+              JSON.stringify(value, (_key, item: unknown) =>
+                typeof item === "string" ? item.replaceAll(token, "[redacted]") : item,
+              ),
+            )
+          : value;
       if (result.isError) {
-        const parsed = mcpErrorSchema.safeParse(result.structuredContent);
-        if (parsed.success)
-          throw new RuntimeError(parsed.data.error.code, parsed.data.error.message);
+        const structured = redacted(result.structuredContent);
+        const parsed = mcpErrorSchema.safeParse(structured);
+        if (parsed.success) throw new McpReplyError(parsed.data.error);
         throw new RuntimeError(
           "CLOUD_REQUEST_REJECTED",
-          JSON.stringify(result.structuredContent ?? result.content),
+          JSON.stringify(structured ?? redacted(result.content)),
         );
       }
-      if (result.structuredContent) return result.structuredContent;
+      if (result.structuredContent) return redacted(result.structuredContent);
       const content = result.content as {
         type: string;
         text?: string;
       }[];
       const text = content.find((c) => c.type === "text")?.text;
       if (!text) throw new RuntimeError("CLOUD_RESPONSE_INVALID");
-      return JSON.parse(text) as unknown;
+      try {
+        return redacted(JSON.parse(text));
+      } catch (error) {
+        if (name === "skill_amend" && signal)
+          throw new RuntimeError("CLOUD_RESPONSE_INVALID");
+        throw error;
+      }
     } catch (e) {
       if (e instanceof RuntimeError) throw e;
       signal?.throwIfAborted();
@@ -445,11 +512,31 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
     return output;
   }
 
+  async publishedManifest(
+    skillId: string,
+    versionId: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const output = await this.retrieveManifest(
+      skillId,
+      versionId ? { selector: "versionId", versionId } : { selector: "current" },
+      undefined,
+      signal,
+    );
+    if (
+      (output.skill.kind ?? "skill") !== "skill" ||
+      output.version.state !== "published" ||
+      !output.version.semanticVersion
+    )
+      throw new RuntimeError("VERSION_UNAVAILABLE");
+    return output;
+  }
+
   async fetchManifestFiles(
     output: SkillRetrieveOutput,
     selected: readonly RetrievedFile[],
     signal: AbortSignal,
-    onDownload: (path: string) => () => void,
+    onDownload?: (path: string) => () => void,
   ): Promise<ReadonlyMap<string, Uint8Array>> {
     const files = new Map<string, Uint8Array>();
     const entrypoint = this.retrievedEntrypoint(output);
@@ -462,9 +549,9 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
             files.set(file.path, Buffer.from(output.instructions));
             continue;
           }
-          const finished = onDownload(file.path);
+          const finished = onDownload?.(file.path);
           files.set(file.path, await this.retrieveFile(output, file, signal));
-          finished();
+          finished?.();
         }
       }),
     );
@@ -693,20 +780,64 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
       throw new RuntimeError("WORKSPACE_MISMATCH");
     return { skillId: output.skill.id, versionId: output.version.id };
   }
-  async amend(request: AmendRequest): Promise<{
-    skillId: string;
-    versionId: string;
-  }> {
-    await this.retrieve(request.skillId, request.baseVersionId);
-    const output = skillAmendOutputSchema.parse(
-      await this.call("skill_amend", request),
-    );
+  async amend(request: AmendRequest): Promise<{ skillId: string; versionId: string }>;
+  async amend(
+    request: FolderAmendRequest,
+    folder: {
+      signal: AbortSignal;
+      beforeFallback: (request: FolderAmendRequest) => void;
+    },
+  ): Promise<FolderAmendAnswer>;
+  async amend(
+    request: AmendRequest,
+    folder?: {
+      signal: AbortSignal;
+      beforeFallback: (request: FolderAmendRequest) => void;
+    },
+  ) {
+    let answer: unknown;
+    const send = async (args: Record<string, unknown>) => {
+      try {
+        folder?.signal.throwIfAborted();
+        return await (folder
+          ? this.transport.call("skill_amend", args, folder.signal)
+          : this.call("skill_amend", args));
+      } catch (error) {
+        if (args.includeResult !== true || !rejectsArgument(error, "includeResult"))
+          throw error;
+        const fallback = { ...args };
+        delete fallback.includeResult;
+        if (folder) {
+          folder.signal.throwIfAborted();
+          folder.beforeFallback(fallback as FolderAmendRequest);
+          return this.transport.call("skill_amend", fallback, folder.signal);
+        }
+        return this.call("skill_amend", fallback);
+      }
+    };
+    if (folder) answer = await send(request);
+    else {
+      await this.retrieve(request.skillId, request.baseVersionId);
+      answer = await send({ ...request, includeResult: true });
+    }
+    // Legacy callers only consume the original response fields.
+    const schema = folder
+      ? amendOutputSchema
+      : amendOutputSchema.omit({ result: true });
+    const parsed = schema.safeParse(answer);
+    if (!parsed.success) {
+      if (folder) throw new RuntimeError("CLOUD_RESPONSE_INVALID");
+      throw parsed.error;
+    }
+    const output = parsed.data;
     if (
       output.skillId !== request.skillId ||
       output.baseVersionId !== request.baseVersionId
     )
       throw new RuntimeError("SKILL_MISMATCH");
-    return { skillId: output.skillId, versionId: output.candidate.id };
+    return folder
+      ? output
+      : { skillId: output.skillId, versionId: output.candidate.id };
   }
   async candidates(skillId: string): Promise<unknown> {
     await this.requireMember(skillId);

@@ -3,7 +3,7 @@ import { login, logout } from "./oauth.js";
 import { backgroundSync, syncUsage } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,6 +24,7 @@ import {
 import { readSafe } from "./files.js";
 import { workspaceRepository, writeWorkspaceRepository } from "./git-export.js";
 import { FetchFolderError, fetchSkillFolder } from "./fetch-folder.js";
+import { AmendFolderError, amendSkillFolder } from "./amend-folder.js";
 declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
@@ -66,7 +67,10 @@ const commandHelp = new Map([
   ],
   [
     "amend",
-    "  amend FILE                           Propose digest-checked exact-base amendment",
+    `  amend FILE                           Propose digest-checked exact-base amendment
+  amend DIR --summary TEXT --why TEXT [--evidence TEXT] [--checked TEXT]
+            [--step patch|minor|major] [--agent NAME] [--model NAME]
+            [--dry-run] [--onto-latest]`,
   ],
   [
     "candidates",
@@ -172,6 +176,63 @@ const booleanOptions = new Set([
   "--force",
   "--manifest-only",
 ]);
+const amendTextOptions = new Set([
+  "--summary",
+  "--why",
+  "--evidence",
+  "--checked",
+  "--step",
+  "--model",
+]);
+
+function amendFolderArguments(args: string[]) {
+  const values = new Map<string, string>();
+  const missing = new Set<string>();
+  const flags = new Set<string>();
+  for (let index = 0; index < args.length; index++) {
+    const option = requireValue(args[index]);
+    if (option === "--dry-run" || option === "--onto-latest") flags.add(option);
+    else if (amendTextOptions.has(option)) {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) missing.add(option);
+      else {
+        values.set(option, value);
+        index++;
+      }
+    } else {
+      throw new AmendFolderError(
+        "AMEND_ARGUMENT_INVALID",
+        "See skillplane amend --help for folder options.",
+      );
+    }
+  }
+  if (missing.size > 0) {
+    for (const option of ["--summary", "--why"])
+      if (!values.has(option)) missing.add(option);
+    throw new AmendFolderError(
+      "AMEND_ARGUMENT_INVALID",
+      `Supply values for ${[...missing].join(", ")}.`,
+    );
+  }
+  return {
+    summary: values.get("--summary"),
+    why: values.get("--why"),
+    evidence: values.get("--evidence"),
+    checked: values.get("--checked"),
+    step: values.get("--step"),
+    model: values.get("--model"),
+    dryRun: flags.has("--dry-run"),
+    ontoLatest: flags.has("--onto-latest"),
+  };
+}
+
+function isAmendDirectory(path: string | undefined): path is string {
+  try {
+    return path !== undefined && lstatSync(resolve(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Prints usage for all commands or for the requested command or subcommand.
@@ -375,12 +436,25 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           json(required(0)) as CreateRequest,
         );
         break;
-      case "amend":
+      case "amend": {
+        const path = rest[0];
+        if (isAmendDirectory(path)) {
+          const workspace = runtime.project(project).primary;
+          await amendSkillFolder({
+            ...amendFolderArguments(rest.slice(1)),
+            dir: path,
+            workspace,
+            connect: () => runtime.provider(workspace, agent),
+            report: (message) => console.log(message),
+          });
+          return;
+        }
         result = await runtime.amend(
           runtime.project(project),
           json(required(0)) as AmendRequest,
         );
         break;
+      }
       case "candidates":
         result = await runtime
           .provider(runtime.project(project).primary)
@@ -690,6 +764,11 @@ if (
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
   main().catch((error: unknown) => {
+    if (error instanceof AmendFolderError) {
+      console.error(error.message);
+      process.exitCode = error.exitCode;
+      return;
+    }
     // Transport errors can contain request credentials; emit only our safe codes.
     const line = JSON.stringify({
       error:
