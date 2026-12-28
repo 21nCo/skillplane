@@ -43,9 +43,15 @@
   let visibility = $state<SkillVisibility>("private");
   let uploadedBytes = $state<Uint8Array | null>(null);
   let uploadSummary = $state<InspectedSkillBundle | null>(null);
+  const uploadSlugError = $derived(
+    mode === "bundle" && uploadSummary?.slug.trim() === CREATE_ROUTE_SLUG
+      ? '“new” is reserved for the skill creation page. Change the slug in skill.json and upload the bundle again.'
+      : null,
+  );
   let saveState = $state<"idle" | "saving">("idle");
   let progress = $state<string | null>(null);
   let error = $state<string | null>(null);
+  const formError = $derived(uploadSlugError ?? error);
   let idempotencyKey = $state(crypto.randomUUID());
   let slugEdited = false;
 
@@ -69,7 +75,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!workspace) return;
+    if (!workspace || uploadSlugError) return;
     if (mode === "markdown" && !markdown.trim()) {
       error = "SKILL.md is required";
       return;
@@ -275,10 +281,10 @@
           {progress}
         </p>
       {/if}
-      {#if error}
+      {#if formError}
         <p class="error" role="alert">
           <WarningCircleIcon weight="fill" aria-hidden="true" />
-          {error}
+          {formError}
         </p>
       {/if}
 
@@ -294,7 +300,7 @@
         <Button
           type="submit"
           loading={saveState === "saving"}
-          disabled={mode === "bundle" && !uploadedBytes}
+          disabled={mode === "bundle" && (!uploadedBytes || !!uploadSlugError)}
         >
           Publish version 1.0.0
         </Button>
