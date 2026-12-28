@@ -21,6 +21,7 @@ export type McpScope =
   | "skills:write"
   | "skills:amend"
   | "skills:publish"
+  | "skills:policy"
   | "contexts:read"
   | "contexts:write";
 
@@ -126,6 +127,7 @@ function normalizeRequiredScopes(values: readonly string[]): readonly McpScope[]
           value === "skills:write" ||
           value === "skills:amend" ||
           value === "skills:publish" ||
+          value === "skills:policy" ||
           value === "contexts:read" ||
           value === "contexts:write",
       ),

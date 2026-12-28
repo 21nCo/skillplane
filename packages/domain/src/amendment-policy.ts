@@ -11,9 +11,12 @@ export interface ReviewRequiredPolicy {
   readonly mode: "review_required";
 }
 
+/** Setting a policy is never a condition for publishing by one. */
+export type PolicyRequiredScope = Exclude<ServicePrincipalScope, "skills:policy">;
+
 export interface TrustedAutoPublishRule {
   readonly credentialId: string;
-  readonly requiredScopes: readonly ServicePrincipalScope[];
+  readonly requiredScopes: readonly PolicyRequiredScope[];
   readonly maxBump: SemanticBump;
   readonly allowedContextIds: readonly string[];
   readonly dailyLimit: number | null;
@@ -53,7 +56,7 @@ const RULE_KEYS = new Set([
   "allowedContextIds",
   "dailyLimit",
 ]);
-const SCOPES = new Set<ServicePrincipalScope>([
+const SCOPES = new Set<PolicyRequiredScope>([
   "skills:read",
   "skills:write",
   "skills:amend",
@@ -129,14 +132,14 @@ export function parseAmendmentPolicy(value: unknown): AmendmentPolicy {
         rule.requiredScopes.map((scope, scopeIndex) => {
           if (
             typeof scope !== "string" ||
-            !SCOPES.has(scope as ServicePrincipalScope)
+            !SCOPES.has(scope as PolicyRequiredScope)
           ) {
             invalid(
               `${field}.requiredScopes contains an unsupported scope`,
               `${field}.requiredScopes[${String(scopeIndex)}]`,
             );
           }
-          return scope as ServicePrincipalScope;
+          return scope as PolicyRequiredScope;
         }),
       ),
     ].sort();
