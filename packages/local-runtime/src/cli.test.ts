@@ -23,6 +23,47 @@ const cli = resolve(packageRoot, "dist/skillplane.mjs");
 beforeAll(() => {
   execFileSync(process.execPath, ["build.mjs"], { cwd: packageRoot });
 });
+
+it("documents fetch without confusing its version option with the CLI version", () => {
+  const result = spawnSync(
+    process.execPath,
+    [cli, "fetch", "--version", "1.0.0", "--help"],
+    { encoding: "utf8", timeout: 5_000 },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain("fetch NAME DIR");
+  expect(result.stdout).toContain("--manifest-only");
+  expect(result.stdout).toContain("--timeout SECONDS");
+});
+
+it("fetches a published skill by slug from an offline primary workspace", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-offline-fetch-")));
+  roots.push(root);
+  const run = (...args: string[]) =>
+    execFileSync(
+      process.execPath,
+      [cli, "--home", join(root, "state"), "--project", root, ...args],
+      { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "pipe"] },
+    );
+  run("init", "Test Offline");
+  const request = join(root, "request.json");
+  const dir = join(root, "fetched");
+  writeFileSync(
+    request,
+    JSON.stringify({
+      slug: "test-offline",
+      name: "Test Offline",
+      instructions: "# Test Offline\n\nTest offline fetch.\n",
+      idempotencyKey: "test-create",
+    }),
+  );
+  run("create", request);
+  expect(run("fetch", "test-offline", dir, "--version", "1.0.0")).toBe(
+    readFileSync(join(dir, ".skillplane-fetch.json"), "utf8"),
+  );
+  expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toContain("Test offline fetch.");
+});
+
 describe("packaged global CLI", () => {
   it("prints the package version from a standalone executable", () => {
     const root = mkdtempSync(join(tmpdir(), "skillplane-cli-version-"));

@@ -19,6 +19,25 @@ Local workspaces need no cloud account or local server. See
 resilient projections, exact-base amendments, recovery, and observed usage
 reporting.
 
+```sh
+skillplane fetch example ./example --version 1.2.0
+```
+
+`fetch` looks up the skill in the project's primary workspace. Use `--workspace`
+with a configured workspace ID, mount name, or cloud profile alias to choose
+another workspace. Cloud workspaces accept browser sign-in or an access key.
+The destination must be missing or empty. Fetch verifies the size and SHA-256
+of each downloaded file and prints the contents of `.skillplane-fetch.json` as
+one JSON line. Progress goes to stderr.
+
+Omit `--version` for the current published version, or provide a version number
+or ID. Use `--digest sha256:…` to require an exact bundle digest. `--path FILE`
+fetches a single file and `--manifest-only` writes just the note. Both mark the
+note with `partial: true` and list the checksums for the whole version.
+`--timeout SECONDS` sets one deadline for the fetch and defaults to 120 seconds.
+Exit codes are 3 for signed out, 4 for not found, 5 for network failure, 6 for
+a checksum or size mismatch, 7 for timeout, and 1 for other failures.
+
 CLI publication and Cloudflare production deployments are driven by protected
 Git tags. See [tagged releases](docs/operations/tagged-releases.md) for the tag
 formats, required GitHub environment configuration, and the exact gates each
