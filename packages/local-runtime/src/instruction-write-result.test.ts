@@ -258,7 +258,7 @@ it.each([".skillplane-write-", ".skillplane-instructions-"])(
   },
 );
 
-it.each([false, true])("cleans an interrupted copy while preserving a replacement (%s)", async (replace) => {
+it.each(["unchanged", "replaced", "edited"])("cleans an interrupted copy only while the stage is unchanged (%s)", async (state) => {
   const f = fixture();
   const snapshot = await f.provider.retrieve(await created(f, latest, false));
   let staged: string | undefined;
@@ -267,18 +267,22 @@ it.each([false, true])("cleans an interrupted copy while preserving a replacemen
     if (!basename(path).startsWith(".skillplane-write-")) return;
     staged = path;
     fs.writeFileSync(fd, "incomplete copy\n");
-    if (replace) {
+    if (state === "replaced") {
       fs.renameSync(path, join(f.root, "previous-copy"));
       fs.writeFileSync(path, foreign);
     }
     throw failure;
   };
-  const writer = new InstructionProjections(f.store);
+  const writer = new InstructionProjections(f.store, (point) => {
+    if (point === "before-discard" && state === "edited")
+      fs.writeFileSync(requireValue(staged), foreign);
+  });
   expect(() => writer.sync(snapshot, target, f.project)).toThrow(failure);
-  expect(f.store.entries(cleanups)).toEqual([]);
+  new InstructionProjections(f.store).recover();
   expect(f.store.get(`instruction:${f.id}`)).toBeUndefined();
-  if (replace) expect(fs.readFileSync(requireValue(staged), "utf8")).toBe(foreign);
-  else expect(fs.existsSync(requireValue(staged))).toBe(false);
+  expect(f.store.entries(cleanups)).toHaveLength(state === "edited" ? 1 : 0);
+  if (state === "unchanged") expect(fs.existsSync(requireValue(staged))).toBe(false);
+  else expect(fs.readFileSync(requireValue(staged), "utf8")).toBe(foreign);
 });
 
 it.each(["sync", "uninstall"])("recovers an interrupted %s after its temp name was reused", async (operation) => {

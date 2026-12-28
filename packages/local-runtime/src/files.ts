@@ -171,7 +171,7 @@ export interface StagedFile {
   linked?: FileRevision & { birthtimeNs: string; links: string };
 }
 /** A copy may fail before the complete contents can be recorded. */
-export type StagedTemp = StagedFile | { file: FileIdentity; digest?: never; linked?: never };
+export type StagedTemp = StagedFile | { file: FileRevision; digest?: never; linked?: never };
 
 export function linkedRevision(stat: BigIntStats): NonNullable<StagedFile["linked"]> {
   return {
@@ -250,9 +250,20 @@ export function writeAtomic(
       pending = true;
       if (guard) {
         guard.temp.pending = true;
-        guard.temp.staged = { file: staged };
+        guard.temp.staged = { file: fileRevision(stat) };
       }
-      writeFileSync(fd, data);
+      try {
+        writeFileSync(fd, data);
+      } catch (error) {
+        if (guard) {
+          try {
+            guard.temp.staged = { file: fileRevision(fstatSync(fd, { bigint: true })) };
+          } catch {
+            // Keep the last verified revision if the descriptor cannot be read.
+          }
+        }
+        throw error;
+      }
       if (guard) guard.temp.staged = { file: staged, digest: `sha256:${hash(data)}` };
       fsyncSync(fd);
     } finally {

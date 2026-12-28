@@ -1835,8 +1835,8 @@ export class InstructionProjections {
    * Unlinks a retired temp file, then forgets it. An unlink that fails keeps
    * the cleanup entry for the next recover() and never fails the caller: the
    * entry is not project-scoped, so throwing would stop every sync, resolve
-   * and doctor that shares the store. A replaced file is left alone. A linked
-   * staged file whose revision is uncertain keeps its entry for retry.
+   * and doctor that shares the store. A replaced file is left alone. If the
+   * revision of a linked or partially written stage is uncertain, retry later.
    */
   private discard(
     cleanupKey: string,
@@ -1863,13 +1863,18 @@ export class InstructionProjections {
       directoryAway = false;
       if (prepared?.file && lstatSync(temp, { throwIfNoEntry: false }))
         assertWritten(prepared);
-      if (staged?.linked) {
+      if (staged) {
         let revision: FileRevision | null;
         directoryAway = true;
         try {
-          revision = renameSource(temp, staged.file)
-            ? assertLinkedTemp(temp, staged, staged.linked)
-            : null;
+          const source = renameSource(temp, staged.file);
+          if (!source) revision = null;
+          else if (staged.linked) revision = assertLinkedTemp(temp, staged, staged.linked);
+          else if (staged.digest === undefined) revision = staged.file;
+          else {
+            revision = fileRevision(source);
+            assertWritten({ path: temp, file: staged.file, digest: staged.digest }, true);
+          }
         } finally {
           directoryIdentity(parent, found);
           directoryAway = false;
@@ -1878,25 +1883,15 @@ export class InstructionProjections {
           this.store.delete(cleanupKey);
           return;
         }
-        assertFileRevision(temp, revision, false);
-      } else if (staged) {
-        const revision = revisionAt(temp);
-        directoryAway = true;
-        try {
-          if (staged.digest !== undefined)
-            assertWritten({ path: temp, file: staged.file, digest: staged.digest }, true);
-          else if (!sameFile(revision, staged.file))
-            throw new RuntimeError("PROJECTION_CHANGED");
-        } finally {
-          directoryIdentity(parent, found);
-          directoryAway = false;
-        }
         // The name can change while the directory is being checked.
-        assertFileRevision(temp, revision);
+        assertFileRevision(temp, revision, !staged.linked);
       }
       rmSync(temp, { force: true });
     } catch (error) {
-      if (staged?.linked || !(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED") {
+      if (
+        (staged && (staged.linked || staged.digest === undefined)) ||
+        !(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED"
+      ) {
         this.keepCleanup(cleanupKey, directoryAway && confirmedLoss(error));
         return;
       }
