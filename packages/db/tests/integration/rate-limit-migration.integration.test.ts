@@ -4,10 +4,8 @@ import { Pool, type PoolClient } from "pg";
 import { expect, it } from "vitest";
 import { resolveTestDatabaseUrl } from "../../src/database-url.js";
 import { loadMigrations, migrateDatabase } from "../../src/migrate.js";
-import {
-  consumeRateLimit,
-  createAtomicPostgresRateLimiter,
-} from "../../src/rate-limit.js";
+import { createAtomicPostgresRateLimiter } from "../../src/rate-limit.js";
+import { consumeRateLimit } from "./legacy-rate-limit.test.support.js";
 
 it.each(["lock", "backfill"])(
   "rolls back a stalled %s before it can block quota writes indefinitely",
