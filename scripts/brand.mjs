@@ -28,9 +28,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The pinned brand version and the SHA-256 of its files.json. Move to a new version deliberately, here. */
-export const BRAND_VERSION = "v2";
+export const BRAND_VERSION = "v3";
 export const FILES_JSON_SHA256 =
-  "12d6e3a88445f9aadeee8e33d5af2fb3e75580386414cf372bbafc74faac096f";
+  "2b7afa4eb5dac5116aedf48190028deb4d20590f199d0f491c554d077bc055fd";
 /** Where the version is published: production first, then the development CDN until production serves it. */
 export const BRAND_SOURCES = [
   `https://cdn.21n.org/skillplane/brand/${BRAND_VERSION}/`,
@@ -42,6 +42,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** Brand file, by its name in the version, to the paths (from the repository root) it is written to. */
 export const BRAND_OUTPUTS = {
   "tokens.css": ["packages/ui/src/brand/tokens.css"],
+  "uifn.css": ["packages/ui/src/brand/uifn.css"],
   "favicon.ico": [
     "app/static/favicon.ico",
     "mcp/src/assets/favicon.ico",
