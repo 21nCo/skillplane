@@ -277,7 +277,7 @@ describe("instruction file projection", () => {
     if (process.getuid?.() !== 0) {
       const stray = join(f.home, ".skillplane-instructions-stray");
       writeFileSync(stray, "partial");
-      f.store.set("instruction-cleanup:stray:stray", { temp: stray });
+      f.store.set("instruction-cleanup:stray:stray", { temp: stray, directory: (await import("./files.js")).directoryIdentity(dirname(stray)) });
       chmodSync(dirname(f.claude), 0o300);
       try {
         expect(new Projections(f.store).recover()).toEqual([]);

@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -150,6 +151,31 @@ export async function managed(
   await approve(f.provider, draft.skill.id, draft.versionId);
   await f.runtime.sync(f.project);
   return draft.skill.id;
+}
+
+/**
+ * Publishes the instructions for a target that holds no file, which Skillplane
+ * then creates; synced unless told not to.
+ */
+export async function created(
+  f: Pick<InstructionFixture, "runtime" | "provider" | "project" | "claude">,
+  instructions: string,
+  sync = true,
+): Promise<string> {
+  unlinkSync(f.claude);
+  const { skillId } = await f.provider.create({
+    kind: "instructions",
+    slug: "global-agents",
+    name: "Global agents",
+    description: "",
+    tags: [],
+    visibility: "private",
+    instructions,
+    assets: [],
+    idempotencyKey: "create",
+  });
+  if (sync) await f.runtime.sync(f.project);
+  return skillId;
 }
 
 /**

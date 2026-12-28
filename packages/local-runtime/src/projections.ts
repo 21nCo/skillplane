@@ -651,6 +651,9 @@ type InstructionHistory = InstructionRecord & { sequence?: number };
 interface InstructionCleanup {
   temp: string;
   directory?: DirectoryIdentity;
+  staged?: { file: FileIdentity; digest: string };
+  /** When the entry was retired. Recovery adds it to entries stored without it. */
+  retiredAt?: string;
   writer?: { pid: number; startedAt: string };
 }
 const CLEANUP_PREFIX = "instruction-cleanup:";
@@ -834,6 +837,8 @@ const MAX_INSTRUCTIONS_BYTES = 30 * 1024 * 1024;
 // A journal older than any lock-bounded write belongs to a dead writer even
 // when its process ID has been reused.
 const JOURNAL_LEASE_MS = 10 * 60 * 1000;
+// How long recovery waits for a recorded directory to return to its path.
+const RECOVERY_HOLD_MS = 24 * 60 * 60 * 1000;
 function observe(path: string, forWrite = false): Observed {
   let stat;
   try {
@@ -935,6 +940,7 @@ function assertFile(
   path: string,
   digest: string | null,
   file: FileIdentity | null,
+  retryReads = false,
 ): Observed {
   const observed = observe(path, true);
   if (
@@ -942,7 +948,7 @@ function assertFile(
       ? observed.kind !== "absent"
       : observed.kind !== "file" ||
         observed.digest !== digest ||
-        !sameFile(identity(path), file)
+        !sameFile(identity(path, retryReads), file)
   )
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
   return observed;
@@ -965,6 +971,11 @@ function sameFileRevision(a: FileRevision, b: FileRevision | null | undefined): 
     a.size === b.size
   );
 }
+/** The revision of the regular file now at path, or null. */
+function revisionAt(path: string): FileRevision | null {
+  const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return stat?.isFile() ? fileRevision(stat) : null;
+}
 /** Checks for replacements and in-place edits without another digest read. */
 function assertFileRevision(path: string, expected: FileRevision | null): void {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
@@ -982,12 +993,16 @@ interface WrittenFile {
   file?: FileIdentity | FileRevision | null | undefined;
 }
 /** Refuses unless path is still the file Skillplane wrote, naming what it found. */
-function assertWritten({ path, digest, directory, file }: WrittenFile): void {
+function assertWritten(
+  { path, digest, directory, file }: WrittenFile,
+  retryReads = false,
+): void {
   if (directory) directoryIdentity(dirname(path), directory);
   try {
-    assertFile(path, digest, file ?? null);
+    assertFile(path, digest, file ?? null, retryReads);
     if (file && "ctimeNs" in file) assertFileRevision(path, file);
-  } catch {
+  } catch (error) {
+    if (retryReads && !confirmedLoss(error)) throw error;
     const found = lstatSync(path, { throwIfNoEntry: false });
     throw new RuntimeError(
       "PROJECTION_CHANGED",
@@ -1027,6 +1042,34 @@ function writerAlive(journal: { pid: number; startedAt: string }): boolean {
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+function holdExpired(since: string): boolean {
+  return !(Date.now() - Date.parse(since) <= RECOVERY_HOLD_MS);
+}
+function confirmedLoss(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return (
+    code === "ENOENT" ||
+    code === "ENOTDIR" ||
+    (error instanceof RuntimeError &&
+      (error.code === "SYMLINK_FORBIDDEN" || error.code === "PROJECTION_CHANGED"))
+  );
+}
+/**
+ * Whether check still finds what an interrupted write recorded. Its refusal is
+ * thrown until the hold has passed, so the entry waits; after that the answer
+ * is false and the entry must end uncommitted. A kept version that became a
+ * hard link counts as lost; a failed read never does.
+ */
+function directoriesKept(since: string, check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (error) {
+    const linked = error instanceof RuntimeError && error.code === "UNSAFE_FILE";
+    if (!(linked || confirmedLoss(error)) || !holdExpired(since)) throw error;
+    return false;
   }
 }
 function writeFileDurably(path: string, bytes: Uint8Array): FileIdentity {
@@ -1131,7 +1174,7 @@ function setMode(path: string, mode: number, expected?: FileIdentity | null): vo
 /**
  * Whether the journaled write's rename landed: its staged temp file is gone
  * and the target is that file. Matching bytes alone are not proof, since a
- * user may have written the planned content themselves.
+ * user may have written the planned content themselves. A failed read throws.
  */
 function installed(journal: InstructionJournal): boolean {
   const { file } = journal;
@@ -1140,16 +1183,17 @@ function installed(journal: InstructionJournal): boolean {
     lstatSync(journal.temp);
     return false;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    if (!confirmedLoss(error)) throw error;
   }
-  return sameFile(identity(journal.record.path), file);
+  return sameFile(identity(journal.record.path, true), file);
 }
-/** The identity of the regular file at path, or null. */
-function identity(path: string): FileIdentity | null {
+/** The identity of the regular file at path, or null; retryReads throws failed reads. */
+function identity(path: string, retryReads = false): FileIdentity | null {
   try {
     const stat = lstatSync(path, { bigint: true });
     return stat.isFile() ? { dev: String(stat.dev), ino: String(stat.ino) } : null;
-  } catch {
+  } catch (error) {
+    if (retryReads && !confirmedLoss(error)) throw error;
     return null;
   }
 }
@@ -1686,12 +1730,38 @@ export class InstructionProjections {
     cleanupKey: string,
     temp: string,
     directory?: DirectoryIdentity,
+    staged?: InstructionCleanup["staged"],
   ): void {
     this.store.set(cleanupKey, {
       temp,
       ...(directory && { directory }),
+      ...(staged && { staged }),
+      retiredAt: new Date().toISOString(),
     } satisfies InstructionCleanup);
     this.store.delete(journalKey);
+  }
+  /**
+   * Keeps a cleanup entry whose temp file could not be removed. The hold counts
+   * from retirement. Once it passes, a missing or replaced directory retires
+   * the entry and leaves the temp file alone.
+   */
+  private keepCleanup(cleanupKey: string, directoryAway: boolean): void {
+    const forgotten = ({ retiredAt }: InstructionCleanup) =>
+      retiredAt !== undefined && directoryAway && holdExpired(retiredAt);
+    try {
+      const found = this.store.get<InstructionCleanup>(cleanupKey);
+      // Most passes change nothing and need no write lock.
+      if (!found || (found.retiredAt && !forgotten(found))) return;
+      this.store.transaction(() => {
+        const entry = this.store.get<InstructionCleanup>(cleanupKey);
+        if (!entry) return;
+        if (!entry.retiredAt)
+          this.store.set(cleanupKey, { ...entry, retiredAt: new Date().toISOString() });
+        else if (forgotten(entry)) this.store.delete(cleanupKey);
+      });
+    } catch {
+      // The entry stays as it was; the next recover() updates it.
+    }
   }
   /** Keeps a replaced generation for rollback, inside the caller's transaction. */
   private archive(record: InstructionRecord): void {
@@ -1716,21 +1786,48 @@ export class InstructionProjections {
     temp: string,
     directory?: DirectoryIdentity,
     prepared?: WrittenFile,
+    staged?: InstructionCleanup["staged"],
   ): void {
     this.fault?.("before-discard");
+    let directoryAway = true;
     try {
       // A directory swapped since the temp file was staged no longer holds
-      // it; the entry stays until the directory is back.
-      if (directory) directoryIdentity(dirname(temp), directory);
+      // it; the entry waits for the directory to come back. Without a recorded
+      // one, every directory on the path must at least be a real one.
+      const parent = dirname(temp);
+      const found = directoryIdentity(parent, directory);
+      if (!directory) {
+        // A legacy entry cannot prove the file is ours, even in a real directory.
+        if (lstatSync(temp, { throwIfNoEntry: false }))
+          this.keepCleanup(cleanupKey, true);
+        else this.store.delete(cleanupKey);
+        return;
+      }
+      directoryAway = false;
       if (prepared?.file && lstatSync(temp, { throwIfNoEntry: false }))
         assertWritten(prepared);
+      if (staged) {
+        const revision = revisionAt(temp);
+        directoryAway = true;
+        try {
+          assertWritten({ path: temp, ...staged }, true);
+        } finally {
+          directoryIdentity(parent, found);
+          directoryAway = false;
+        }
+        // The name can change while the directory is being checked.
+        assertFileRevision(temp, revision);
+      }
       rmSync(temp, { force: true });
     } catch (error) {
-      // Only the check of the prepared file refuses with this code.
-      if (!(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED")
+      // A consumed or replaced staged file needs no further cleanup.
+      if (!(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED") {
+        this.keepCleanup(cleanupKey, directoryAway && confirmedLoss(error));
         return;
+      }
       this.store.delete(cleanupKey);
-      throw error;
+      if (!staged) throw error;
+      return;
     }
     this.store.delete(cleanupKey);
   }
@@ -1754,7 +1851,10 @@ export class InstructionProjections {
       try {
         if (!temp.pending) this.store.delete(key);
         else {
-          this.store.set(key, cleanup);
+          this.store.set(key, {
+            ...cleanup,
+            retiredAt: new Date().toISOString(),
+          } satisfies InstructionCleanup);
           this.discard(key, temp.path, directory);
         }
       } catch {
@@ -2627,7 +2727,9 @@ export class InstructionProjections {
    * and the record commit. A target that is the journaled temp file, renamed
    * and unchanged, is committed; otherwise the record and owners stay as they
    * were, the staged temp file is removed and the target is left untouched.
-   * Running it again is a no-op.
+   * A write whose recorded directory or kept version is gone waits for it, and
+   * is rolled back once the hold has passed; one that recorded no directory is
+   * never committed. Running it again is a no-op.
    */
   recover(): string[] {
     const recovered: string[] = this.recoverUninstalls();
@@ -2636,28 +2738,75 @@ export class InstructionProjections {
       const { record, directory, generationDirectory } = journal;
       const cleanupPrefix = directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX;
       const cleanupKey = `${cleanupPrefix}${record.id}:${record.eventId}`;
+      const staged = directory &&
+        journal.file && { file: journal.file, digest: record.digest };
       let outcome: "gone" | "committed" | "retired";
       try {
         outcome = this.store.transaction(() => {
           // Another recovery handled it first.
           if (!this.store.get(key)) return "gone";
-          if (directory) directoryIdentity(dirname(record.path), directory);
           const current = this.store.get<InstructionRecord>(`instruction:${record.id}`);
-          if (
-            (current?.eventId ?? null) === journal.basis &&
-            // A target released since the writer read it is never claimed or
-            // recorded again; uninstall also waits for every journal.
-            (journal.release === undefined ||
-              journal.release === this.releaseMark(record.id)) &&
-            installed(journal) &&
-            stateOf(record, observe(record.path)) === "in-sync"
-          ) {
-            // The writer may have stopped before making its rename durable. A
-            // failed sync throws here and leaves the journal for the next run.
-            syncDirectory(dirname(record.path));
-            if (directory) directoryIdentity(dirname(record.path), directory);
-            if (generationDirectory)
-              directoryIdentity(dirname(record.generation), generationDirectory);
+          const checkTarget = () => {
+            directoryIdentity(dirname(record.path), directory);
+          };
+          const checkGeneration = () => {
+            directoryIdentity(dirname(record.generation), generationDirectory);
+          };
+          const targetKept = () =>
+            directory !== undefined && directoriesKept(journal.startedAt, checkTarget);
+          // The target is still the renamed file in its recorded directory,
+          // and the version kept for rollback still holds the same bytes.
+          const landed = () => {
+            const target = revisionAt(record.path);
+            if (
+              !installed(journal) ||
+              stateOf(record, observe(record.path)) !== "in-sync"
+            ) {
+              // A directory that has just left also makes the file look gone.
+              directoriesKept(journal.startedAt, checkTarget);
+              return false;
+            }
+            return directoriesKept(journal.startedAt, () => {
+              checkGeneration();
+              const generation = revisionAt(record.generation);
+              // Checked by its bytes, as rollback does: a directory made again
+              // can get the identity of the lost one.
+              if (stateOf(record, observe(record.generation, true)) !== "in-sync")
+                throw new RuntimeError("PROJECTION_CHANGED");
+              // Bytes are read from an open file, which may have left its path
+              // meanwhile, so both paths are checked again after the last read.
+              checkGeneration();
+              checkTarget();
+              if (
+                !generation ||
+                !target ||
+                !sameFileRevision(target, revisionAt(record.path))
+              )
+                throw new RuntimeError("PROJECTION_CHANGED");
+              checkTarget();
+              checkGeneration();
+              assertFileRevision(record.generation, generation);
+            });
+          };
+          let finished = false;
+          try {
+            if (
+              targetKept() &&
+              (current?.eventId ?? null) === journal.basis &&
+              // A target released since the writer read it is never claimed again.
+              (journal.release === undefined ||
+                journal.release === this.releaseMark(record.id)) &&
+              landed()
+            ) {
+              // The writer may have stopped before making its rename durable.
+              syncDirectory(dirname(record.path));
+              finished = targetKept() && landed();
+            }
+          } catch (error) {
+            // A sync failure is retryable while the recorded directory matches.
+            if (targetKept()) throw error;
+          }
+          if (finished) {
             if (current) this.archive(current);
             this.store.set(`instruction:${record.id}`, record);
             // Only the claim the writer would have made: its guard checked
@@ -2668,7 +2817,7 @@ export class InstructionProjections {
             this.store.delete(key);
             return "committed";
           }
-          this.retire(key, cleanupKey, journal.temp, directory);
+          this.retire(key, cleanupKey, journal.temp, directory, staged);
           return "retired";
         });
       } catch {
@@ -2679,16 +2828,19 @@ export class InstructionProjections {
       if (outcome === "committed") recovered.push(record.id);
       // Removed only once the journal is gone, so the temp file's inode cannot
       // be reused by another file while a journal still names it.
-      if (outcome === "retired") this.discard(cleanupKey, journal.temp, directory);
+      if (outcome === "retired")
+        this.discard(cleanupKey, journal.temp, directory, undefined, staged);
     }
     // Temp files of writes that will never commit, whose process stopped
     // before unlinking them, or whose unlink failed. Removal is by path and
     // never touches ownership; an entry that still cannot be removed stays.
     for (const prefix of [CLEANUP_PREFIX, GUARDED_CLEANUP_PREFIX])
-      for (const [key, { temp, directory, writer }] of this.store.entries<InstructionCleanup>(
-        prefix,
-      ))
-        if (!writer || !writerAlive(writer)) this.discard(key, temp, directory);
+      for (const [
+        key,
+        { temp, directory, writer, staged },
+      ] of this.store.entries<InstructionCleanup>(prefix))
+        if (!writer || !writerAlive(writer))
+          this.discard(key, temp, directory, undefined, staged);
     return recovered;
   }
   /**
