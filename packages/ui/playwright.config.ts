@@ -22,7 +22,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "pnpm exec vite --config vite.config.ts",
+    command: "node ../../scripts/vite-dev.mjs --config vite.config.ts",
     url: "http://127.0.0.1:5702",
     reuseExistingServer: false,
     timeout: 30_000,

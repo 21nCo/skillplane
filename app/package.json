@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "sync": "svelte-kit sync",
-    "dev": "node ../scripts/brand.mjs && vite dev --host 127.0.0.1 --port 5700",
+    "dev": "node ../scripts/brand.mjs && node ../scripts/vite-dev.mjs dev --host 127.0.0.1 --port 5700",
     "dev:worker": "pnpm --dir .. exec turbo run build --filter='...@skillplane/app' && wrangler dev --config wrangler.jsonc --port 5700 --persist-to ../.data/wrangler/app",
     "dev:worker:auth": "pnpm --dir .. exec turbo run build --filter='...@skillplane/app' && wrangler dev --config wrangler.auth.jsonc --port 5700 --persist-to ../.data/wrangler/app-auth",
     "build": "node ../scripts/brand.mjs && vite build",

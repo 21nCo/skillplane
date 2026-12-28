@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { viteNodeOptions } from "./lib/vite-node-options.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const forwarded = process.argv.slice(2);
@@ -35,9 +36,9 @@ function run(specifications, extraArguments) {
       stdio: "inherit",
       env: {
         ...process.env,
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, "--conditions=development"]
-          .filter(Boolean)
-          .join(" "),
+        NODE_OPTIONS: viteNodeOptions(
+          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+        ),
       },
     },
   );
