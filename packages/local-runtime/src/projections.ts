@@ -1637,7 +1637,7 @@ export class InstructionProjections {
     // recover(), which needs the temp file's absence as proof of the rename.
     const progress = { renaming: false, foreign: false };
     const prepared: WrittenFile = { path: temp, digest: record.digest };
-    let failedRename: InstructionCleanup["staged"];
+    let failedRename: StagedFile | undefined;
     let result: InstructionRecord;
     unchanged();
     syncDirectoryChain(dirname(parent));
@@ -2543,7 +2543,7 @@ export class InstructionProjections {
       this.discard(this.uninstallCleanupKey(prior), prior.temp, directory);
     this.fault?.("after-mark");
     const progress = { replacing: false };
-    let failedRename: InstructionCleanup["staged"];
+    let failedRename: StagedFile | undefined;
     const unchanged = () => {
       assertDirectory(dirname(marker.path), directory);
     };
@@ -2801,7 +2801,8 @@ export class InstructionProjections {
           // or kept is at the path: matching bytes alone may be a hand-edit.
           const landed = () => {
             assertDirectory(parent, directory);
-            if (marker.restore !== null && renameSource(current.temp, current.file)) return false;
+            if (marker.restore !== null && renameSource(current.temp, current.file ?? undefined))
+              return false;
             const observed = observeLinked(marker.path, current.file);
             return marker.restore === null
               ? observed.kind === "absent"
