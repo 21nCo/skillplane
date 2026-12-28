@@ -25,7 +25,8 @@
 </script>
 
 <script lang="ts" generics="Row extends Record<string, unknown>">
-  import { CaretUpDownIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
+  import { ICON_SIZES } from "../theme.js";
   import EmptyState from "./EmptyState.svelte";
 
   let {
@@ -74,7 +75,7 @@
                   aria-label={`Sort by ${column.label}`}
                 >
                   {column.label}
-                  <CaretUpDownIcon size={14} aria-hidden="true" />
+                  <Icon name="ph-caret-up-down" size={ICON_SIZES.sm} aria-hidden="true" />
                 </button>
               {:else}
                 {column.label}

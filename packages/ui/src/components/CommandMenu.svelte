@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { MagnifyingGlassIcon } from "phosphor-svelte";
+  import type { IconName } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { tick, type Component } from "svelte";
 
   export interface CommandItem {
@@ -8,7 +9,7 @@
     readonly group: string;
     readonly keywords?: readonly string[];
     readonly shortcut?: string;
-    readonly icon?: Component;
+    readonly icon?: Component | IconName;
     readonly disabledReason?: string;
     readonly run: () => void | Promise<void>;
   }
@@ -122,7 +123,7 @@
   <section>
     <h2 id={titleId} class="sr-only">Command menu</h2>
     <div class="search">
-      <MagnifyingGlassIcon size={18} aria-hidden="true" />
+      <Icon name="ph-magnifying-glass" size={18} aria-hidden="true" />
       <input
         bind:this={input}
         bind:value={query}
@@ -159,7 +160,9 @@
                 onclick={() => void run(command)}
               >
                 <span class="command-icon" aria-hidden="true">
-                  {#if command.icon}
+                  {#if typeof command.icon === "string"}
+                    <Icon name={command.icon} />
+                  {:else if command.icon}
                     <command.icon />
                   {:else}
                     <span></span>

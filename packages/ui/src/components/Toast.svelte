@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount } from "svelte";
   import IconButton from "./IconButton.svelte";
 
@@ -31,11 +31,11 @@
 >
   <span class="icon" aria-hidden="true">
     {#if tone === "success"}
-      <CheckCircleIcon weight="fill" />
+      <Icon name="ph-check-circle-fill" />
     {:else if tone === "info"}
-      <InfoIcon weight="fill" />
+      <Icon name="ph-info-fill" />
     {:else}
-      <WarningCircleIcon weight="fill" />
+      <Icon name="ph-warning-circle-fill" />
     {/if}
   </span>
   <div>
@@ -43,7 +43,7 @@
     {#if message}<p>{message}</p>{/if}
   </div>
   <IconButton size="sm" label="Dismiss notification" onclick={onDismiss}>
-    <XIcon weight="bold" />
+    <Icon name="ph-x-bold" />
   </IconButton>
 </section>
 

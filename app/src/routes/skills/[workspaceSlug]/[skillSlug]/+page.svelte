@@ -7,12 +7,7 @@
   import SkillState from "$lib/skills/SkillState.svelte";
   import { getPublicSkill, getPublicSkillFile } from "$lib/skills/api.js";
   import type { PublicSkill } from "$lib/skills/types.js";
-  import {
-    ArrowSquareOutIcon,
-    BookOpenTextIcon,
-    CheckCircleIcon,
-    CubeIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   let resource = $state<PublicSkill | null>(null);
   let markdown = $state("");
@@ -99,7 +94,7 @@
     {:else}
       <header class="skill-header">
         <div class="skill-icon" aria-hidden="true">
-          <BookOpenTextIcon weight="duotone" />
+          <Icon name="ph-book-open-text-duotone" />
         </div>
         <div class="heading-copy">
           <div class="eyebrow">
@@ -122,21 +117,21 @@
 
       <section class="trust-strip" aria-label="Published skill details">
         <div>
-          <CheckCircleIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-check-circle-fill" aria-hidden="true" />
           <span>
             <strong>Published version</strong>
             Exact content identified by its digest
           </span>
         </div>
         <div>
-          <CubeIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-cube-duotone" aria-hidden="true" />
           <span>
             <strong>{resource.version.manifest.fileCount} files</strong>
             {resource.version.byteSize.toLocaleString()} byte bundle
           </span>
         </div>
         <div>
-          <ArrowSquareOutIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-arrow-square-out-duotone" aria-hidden="true" />
           <span>
             <strong>Agent ready</strong>
             Retrievable through Skillplane MCP

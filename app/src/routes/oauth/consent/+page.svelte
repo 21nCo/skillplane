@@ -2,17 +2,8 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { ACTIVE_WORKSPACE_STORAGE_KEY } from "$lib/workspaces/storage.js";
-  import { BrandMark, Button, IconButton, Tooltip } from "@skillplane/ui";
-  import {
-    ArrowSquareOutIcon as ArrowSquareOut,
-    CheckCircleIcon as CheckCircle,
-    GlobeHemisphereWestIcon as Globe,
-    LockKeyIcon as LockKey,
-    MoonIcon as Moon,
-    ShieldCheckIcon as ShieldCheck,
-    SunIcon as Sun,
-    WarningCircleIcon as WarningCircle,
-  } from "phosphor-svelte";
+  import { BrandMark, Button, IconButton, Tooltip, ICON_SIZES } from "@skillplane/ui";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount } from "svelte";
 
   interface ConsentDetails {
@@ -189,9 +180,9 @@
       onclick={() => applyTheme(theme === "dark" ? "light" : "dark")}
     >
       {#if theme === "dark"}
-        <Sun size={16} weight="bold" />
+        <Icon name="ph-sun-bold" size={ICON_SIZES.md} />
       {:else}
-        <Moon size={16} weight="bold" />
+        <Icon name="ph-moon-bold" size={ICON_SIZES.md} />
       {/if}
     </IconButton>
   </header>
@@ -203,7 +194,7 @@
       <p class="lede">Checking the client, resource, and requested permissions…</p>
     {:else if consentState.kind === "error"}
       <div class="hero-icon error">
-        <WarningCircle size={24} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-warning-circle-duotone" size={ICON_SIZES.xl} aria-hidden="true" />
       </div>
       <p class="eyebrow">Authorization unavailable</p>
       <h1>This request can’t be completed</h1>
@@ -214,7 +205,7 @@
       </div>
     {:else}
       <div class="hero-icon">
-        <ShieldCheck size={25} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-shield-check-duotone" size={25} aria-hidden="true" />
       </div>
       <p class="eyebrow">MCP authorization</p>
       <h1>Allow {consentState.details.client.name} to use Skillplane?</h1>
@@ -266,13 +257,13 @@
 
       <div class="permission-panel">
         <div class="panel-heading">
-          <LockKey size={16} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-lock-key-duotone" size={ICON_SIZES.md} aria-hidden="true" />
           <strong>Requested permissions</strong>
         </div>
         <ul>
           {#each consentState.details.permissions as permission (permission.scope)}
             <li>
-              <CheckCircle size={17} weight="fill" aria-hidden="true" />
+              <Icon name="ph-check-circle-fill" size={17} aria-hidden="true" />
               <div>
                 <strong>{permission.scope}</strong>
                 <span>{permission.description}</span>
@@ -284,12 +275,12 @@
 
       <div class="connection-details">
         <div>
-          <Globe size={16} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-globe-hemisphere-west-duotone" size={ICON_SIZES.md} aria-hidden="true" />
           <span>Resource</span>
           <code>{consentState.details.resource}</code>
         </div>
         <div>
-          <ArrowSquareOut size={16} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-arrow-square-out-duotone" size={ICON_SIZES.md} aria-hidden="true" />
           <span>Return to</span>
           <code>{consentState.details.redirect.host}</code>
         </div>
@@ -297,7 +288,7 @@
 
       {#if consentState.details.redirect.loopback}
         <div class="loopback-warning" role="note">
-          <WarningCircle size={18} weight="fill" aria-hidden="true" />
+          <Icon name="ph-warning-circle-fill" size={18} aria-hidden="true" />
           <p>
             This client will return to <strong>
               {consentState.details.redirect.host}

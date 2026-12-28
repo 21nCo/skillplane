@@ -46,6 +46,7 @@ const localRuntimeTests = spawnSync(
     "scripts/merge-queue-workflows.test.mjs",
     "scripts/icons-setup.test.mjs",
     "scripts/icons-complete.test.mjs",
+    "scripts/icons-packages.test.mjs",
   ],
   {
     cwd: repoRoot,

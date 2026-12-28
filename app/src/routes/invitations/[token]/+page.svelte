@@ -1,17 +1,11 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { BrandMark, Button } from "@skillplane/ui";
+  import { BrandMark, Button, ICON_SIZES } from "@skillplane/ui";
   import { page } from "$app/state";
   import { apiRequest, SkillplaneApiError } from "$lib/api/client.js";
   import { getSession } from "$lib/auth/client.js";
-  import {
-    ArrowRightIcon as ArrowRight,
-    BuildingsIcon as Buildings,
-    CheckCircleIcon as CheckCircle,
-    EnvelopeOpenIcon as EnvelopeOpen,
-    WarningCircleIcon as WarningCircle,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount } from "svelte";
 
   interface Invitation {
@@ -105,7 +99,7 @@
       <p class="loading">Checking your invitation…</p>
     {:else if state.kind === "signed-out"}
       <div class="icon">
-        <EnvelopeOpen size={24} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-envelope-open-duotone" size={ICON_SIZES.xl} aria-hidden="true" />
       </div>
       <p class="eyebrow">Workspace invitation</p>
       <h1>Sign in to continue</h1>
@@ -119,12 +113,12 @@
           href={resolve(`/sign-in?next=${encodeURIComponent(page.url.pathname)}`)}
         >
           Sign in with email
-          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+          {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={ICON_SIZES.md} />{/snippet}
         </Button>
       </div>
     {:else if state.kind === "ready" || state.kind === "accepting"}
       <div class="icon">
-        <Buildings size={24} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-buildings-duotone" size={ICON_SIZES.xl} aria-hidden="true" />
       </div>
       <p class="eyebrow">You’re invited</p>
       <h1>Join {state.invitation.workspaceName}</h1>
@@ -143,12 +137,12 @@
           onclick={acceptCurrent}
         >
           {state.kind === "accepting" ? "Joining…" : "Accept invitation"}
-          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+          {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={ICON_SIZES.md} />{/snippet}
         </Button>
       </div>
     {:else if state.kind === "accepted"}
       <div class="icon success">
-        <CheckCircle size={25} weight="fill" aria-hidden="true" />
+        <Icon name="ph-check-circle-fill" size={25} aria-hidden="true" />
       </div>
       <p class="eyebrow">Invitation accepted</p>
       <h1>Welcome to {state.workspaceName}</h1>
@@ -158,12 +152,12 @@
       <div class="action">
         <Button variant="primary" onclick={() => void goto(resolve("/workspaces"))}>
           Open workspace
-          {#snippet trailing()}<ArrowRight size={16} weight="bold" />{/snippet}
+          {#snippet trailing()}<Icon name="ph-arrow-right-bold" size={ICON_SIZES.md} />{/snippet}
         </Button>
       </div>
     {:else}
       <div class="icon error">
-        <WarningCircle size={24} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-warning-circle-duotone" size={ICON_SIZES.xl} aria-hidden="true" />
       </div>
       <p class="eyebrow">Invitation unavailable</p>
       <h1>This link can’t be used</h1>
