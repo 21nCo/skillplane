@@ -90,7 +90,9 @@ export function directoryIdentity(
       stat = lstatSync(current, { bigint: true });
     }
   } catch (error) {
-    if (!expected) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!expected || (code !== "ENOENT" && code !== "ENOTDIR"))
+      throw error;
     stat = null;
   }
   const found =

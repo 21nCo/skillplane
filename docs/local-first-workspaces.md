@@ -182,16 +182,17 @@ recorded digest fails with `PROJECTION_DIVERGED`. Both leave the file untouched 
 exit non-zero. Projects that configure the same document may share a file; a
 file that holds another project's document is a `PROJECTION_COLLISION` until every
 project claiming it removes the target. A deleted file is written again. An
-interrupted write is finished or rolled back by the next `sync` or `doctor`: it is
-finished only when the file is the one that write renamed into place, unchanged;
-otherwise the file's existing record stays unchanged (a first write leaves no
-record) and the file is left as it is, so a file a user wrote by hand is never
-adopted even when it holds the published bytes.
-A temporary file left by an interrupted or abandoned write is removed then too;
-one that cannot be removed is retried on the next run without failing it.
-If the directory cannot be synced, that write stays unfinished: its file's
-existing record stays unchanged (a first write leaves no record), `sync` and
-`doctor` report it as `RECOVERY_PENDING`, and the next run retries it.
+interrupted write is checked by the next `sync` or `doctor`. It is finished only
+when the file is the one that write renamed into place, unchanged, and the version
+kept for rollback is intact; otherwise the file's existing record stays unchanged (a
+first write leaves no record) and the file is left as it is, so a file a user wrote by
+hand is never adopted even when it holds the published bytes.
+If a file cannot be read or the directory cannot be synced, the write stays unfinished,
+and the next run retries it.
+A temporary file left by an interrupted or abandoned write is removed; one
+that cannot be removed is retried on the next run without failing it. It stays behind
+when its directory has not come back within a day, or when an older version left it
+without recording its directory.
 `sync` checks every destination before it writes any: two instruction files, or an
 instruction file and a skill, where one path is or contains the other, and an
 instruction file inside a `.skillplane-projections` directory are a
