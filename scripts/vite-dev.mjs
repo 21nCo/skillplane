@@ -21,11 +21,10 @@ function relayTerminalInput(child) {
   const followForegroundJob = () => {
     pause();
     if (child.stdin.destroyed || input.destroyed) return;
-    const status = spawnSync(
-      "ps",
-      ["-o", "pgid=,tpgid=", "-p", String(process.pid)],
-      { encoding: "utf8", timeout: 1_000 },
-    );
+    const status = spawnSync("ps", ["-o", "pgid=,tpgid=", "-p", String(process.pid)], {
+      encoding: "utf8",
+      timeout: 1_000,
+    });
     if (status.status !== 0) return;
     const [group, foreground] = status.stdout.trim().split(/\s+/).map(Number);
     if (group === foreground && group > 0) {
