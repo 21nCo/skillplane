@@ -975,13 +975,14 @@ function assertFileRevision(path: string, expected: FileRevision | null): void {
   if (!sameFileRevision(fileRevision(stat), expected))
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
 }
+interface WrittenFile {
+  path: string;
+  digest: string | null;
+  directory?: DirectoryIdentity;
+  file?: FileIdentity | FileRevision | null | undefined;
+}
 /** Refuses unless path is still the file Skillplane wrote, naming what it found. */
-function assertWritten(
-  written: Pick<InstructionBackup, "path" | "digest" | "directory"> & {
-    file?: FileIdentity | FileRevision | undefined;
-  },
-): void {
-  const { path, digest, directory, file } = written;
+function assertWritten({ path, digest, directory, file }: WrittenFile): void {
   if (directory) directoryIdentity(dirname(path), directory);
   try {
     assertFile(path, digest, file ?? null);
@@ -1573,6 +1574,7 @@ export class InstructionProjections {
     // target, so the journal and temp file go; after it they stay for
     // recover(), which needs the temp file's absence as proof of the rename.
     const progress = { renaming: false, foreign: false };
+    const prepared: WrittenFile = { path: temp, digest: record.digest };
     let result: InstructionRecord;
     try {
       // The journal is committed before the temp file exists, so recover()
@@ -1593,7 +1595,7 @@ export class InstructionProjections {
       };
       this.store.set(journalKey, journal);
       unchanged();
-      journal.file = writeFileDurably(temp, bytes);
+      journal.file = prepared.file = writeFileDurably(temp, bytes);
       this.fault?.("after-stage");
       this.store.set(journalKey, journal);
       result = this.store.transaction(() => {
@@ -1614,6 +1616,7 @@ export class InstructionProjections {
         const observed = observe(path, directory !== undefined);
         input.guard(current, observed);
         unchanged();
+        assertWritten(prepared);
         if (observed.kind === "file" && observed.mode !== 0o600)
           setMode(temp, observed.mode, directory ? journal.file : undefined);
         progress.renaming = true;
@@ -1624,7 +1627,7 @@ export class InstructionProjections {
           unchanged();
           // A temp file that is no longer the one written is never removed.
           progress.foreign = true;
-          assertWritten({ path: temp, digest: record.digest, file: journal.file });
+          assertWritten(prepared);
           progress.foreign = false;
           unchanged();
           checkGeneration();
@@ -1658,8 +1661,9 @@ export class InstructionProjections {
           // The journal stays; the temp file is still removed below.
         }
         try {
-          if (!progress.foreign) this.discard(cleanupKey, temp, directory);
-        } catch {
+          if (!progress.foreign) this.discard(cleanupKey, temp, directory, prepared);
+        } catch (found) {
+          if (found instanceof RuntimeError) throw found;
           // recover() removes the temp file its cleanup entry names.
         }
       }
@@ -1668,7 +1672,7 @@ export class InstructionProjections {
     // A renamed temp file is already gone and left no cleanup entry; a write
     // that lost the lock to the same version left both. The record is
     // committed either way, so a failed unlink is left to recover().
-    this.discard(cleanupKey, temp, directory);
+    this.discard(cleanupKey, temp, directory, prepared);
     return result;
   }
   /**
@@ -1704,21 +1708,29 @@ export class InstructionProjections {
    * Unlinks a retired temp file, then forgets it. An unlink that fails keeps
    * the cleanup entry for the next recover() and never fails the caller: the
    * entry is not project-scoped, so throwing would stop every sync, resolve
-   * and doctor that shares the store.
+   * and doctor that shares the store. A file that is no longer the prepared
+   * one stays without an entry, and the command that prepared it is refused.
    */
   private discard(
     cleanupKey: string,
     temp: string,
     directory?: DirectoryIdentity,
+    prepared?: WrittenFile,
   ): void {
     this.fault?.("before-discard");
     try {
       // A directory swapped since the temp file was staged no longer holds
       // it; the entry stays until the directory is back.
       if (directory) directoryIdentity(dirname(temp), directory);
+      if (prepared?.file && lstatSync(temp, { throwIfNoEntry: false }))
+        assertWritten(prepared);
       rmSync(temp, { force: true });
-    } catch {
-      return;
+    } catch (error) {
+      // Only the check of the prepared file refuses with this code.
+      if (!(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED")
+        return;
+      this.store.delete(cleanupKey);
+      throw error;
     }
     this.store.delete(cleanupKey);
   }
@@ -1778,20 +1790,28 @@ export class InstructionProjections {
     path: string,
     file: { bytes: Uint8Array; digest: string; mode: number },
     guard: BackupWrite,
-    recorded?: string,
+    recorded?: InstructionBackup,
   ): InstructionBackup & { directory: BackupDirectoryIdentity; file: FileRevision } {
     const directory = dirname(guard.temp.path);
     this.fault?.("before-backup");
     guard.check();
     const name = join(directory, file.digest.slice(7));
-    let copy = recorded ?? name;
-    let existing = observe(copy, true);
-    // An edited copy stays as it is; this one gets a free name beside it.
-    for (let n = 1; existing.kind === "file" && existing.digest !== file.digest; n++) {
-      copy = `${name}-${String(n)}`;
-      existing = observe(copy, true);
-    }
-    if (existing.kind !== "file") writeAtomic(copy, file.bytes, guard);
+    const at =
+      recorded && lstatSync(recorded.path, { bigint: true, throwIfNoEntry: false });
+    const own =
+      at?.isFile() === true && sameFileRevision(fileRevision(at), recorded?.file);
+    // A recorded name is used again only for its own copy, or once that is lost.
+    let copy = recorded && (own || !at) ? recorded.path : name;
+    const existing = observe(copy, true);
+    const matches =
+      existing.kind === "file" &&
+      existing.digest === file.digest &&
+      (own || copy === name);
+    // An edited copy stays as it is; this one gets a name nothing else has.
+    if (existing.kind === "file" && !matches)
+      for (let n = 1; lstatSync(copy, { throwIfNoEntry: false }); n++)
+        copy = `${name}-${String(n)}`;
+    if (!matches) writeAtomic(copy, file.bytes, guard);
     const saved = fileRevision(lstatSync(copy, { bigint: true }));
     // Every entry from the target's directory down to the copy, created now or
     // by a run that stopped before syncing them, survives a crash.
@@ -1893,7 +1913,7 @@ export class InstructionProjections {
       this.store.transaction(() => {
         guard.check();
         const { file, prior } = prepare();
-        const original = this.backup(path, file, guard, prior?.original.path);
+        const original = this.backup(path, file, guard, prior?.original);
         if (prior) {
           if (
             sameFile(prior.original.directory ?? null, original.directory) &&
@@ -2352,6 +2372,11 @@ export class InstructionProjections {
       unchanged();
       return assertFile(marker.path, marker.observed ?? null, checked);
     };
+    const prepared = (): WrittenFile => ({
+      path: marker.temp,
+      digest: marker.restore,
+      file: marker.file,
+    });
     const replace = (point: ProjectionFault, act: () => void) => {
       progress.replacing = true;
       this.fault?.(point);
@@ -2361,8 +2386,7 @@ export class InstructionProjections {
         if (backup) assertWritten(backup);
         targetUnchanged();
         // The staged file, too, must still be the one that was prepared.
-        if (point === "before-swap")
-          assertFile(marker.temp, marker.restore, marker.file ?? null);
+        if (point === "before-swap") assertWritten(prepared());
       } catch (error) {
         progress.replacing = false;
         throw error;
@@ -2373,7 +2397,9 @@ export class InstructionProjections {
       if (original && restored) {
         unchanged();
         const file = writeFileDurably(marker.temp, original);
+        marker = { ...marker, file };
         unchanged();
+        assertWritten(prepared());
         setMode(marker.temp, restored.mode, file);
         marker = this.store.transaction(() => {
           const current = this.store.get<InstructionUninstall>(
@@ -2445,9 +2471,10 @@ export class InstructionProjections {
             );
             if (current?.temp === marker.temp) this.abandon(current);
           });
-          if (directory)
-            this.discard(this.uninstallCleanupKey(marker), marker.temp, directory);
-        } catch {
+          const key = this.uninstallCleanupKey(marker);
+          if (directory) this.discard(key, marker.temp, directory, prepared());
+        } catch (found) {
+          if (found instanceof RuntimeError) throw found;
           // recover() removes the marker and its temp file.
         }
       throw error;

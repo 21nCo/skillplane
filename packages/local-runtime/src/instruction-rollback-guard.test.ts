@@ -602,6 +602,93 @@ describe.skipIf(process.platform === "win32")(
         },
       );
 
+    it.each([
+      ["rollback", "after-stage"],
+      ["sync", "after-stage"],
+      ["uninstall", "before-swap"],
+    ] as const)(
+      "%s keeps the file it finds in place of the prepared one at %s",
+      async (command, point) => {
+        const f = fixture();
+        const skillId = await managed(f);
+        await publish(f.provider, skillId, v2);
+        if (command !== "sync") await f.runtime.sync(f.project);
+        const run = async () => {
+          if (command === "sync") await f.runtime.sync(f.project);
+          else (command === "rollback" ? rollback : uninstall)(f);
+        };
+        const parent = dirname(f.claude);
+        const before = fileState(f.claude);
+        const foreign = "someone else's file\n";
+        let temp = "";
+        const resume = faultAt(f, point, () => {
+          const [name] = readdirSync(parent).filter((entry) =>
+            entry.startsWith(".skillplane-instructions-"),
+          );
+          temp = join(parent, name);
+          changes.missing(temp);
+          writeFileSync(temp, foreign);
+        });
+
+        const refused: unknown = await run().catch((error: unknown) => error);
+        expect(temp).not.toBe("");
+        expect(existsSync(temp)).toBe(true);
+        expect(refused).toEqual(refusalAt("PROJECTION_CHANGED", temp));
+        expect(fileState(f.claude)).toEqual(before);
+        for (const prefix of ["guarded-journal:", "guarded-cleanup:", "uninstall:"])
+          expect(f.store.entries(`instruction-${prefix}`)).toEqual([]);
+
+        // Neither recovery nor the next run removes it.
+        resume();
+        f.runtime.projections.recover();
+        await run();
+        expect(readFileSync(f.claude, "utf8")).toBe(command === "sync" ? v2 : original);
+        expect(readFileSync(temp, "utf8")).toBe(foreign);
+      },
+    );
+
+    it("keeps an identical file beside the edited copy through the uninstall", async () => {
+      const f = fixture();
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      const path = join(f.backup, sha(original).slice(7));
+      writeFileSync(path, "edited copy\n");
+      writeFileSync(`${path}-1`, original);
+
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      uninstall(f);
+      expect(existsSync(`${path}-1`)).toBe(true);
+      expect(readFileSync(`${path}-1`, "utf8")).toBe(original);
+      expect(readFileSync(path, "utf8")).toBe("edited copy\n");
+    });
+
+    it("never takes a file that already stands beside the edited copy as its own", async () => {
+      const f = fixture();
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      const adoption = () =>
+        requireValue(f.runtime.projections.instructions.adoption(f.id)).original;
+      const { path } = adoption();
+      writeFileSync(path, "edited copy\n");
+      writeFileSync(`${path}-1`, original);
+      mkdirSync(`${path}-2`);
+      linkSync(`${path}-1`, `${path}-3`);
+
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      expect(adoption().path).toBe(`${path}-4`);
+      // The recorded name counts only while it still holds the recorded file.
+      changes["replaced by an identical file"](`${path}-4`);
+      await f.runtime.adoptInstructions(f.project, f.claude);
+      expect(adoption().path).toBe(`${path}-5`);
+
+      const own = adoption().directory?.birthtimeNs !== undefined;
+      uninstall(f);
+      expect(readFileSync(f.claude, "utf8")).toBe(original);
+      expect(existsSync(`${path}-5`)).toBe(!own);
+      expect(readFileSync(path, "utf8")).toBe("edited copy\n");
+      for (const n of ["-1", "-3", "-4", "-4.moved"])
+        expect(readFileSync(`${path}${n}`, "utf8")).toBe(original);
+      expect(statSync(`${path}-2`).isDirectory()).toBe(true);
+    });
+
     it("refuses a saved copy replaced by an identical file while its folders are synced", () => {
       const f = fixture();
       const saved = join(f.backup, sha(original).slice(7));
