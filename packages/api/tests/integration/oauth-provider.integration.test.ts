@@ -552,6 +552,31 @@ describe("Skillplane rules around the OAuth provider", () => {
       expect(left).toEqual([36, 11, 1]);
     });
 
+    it("copies a first disconnect that arrives between two calls", async () => {
+      await store(29, 0);
+      await copyOAuthLifecycleEvents(runtime);
+      expect(await waiting()).toBe(5);
+      // The ID of a client's first disconnect sorts before all other events.
+      const id = `oev_000000000000ffffffff_${crypto.randomUUID()}`;
+      await database.pool.query(
+        `INSERT INTO authfn_oauth_provider_events
+           (id, kind, user_id, client_id, resource, witness_field, claim_id,
+            occurred_at, committed_at, created_at)
+         VALUES ($1, 'oauth.consent.revoked', $2, 'test-first-disconnect', $3,
+                 'generation', 'initial', now(), now(), now())`,
+        [id, environment.fixture.userId, OAUTH_RESOURCE],
+      );
+      await copyOAuthLifecycleEvents(runtime);
+      expect(await waiting()).toBe(1);
+      await copyOAuthLifecycleEvents(runtime);
+      expect(await waiting()).toBe(0);
+      const recorded = await database.pool.query(
+        "SELECT event_type FROM control_plane_audit_events WHERE id = $1",
+        [`audit:${id}`],
+      );
+      expect(recorded.rows).toEqual([{ event_type: "oauth.consent.revoked" }]);
+    });
+
     it("reaches every event behind many that are not decided", async () => {
       await store(200, 200);
       const findMany = database.adapter.findMany.bind(database.adapter);

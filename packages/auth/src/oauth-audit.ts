@@ -204,7 +204,11 @@ async function copyEvent(
 /** Events one call looks at, small because a token response waits for it. */
 const COPY_LIMIT = 25;
 
-/** The `sf_kv` row with the last event looked at, where the next call continues. */
+/**
+ * The `sf_kv` row with the last event looked at, where the next call continues. An
+ * event that sorts before it, such as a client's first disconnect, can wait one
+ * request more than the events after it.
+ */
 const COPY_POSITION = "oauth:lifecycle-copy";
 
 /**
