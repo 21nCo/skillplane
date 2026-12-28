@@ -1,7 +1,7 @@
 <script lang="ts">
   import { browser } from "$app/environment";
   import { SafeMarkdown, Tabs, Textarea, type TabItem } from "@skillplane/ui";
-  import { WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import {
     encodedByteLength,
     markdownConstraintMessage,
@@ -272,14 +272,14 @@
 
       {#if loadState === "failed" && loadError}
         <p class="notice" role="status">
-          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-warning-circle-fill" aria-hidden="true" />
           Visual editing is unavailable. Source is preserved. {loadError}
         </p>
       {/if}
 
       {#if overBytes || overCharacters}
         <p class="notice warning" role="alert">
-          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-warning-circle-fill" aria-hidden="true" />
           {#if overBytes}
             This source exceeds the {maxBytes?.toLocaleString()} byte limit.
           {:else}

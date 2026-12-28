@@ -1,13 +1,7 @@
 <script lang="ts">
   import { Badge } from "@skillplane/ui";
   import type { LearningMetadata as Learning } from "./types.js";
-  import {
-    CheckCircleIcon,
-    FlaskIcon,
-    LightbulbIcon,
-    LinkIcon,
-    WarningCircleIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   let {
     metadata,
@@ -24,7 +18,7 @@
 {#if learning}
   <div class="learning" data-testid="learning-metadata">
     <header>
-      <div class="eyebrow"><LightbulbIcon weight="fill" /> Learning record</div>
+      <div class="eyebrow"><Icon name="ph-lightbulb-fill" /> Learning record</div>
       <div class="title-row">
         <h3>{learning.summary}</h3>
         <Badge
@@ -52,7 +46,7 @@
 
     <div class="evidence-grid">
       <section>
-        <h4><LinkIcon weight="bold" /> Evidence</h4>
+        <h4><Icon name="ph-link-bold" /> Evidence</h4>
         {#if learning.evidence.length}
           <ul>
             {#each learning.evidence as evidence (`${evidence.kind}:${evidence.reference}`)}
@@ -65,14 +59,14 @@
           </ul>
         {:else}
           <p class="absence">
-            <WarningCircleIcon weight="fill" />
+            <Icon name="ph-warning-circle-fill" />
             {learning.evidenceUnavailableReason}
           </p>
         {/if}
       </section>
 
       <section>
-        <h4><FlaskIcon weight="bold" /> Validation</h4>
+        <h4><Icon name="ph-flask-bold" /> Validation</h4>
         {#if learning.validation.length}
           <ul>
             {#each learning.validation as validation (`${validation.kind}:${validation.description}`)}
@@ -95,7 +89,7 @@
           </ul>
         {:else}
           <p class="absence">
-            <WarningCircleIcon weight="fill" />
+            <Icon name="ph-warning-circle-fill" />
             {learning.validationNotRunReason}
           </p>
         {/if}
@@ -104,7 +98,7 @@
 
     {#if learning.sourceContextId}
       <section class="context-source">
-        <CheckCircleIcon weight="fill" />
+        <Icon name="ph-check-circle-fill" />
         <div>
           <strong>Context-backed learning</strong>
           <p>
@@ -133,7 +127,7 @@
               <!-- This is an audited, user-supplied absolute external reference. -->
               <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
               <a href={reference.url} target="_blank" rel="noreferrer">
-                {reference.label}<LinkIcon weight="bold" />
+                {reference.label}<Icon name="ph-link-bold" />
               </a>
             {/each}
           </div>

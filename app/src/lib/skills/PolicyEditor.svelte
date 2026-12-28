@@ -10,7 +10,7 @@
     SemanticBump,
     TrustedAutoPublishRule,
   } from "./types.js";
-  import { PlusIcon, ShieldCheckIcon, TrashIcon, WarningIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   interface ServicePrincipal {
     readonly id: string;
@@ -179,7 +179,7 @@
           saved = false;
         }}
       >
-        {#snippet leading()}<ShieldCheckIcon weight="duotone" />{/snippet}
+        {#snippet leading()}<Icon name="ph-shield-check-duotone" />{/snippet}
         <strong>Review required</strong>
         <small>Every amendment waits for an admin or owner.</small>
         {#snippet trailing()}
@@ -197,7 +197,7 @@
           saved = false;
         }}
       >
-        {#snippet leading()}<WarningIcon weight="duotone" />{/snippet}
+        {#snippet leading()}<Icon name="ph-warning-duotone" />{/snippet}
         <strong>Trusted auto-publish</strong>
         <small>Only matching credentials, scopes, bumps, contexts, and limits.</small>
         {#snippet trailing()}
@@ -218,7 +218,7 @@
           {#if canManage}
             <Button size="sm" disabled={rules.length >= 50} onclick={addRule}>
               {#snippet leading()}
-                <PlusIcon weight="bold" aria-hidden="true" />
+                <Icon name="ph-plus-bold" aria-hidden="true" />
               {/snippet}
               Add rule
             </Button>
@@ -227,7 +227,7 @@
 
         {#if credentials.length === 0}
           <div class="warning">
-            <WarningIcon weight="fill" aria-hidden="true" />
+            <Icon name="ph-warning-fill" aria-hidden="true" />
             Create an active service credential with the <code>skills:amend</code>
             scope before enabling auto-publish.
           </div>
@@ -245,7 +245,7 @@
                   onclick={() => (rules = rules.filter((_, i) => i !== index))}
                 >
                   {#snippet leading()}
-                    <TrashIcon weight="bold" aria-hidden="true" />
+                    <Icon name="ph-trash-bold" aria-hidden="true" />
                   {/snippet}
                   Remove
                 </Button>

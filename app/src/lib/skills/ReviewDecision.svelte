@@ -2,7 +2,7 @@
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
   import { Badge, Button, Textarea } from "@skillplane/ui";
   import type { AmendmentReview } from "./types.js";
-  import { CheckIcon, XIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   let {
     review,
@@ -64,7 +64,7 @@
           disabled={busy || !reason.trim() || Boolean(reasonError)}
           onclick={() => void decide("reject")}
         >
-          {#snippet leading()}<XIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-x-bold" />{/snippet}
           Reject candidate
         </Button>
         <Button
@@ -73,7 +73,7 @@
           disabled={busy || !reason.trim() || Boolean(reasonError)}
           onclick={() => void decide("approve")}
         >
-          {#snippet leading()}<CheckIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-check-bold" />{/snippet}
           Approve and publish
         </Button>
       </div>

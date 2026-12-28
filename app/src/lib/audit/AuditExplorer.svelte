@@ -9,14 +9,7 @@
     Skeleton,
     Tooltip,
   } from "@skillplane/ui";
-  import {
-    ArrowClockwiseIcon,
-    DownloadSimpleIcon,
-    FunnelIcon,
-    LockKeyIcon,
-    ShieldCheckIcon,
-    WarningCircleIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { downloadAuditCsv, getAuditEvents } from "./api.js";
   import type { AuditEvent, AuditFilterValues, AuditOutcome } from "./types.js";
 
@@ -150,21 +143,21 @@
       <p>{description}</p>
     </div>
     <Button onclick={() => void exportCurrent()} loading={exporting}>
-      {#snippet leading()}<DownloadSimpleIcon weight="bold" />{/snippet}
+      {#snippet leading()}<Icon name="ph-download-simple-bold" />{/snippet}
       Export current filters
     </Button>
   </header>
 
   {#if exportError}
     <div class="inline-error" role="alert">
-      <WarningCircleIcon weight="bold" aria-hidden="true" />
+      <Icon name="ph-warning-circle-bold" aria-hidden="true" />
       {exportError}
     </div>
   {/if}
 
   <form class="filters" aria-label="Audit filters" onsubmit={apply}>
     <div class="filter-title">
-      <FunnelIcon weight="duotone" aria-hidden="true" /><strong>Filters</strong>
+      <Icon name="ph-funnel-duotone" aria-hidden="true" /><strong>Filters</strong>
     </div>
     <div>
       <Input label="From" type="date" required bind:value={from} max={to} />
@@ -238,7 +231,7 @@
         title="No events match these filters"
         description="Broaden the date range or remove a caller, context, tool, or outcome filter."
       >
-        {#snippet icon()}<ShieldCheckIcon weight="duotone" />{/snippet}
+        {#snippet icon()}<Icon name="ph-shield-check-duotone" />{/snippet}
         {#snippet action()}
           <Button variant="secondary" onclick={resetFilters}>Clear filters</Button>
         {/snippet}
@@ -252,7 +245,7 @@
           <h2 id="results-title">{events.length} audit events</h2>
         </div>
         <Button variant="ghost" size="sm" onclick={() => void load()} {loading}>
-          {#snippet leading()}<ArrowClockwiseIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-arrow-clockwise-bold" />{/snippet}
           Refresh
         </Button>
       </header>
@@ -286,7 +279,7 @@
                   <Badge tone={tone(event.outcome)}>{event.outcome}</Badge>
                   {#if event.retentionClass === "permanent"}
                     <Badge tone="neutral"
-                      ><LockKeyIcon weight="bold" aria-hidden="true" /> permanent</Badge
+                      ><Icon name="ph-lock-key-bold" aria-hidden="true" /> permanent</Badge
                     >
                   {/if}
                 </td>

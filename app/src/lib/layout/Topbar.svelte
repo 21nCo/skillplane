@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { CommandIcon, ListIcon, MoonIcon, SunIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { Button, Dropdown, IconButton, type DropdownItem } from "@skillplane/ui";
   import type { BrowserSession } from "$lib/auth/client.js";
   import type { Theme } from "@skillplane/ui";
@@ -49,7 +49,7 @@
 <header bind:this={element}>
   <div class="mobile-menu">
     <IconButton label="Open navigation" onclick={onOpenNavigation}>
-      <ListIcon weight="bold" />
+      <Icon name="ph-list-bold" />
     </IconButton>
   </div>
   <div class="title">
@@ -64,7 +64,7 @@
       aria-label="Open command menu"
       aria-keyshortcuts="Control+K Meta+K"
     >
-      {#snippet leading()}<CommandIcon size={14} weight="bold" />{/snippet}
+      {#snippet leading()}<Icon name="ph-command-bold" size={14} />{/snippet}
       <span class="command-label">Commands</span>
       {#snippet trailing()}<kbd>⌘K</kbd>{/snippet}
     </Button>
@@ -72,9 +72,9 @@
       label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
       onclick={onToggleTheme}
     >
-      {#if theme === "dark"}<SunIcon weight="bold" />{:else}<MoonIcon
-          weight="bold"
-        />{/if}
+      {#if theme === "dark"}<Icon name="ph-sun-bold" />{:else}
+        <Icon name="ph-moon-bold" />
+      {/if}
     </IconButton>
     <Dropdown
       label="Account"
