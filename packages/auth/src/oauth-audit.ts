@@ -256,9 +256,9 @@ export async function copyOAuthEventsBeforeDeletion(
     await copyOAuthLifecycleEvents(runtime, userId);
   } catch {
     throw new AuthFnError(
-      "SKILLPLANE_AUDIT_UNAVAILABLE",
+      "AUTHFN_INTERNAL_ERROR",
       "The account cannot be deleted until its connection history is recorded",
-      { status: 503 },
+      { status: 503, retryable: true },
     );
   }
 }

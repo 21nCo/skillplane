@@ -429,14 +429,38 @@ describe("OAuth connection listing and revocation", () => {
       rows(`SELECT 1 FROM control_plane_audit_events
              WHERE user_id = $1 AND event_type = 'oauth.consent.granted'`);
 
+    // Not read through the API: a signed-in request gives the user a personal
+    // workspace, and an account that owns one cannot be deleted.
+    const stored = async () => ({
+      users: await rows("SELECT 1 FROM authfn_users WHERE id = $1"),
+      sessions: await rows("SELECT 1 FROM authfn_sessions WHERE user_id = $1"),
+      consents: await rows(
+        "SELECT 1 FROM authfn_oauth_provider_consents WHERE user_id = $1",
+      ),
+      liveGrants: await rows(
+        `SELECT 1 FROM authfn_oauth_provider_grants
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+      ),
+      tokens: await rows(
+        "SELECT 1 FROM authfn_oauth_provider_tokens WHERE user_id = $1",
+      ),
+    });
+
     it("refuses with 503 and deletes nothing while it cannot be copied", async () => {
+      const before = await stored();
+      expect(before).toEqual({
+        users: 1,
+        sessions: 1,
+        consents: 1,
+        liveGrants: 1,
+        tokens: 2,
+      });
       expect(await events()).toBe(1);
       const refused = await whileLedgerIsDown(deleteAccount);
       expect(refused.status, await refused.clone().text()).toBe(503);
       expect(await events()).toBe(1);
       expect(await audits()).toBe(0);
-      expect(await rows("SELECT 1 FROM authfn_users WHERE id = $1")).toBe(1);
-      expect(await list(user)).toHaveLength(1);
+      expect(await stored()).toEqual(before);
     });
 
     it("copies it before it deletes the account", async () => {
@@ -444,7 +468,13 @@ describe("OAuth connection listing and revocation", () => {
       expect(deleted.status, await deleted.clone().text()).toBe(200);
       expect(await audits()).toBe(1);
       expect(await events()).toBe(0);
-      expect(await rows("SELECT 1 FROM authfn_users WHERE id = $1")).toBe(0);
+      expect(await stored()).toEqual({
+        users: 0,
+        sessions: 0,
+        consents: 0,
+        liveGrants: 0,
+        tokens: 0,
+      });
     });
   });
 
