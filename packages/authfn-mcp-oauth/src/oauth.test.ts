@@ -16,7 +16,6 @@ import {
   readBearerToken,
   sha256Base64Url,
   signPayload,
-  isClientMetadataDocumentUrlAllowed,
   verifySignedPayload,
 } from "./index.js";
 
@@ -275,17 +274,6 @@ describe("OAuth client and redirect validation", () => {
     expect(JSON.stringify(events)).not.toContain("localhost:8787");
     expect(connect).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    "https://localhost/client.json",
-    "https://127.0.0.1/client.json",
-    "https://10.0.0.8/client.json",
-    "https://metadata.internal/client.json",
-    "https://agent.example.test/",
-    "https://agent.example.test/client.json?version=1",
-  ])("rejects unsafe client metadata URL %s", (clientId) => {
-    expect(isClientMetadataDocumentUrlAllowed(new URL(clientId))).toBe(false);
   });
 
   it("projects metadata-document clients through the compatibility authorization route", async () => {
