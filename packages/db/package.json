@@ -35,6 +35,7 @@
     "@authfn/api-keys": "catalog:",
     "@authfn/email-otp": "catalog:",
     "@authfn/multi-region": "catalog:",
+    "@authfn/oauth-provider": "catalog:",
     "@skillplane/config": "workspace:*",
     "@skillplane/control-plane": "workspace:*",
     "@skillplane/domain": "workspace:*",

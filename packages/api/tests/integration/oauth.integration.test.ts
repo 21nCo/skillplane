@@ -177,16 +177,14 @@ describe("OAuth 2.1 authorization server integration", () => {
       readonly token_type: string;
       readonly scope: string;
     };
-    expect(tokens.access_token).toMatch(/^spo_/);
-    expect(tokens.refresh_token).toMatch(/^spr_/);
+    expect(tokens.access_token).toMatch(/^oat_/);
+    expect(tokens.refresh_token).toMatch(/^ort_/);
     expect(tokens.expires_in).toBe(3_600);
     expect(tokens.token_type).toBe("Bearer");
 
     await expect(
       verifyTestAccessToken(environment, tokens.access_token),
     ).resolves.toMatchObject({
-      actorType: "user",
-      actorId: environment.fixture.userId,
       userId: environment.fixture.userId,
       clientId: client.clientId,
       resource: OAUTH_RESOURCE,
@@ -227,7 +225,7 @@ describe("OAuth 2.1 authorization server integration", () => {
     expect(revoke.status).toBe(200);
     await expect(
       verifyTestAccessToken(environment, rotated.access_token),
-    ).rejects.toMatchObject({ code: "invalid_grant", status: 401 });
+    ).resolves.toBeNull();
   });
 
   it("rotates a Codex refresh request without resource while preserving its stored audience", async () => {
@@ -301,9 +299,9 @@ describe("OAuth 2.1 authorization server integration", () => {
          FROM information_schema.columns
         WHERE table_schema = 'public'
           AND table_name IN (
-            'authfn_oauth_authorization_codes',
-            'authfn_oauth_access_tokens',
-            'authfn_oauth_refresh_tokens'
+            'authfn_oauth_provider_codes',
+            'authfn_oauth_provider_tokens',
+            'oauth_consent_requests'
           )
         ORDER BY table_name, ordinal_position`,
     );
@@ -312,12 +310,9 @@ describe("OAuth 2.1 authorization server integration", () => {
 
     const serialized = JSON.stringify(
       await environment.services.database.pool.query(
-        `SELECT code_hash AS secret_hash FROM authfn_oauth_authorization_codes
-         UNION ALL SELECT token_hash FROM authfn_oauth_access_tokens
-         UNION ALL SELECT token_hash FROM authfn_oauth_refresh_tokens
-         UNION ALL SELECT registration_access_token_hash
-           FROM authfn_oauth_clients
-          WHERE registration_access_token_hash IS NOT NULL`,
+        `SELECT to_jsonb(codes) AS stored FROM authfn_oauth_provider_codes codes
+         UNION ALL SELECT to_jsonb(tokens) FROM authfn_oauth_provider_tokens tokens
+         UNION ALL SELECT to_jsonb(requests) FROM oauth_consent_requests requests`,
       ),
     );
     expect(serialized).not.toContain(grant.code);
@@ -343,6 +338,6 @@ describe("OAuth 2.1 authorization server integration", () => {
         "oauth.token.revoked",
       ]),
     );
-    expect(JSON.stringify(rows.rows)).not.toMatch(/spo_|spr_|spc_|srr_/);
+    expect(JSON.stringify(rows.rows)).not.toMatch(/oat_|ort_|oac_/);
   });
 });

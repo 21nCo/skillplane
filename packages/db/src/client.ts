@@ -4,6 +4,7 @@ import type { Adapter } from "@superfunctions/db";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolConfig } from "pg";
 import {
+  authfnModels,
   domainSchema,
   globalControlSchema,
   regionalWorkspaceSchema,
@@ -21,21 +22,13 @@ function domainModelAliases(ownedSchema: Record<string, unknown>) {
 
 const adapterSchema = {
   ...schema,
-  users: schema.authfn_users,
-  sessions: schema.authfn_sessions,
-  otp_challenges: schema.authfn_otp_challenges,
-  api_keys: schema.authfn_api_keys,
-  region_profiles: schema.authfn_region_profiles,
+  ...authfnModels,
 };
 
 const controlAdapterSchema = {
   ...globalControlSchema,
   ...domainModelAliases(globalControlSchema),
-  users: globalControlSchema.authfn_users,
-  sessions: globalControlSchema.authfn_sessions,
-  otp_challenges: globalControlSchema.authfn_otp_challenges,
-  api_keys: globalControlSchema.authfn_api_keys,
-  region_profiles: globalControlSchema.authfn_region_profiles,
+  ...authfnModels,
 };
 
 const regionalAdapterSchema = {

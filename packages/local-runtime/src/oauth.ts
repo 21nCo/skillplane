@@ -409,7 +409,7 @@ export async function logout(profiles: Profiles, alias = "default") {
     );
   const profile = profiles.get(alias, endpoint);
   return exclusive(profiles, profile, async () => {
-    await revoke(await read(profiles, profile));
+    await revoke(await read(profiles, profile), true);
     await profiles.secrets.delete(key(profile));
     profiles.store.delete("profile:" + alias);
     return { alias, revoked: true };

@@ -27,6 +27,14 @@ describe("audit redaction", () => {
     expect(JSON.stringify(result.value)).not.toContain("example.test");
   });
 
+  it.each(["oat", "ort", "oac"])("removes OAuth %s values", (prefix) => {
+    const result = redactAuditMetadata({
+      detail: `rejected ${prefix}_${"test-value-".repeat(4)}`,
+      grantId: "ogr_test-grant-identifier",
+    });
+    expect(result.value).toEqual({ grantId: "ogr_test-grant-identifier" });
+  });
+
   it("removes GitHub tokens and private keys under innocuous keys", () => {
     const installationToken = `ghs_${"A1b2".repeat(9)}`;
     // A stateless installation token: ghs_<app id>_<JWT-shaped value>.

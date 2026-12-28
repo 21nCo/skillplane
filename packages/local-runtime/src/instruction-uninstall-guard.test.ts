@@ -259,18 +259,36 @@ describe.skipIf(!posix)("a target replaced during an uninstall", () => {
       await updated(f);
       const kept = ownership(f);
       const { ino } = statSync(f.claude);
+      let staged = "";
+      let found = 0;
       const resume = faultAt(f, "before-swap", () => {
-        const staged = join(f.dir, requireValue(temps(f.dir)[0]));
+        staged = join(f.dir, requireValue(temps(f.dir)[0]));
         const path = replace ? join(f.dir, "mine") : staged;
         writeFileSync(path, bytes);
+        if (replace) found = statSync(path).ino;
         if (replace) renameSync(path, staged);
       });
-      expect(() => uninstall(f)).toThrow(refusal("PROJECTION_CHANGED"));
+      let message = "";
+      expect(() => {
+        try {
+          uninstall(f);
+        } catch (error) {
+          message = String(error);
+          throw error;
+        }
+      }).toThrow(refusal("PROJECTION_CHANGED"));
       resume();
+      // The file found in place of the staged one is named and left there.
+      expect(staged).not.toBe("");
+      expect(message).toContain(staged);
+      expect(temps(f.dir).map((name) => join(f.dir, name))).toEqual([staged]);
+      expect(readFileSync(staged, "utf8")).toBe(bytes);
+      if (replace) expect(statSync(staged).ino).toBe(found);
       expect(readFileSync(f.claude, "utf8")).toBe(v2);
       expect(statSync(f.claude).ino).toBe(ino);
       expect(ownership(f)).toEqual(kept);
       expect(markers(f)).toEqual([]);
+      unlinkSync(staged);
       uninstall(f);
       expectUninstalled(f, original);
     },

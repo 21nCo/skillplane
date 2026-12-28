@@ -22,7 +22,8 @@
   },
   "dependencies": {
     "@authfn/core": "catalog:",
-    "@mcpfn/auth": "0.1.0",
+    "@mcpfn/auth": "0.2.0",
+    "@skillplane/auth": "workspace:*",
     "@skillplane/db": "workspace:*",
     "@skillplane/observability": "workspace:*",
     "@superfunctions/db": "catalog:",

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { viteNodeOptions } from "../../scripts/lib/vite-node-options.mjs";
 
 export default defineConfig({
   testDir: "./tests",
@@ -22,7 +23,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "pnpm exec vite --config vite.config.ts",
+    command: "node ../../scripts/vite-dev.mjs --in-process --config vite.config.ts",
+    env: { NODE_OPTIONS: viteNodeOptions(process.env.NODE_OPTIONS) },
     url: "http://127.0.0.1:5702",
     reuseExistingServer: false,
     timeout: 30_000,

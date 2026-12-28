@@ -139,6 +139,37 @@ export async function seedTenantFixture(
   }
 }
 
+/** Removes what test OAuth clients stored; none of it hangs off the test user. */
+export async function purgeOAuthClients(
+  pool: Pick<Pool, "query">,
+  clientIds: readonly string[],
+): Promise<void> {
+  if (clientIds.length === 0) return;
+  for (const table of [
+    "grants",
+    "codes",
+    "tokens",
+    "consents",
+    "disconnects",
+    "events",
+  ]) {
+    await pool.query(
+      `DELETE FROM authfn_oauth_provider_${table} WHERE client_id = ANY($1::text[])`,
+      [clientIds],
+    );
+  }
+  await pool.query(
+    "DELETE FROM oauth_consent_requests WHERE params->>'client_id' = ANY($1::text[])",
+    [clientIds],
+  );
+  for (const table of ["clients", "document_clients"]) {
+    await pool.query(
+      `DELETE FROM authfn_oauth_provider_${table} WHERE id = ANY($1::text[])`,
+      [clientIds],
+    );
+  }
+}
+
 export async function purgeTenantFixture(
   databaseUrl: string,
   suffix: string,

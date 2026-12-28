@@ -17,6 +17,7 @@ import type {
 import { migrateDatabase, resolveTestDatabaseUrl } from "@skillplane/db";
 import {
   createSkillBundleFixture,
+  purgeOAuthClients,
   purgeTenantFixture,
   seedTenantFixture,
   TestObjectStorage,
@@ -569,17 +570,7 @@ export async function startMcpTestEnvironment(
     rawMcp,
     async close() {
       await Promise.allSettled([...connectedClients].map((client) => client.close()));
-      if (oauthClientIds.size > 0) {
-        await services.database.pool.query(
-          `DELETE FROM authfn_oauth_authorization_requests
-            WHERE payload->>'clientId' = ANY($1::text[])`,
-          [[...oauthClientIds]],
-        );
-        await services.database.pool.query(
-          "DELETE FROM authfn_oauth_clients WHERE client_id = ANY($1::text[])",
-          [[...oauthClientIds]],
-        );
-      }
+      await purgeOAuthClients(services.database.pool, [...oauthClientIds]);
       await services.datafn.close();
       await services.email?.close();
       await services.database.close();

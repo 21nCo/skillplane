@@ -24,11 +24,7 @@ describe("OAuth connection route defenses", () => {
     );
     accessToken = ((await exchange.json()) as { readonly access_token: string })
       .access_token;
-    const consent = await environment.services.database.pool.query<{ id: string }>(
-      "SELECT id FROM authfn_oauth_consents WHERE user_id = $1 AND client_id = $2",
-      [environment.fixture.userId, client.clientId],
-    );
-    consentId = consent.rows[0]?.id ?? "";
+    consentId = await listedConsentId();
     // A credential delegated to the very user who granted the consent.
     const created = await environment.app.fetch(
       new Request(
@@ -59,11 +55,19 @@ describe("OAuth connection route defenses", () => {
     await environment.close();
   });
 
+  async function listedConsentId(): Promise<string> {
+    const response = await environment.app.fetch(
+      new Request(CONNECTIONS, { headers: { cookie: environment.cookie } }),
+    );
+    const body = (await response.json()) as {
+      readonly data: { readonly connections: readonly { consentId: string }[] };
+    };
+    return body.data.connections[0]?.consentId ?? "";
+  }
+
   async function assertUnchanged(): Promise<void> {
-    const consent = await environment.services.database.pool.query<{
-      revoked_at: Date | null;
-    }>("SELECT revoked_at FROM authfn_oauth_consents WHERE id = $1", [consentId]);
-    expect(consent.rows[0]?.revoked_at).toBeNull();
+    expect(consentId).toMatch(/^ocn_/u);
+    expect(await listedConsentId()).toBe(consentId);
     await expect(
       verifyTestAccessToken(environment, accessToken),
     ).resolves.toMatchObject({ userId: environment.fixture.userId });

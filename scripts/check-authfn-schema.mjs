@@ -10,8 +10,6 @@ const load = (name) => import(pathToFileURL(require.resolve(name)).href);
 const { getSchema } = await load("authfn");
 const { skillplaneAuthPlugins } =
   await import("../packages/auth/src/plugin-composition.ts");
-const { createOAuthSchema } =
-  await import("../packages/authfn-mcp-oauth/src/schema.ts");
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -23,10 +21,8 @@ function stable(value) {
   );
 }
 
-const plugins = skillplaneAuthPlugins({
-  name: "skillplaneMcpOAuth",
-  schema: () => createOAuthSchema(),
-});
+// The consent routes declare no schema, so their name stands in for them here.
+const plugins = skillplaneAuthPlugins({ name: "skillplaneOAuthConsent" });
 const schema = getSchema({ namespace: "authfn", plugins });
 const actual = createHash("sha256")
   .update(JSON.stringify(stable(schema)))

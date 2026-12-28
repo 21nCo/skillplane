@@ -30,6 +30,7 @@ const localRuntimeTests = spawnSync(
     "scripts/migrate-workspace.test.mjs",
     "scripts/r2-conditional-create.test.mjs",
     "scripts/development-entrypoints.test.mjs",
+    "scripts/vite-dev.test.mjs",
     "scripts/migrate-development.test.mjs",
     "scripts/migrate-development-topology.test.mjs",
     "scripts/configure-local-oauth.test.mjs",

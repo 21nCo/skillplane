@@ -24,7 +24,7 @@ const CREDENTIAL_HEADER_OR_ASSIGNMENT =
 // Remove Skillplane, PostHog and GitHub credentials and PEM private keys wherever
 // they appear in a value.
 const CREDENTIAL_VALUE =
-  /(?:(?<![A-Z0-9])(?:(?:sp[ckori]|srr)_[A-Z0-9_-]{12,}|(?:ph[a-z]|github_pat)_[A-Z0-9_-]{20,}|gh[pousr]_[A-Z0-9_.-]{20,})|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
+  /(?:(?<![A-Z0-9])(?:(?:sp[ckori]|srr|oa[ct]|ort)_[A-Z0-9_-]{12,}|(?:ph[a-z]|github_pat)_[A-Z0-9_-]{20,}|gh[pousr]_[A-Z0-9_.-]{20,})|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/iu;
 
 export interface RedactionResult {
   readonly value: Readonly<Record<string, unknown>>;

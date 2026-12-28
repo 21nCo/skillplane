@@ -1,3 +1,4 @@
+import { createAuthFnTokenAuthority, readBearerToken } from "@mcpfn/auth";
 import { authenticateServicePrincipalRequest } from "@skillplane/api";
 import type { ApiServices } from "@skillplane/api";
 import {
@@ -11,8 +12,8 @@ import {
 } from "@skillplane/domain";
 import {
   protectedResourceChallenge,
-  readBearerToken,
-  verifyAccessToken,
+  verifyOAuthAccessToken,
+  type OAuthRuntime,
 } from "@skillplane/auth";
 
 export type McpScope =
@@ -65,6 +66,55 @@ export class McpAuthenticationError extends Error {
     this.status = status;
     this.scopes = scopes;
   }
+}
+
+/** What the token authority throws for a token that is not active for this resource. */
+class InactiveAccessTokenError extends McpAuthenticationError {
+  constructor() {
+    super(401, "The bearer credential is invalid");
+  }
+}
+
+/**
+ * Verifies an access token of Skillplane's authorization server. Only an inactive
+ * token is a 401, which makes the client sign in again; a failed lookup is
+ * rethrown as it is, so an outage does not disconnect anyone.
+ */
+async function authenticateOAuth(
+  runtime: OAuthRuntime,
+  token: string,
+): Promise<OAuthMcpIdentity> {
+  const authority = createAuthFnTokenAuthority({
+    issuer: runtime.issuer,
+    verifyAccessToken: (value, { resource }) =>
+      verifyOAuthAccessToken(runtime.store, value, { resource, now: runtime.now }),
+  });
+  const verified = await authority
+    .verifier(runtime.resource, {
+      invalidTokenError: InactiveAccessTokenError,
+      // Local development serves MCP over loopback HTTP.
+      allowInsecureLoopbackResource: true,
+    })
+    .verifyAccessToken(token);
+  const { subject, tokenId } = verified.extra ?? {};
+  if (
+    typeof subject !== "string" ||
+    typeof tokenId !== "string" ||
+    verified.expiresAt === undefined
+  ) {
+    throw new InactiveAccessTokenError();
+  }
+  return {
+    kind: "oauth",
+    actorType: "user",
+    actorId: subject,
+    userId: subject,
+    credentialId: tokenId,
+    credentialKind: "oauth_access_token",
+    clientId: verified.clientId,
+    scopes: verified.scopes,
+    expiresAt: new Date(verified.expiresAt * 1_000),
+  };
 }
 
 function normalizeRequiredScopes(values: readonly string[]): readonly McpScope[] {
@@ -233,35 +283,15 @@ export async function authenticateMcpBearerCredential(
   if (!token.trim()) {
     throw new McpAuthenticationError(401, "A valid bearer credential is required");
   }
-  let identity: McpIdentity;
-  if (token.startsWith("spk_")) {
-    const headers = new Headers(request.headers);
-    headers.set("authorization", `Bearer ${token}`);
-    identity = await authenticateService(
-      services,
-      new Request(request.url, { method: request.method, headers }),
-    );
-  } else {
-    try {
-      const verified = await verifyAccessToken(services.auth.oauth, token, {
-        resource: services.auth.oauth.resource,
-      });
-      identity = {
-        kind: "oauth",
-        actorType: "user",
-        actorId: verified.userId,
-        userId: verified.userId,
-        credentialId: verified.tokenId,
-        credentialKind: "oauth_access_token",
-        clientId: verified.clientId,
-        scopes: verified.scopes,
-        expiresAt: verified.expiresAt,
-      };
-    } catch {
-      throw new McpAuthenticationError(401, "The bearer credential is invalid");
-    }
+  if (!token.startsWith("spk_")) {
+    return authenticateOAuth(services.auth.oauth, token);
   }
-  return identity;
+  const headers = new Headers(request.headers);
+  headers.set("authorization", `Bearer ${token}`);
+  return authenticateService(
+    services,
+    new Request(request.url, { method: request.method, headers }),
+  );
 }
 
 export async function authenticateMcpRequest(

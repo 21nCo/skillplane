@@ -4,8 +4,7 @@ import {
   seedTenantFixture,
   type TenantFixture,
 } from "@skillplane/testing";
-import type { PoolClient } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_ISSUER,
   OAUTH_RESOURCE,
@@ -110,11 +109,13 @@ describe("OAuth connection listing and revocation", () => {
     return connection;
   }
 
-  async function consentRevokedAt(consentId: string): Promise<Date | null> {
-    const result = await environment.services.database.pool.query<{
-      revoked_at: Date | null;
-    }>("SELECT revoked_at FROM authfn_oauth_consents WHERE id = $1", [consentId]);
-    return result.rows[0]?.revoked_at ?? null;
+  async function liveGrants(client: RegisteredTestClient): Promise<number> {
+    const result = await environment.services.database.pool.query(
+      `SELECT id FROM authfn_oauth_provider_grants
+        WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL`,
+      [environment.fixture.userId, client.clientId],
+    );
+    return result.rows.length;
   }
 
   async function revocationAudits(consentId: string) {
@@ -154,7 +155,7 @@ describe("OAuth connection listing and revocation", () => {
     expect(mine.map((connection) => connection.consentId)).not.toContain(
       theirs.consentId,
     );
-    expect(JSON.stringify(mine)).not.toMatch(/spo_|spr_|spc_/u);
+    expect(JSON.stringify(mine)).not.toMatch(/oat_|ort_|oac_/u);
   });
 
   it("revokes the consent and every token family the user holds for the client", async () => {
@@ -187,19 +188,12 @@ describe("OAuth connection listing and revocation", () => {
     for (const tokens of [first, second]) {
       await expect(
         verifyTestAccessToken(environment, tokens.access_token),
-      ).rejects.toMatchObject({ code: "invalid_grant", status: 401 });
+      ).resolves.toBeNull();
       const refreshed = await refresh(client, tokens.refresh_token);
       expect(refreshed.status).toBe(400);
       await expect(refreshed.json()).resolves.toMatchObject({ error: "invalid_grant" });
     }
-    // The refresh grant also refuses a revoked consent, so check the rows.
-    const liveRefresh = await environment.services.database.pool.query(
-      `SELECT id FROM authfn_oauth_refresh_tokens
-        WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL`,
-      [environment.fixture.userId, client.clientId],
-    );
-    expect(liveRefresh.rows).toEqual([]);
-    expect(await consentRevokedAt(consent.consentId)).toBeInstanceOf(Date);
+    expect(await liveGrants(client)).toBe(0);
     expect((await list()).map((entry) => entry.consentId)).not.toContain(
       consent.consentId,
     );
@@ -222,7 +216,6 @@ describe("OAuth connection listing and revocation", () => {
         consentId: consent.consentId,
         clientId: client.clientId,
         resource: OAUTH_RESOURCE,
-        revokedGrants: { codes: 0, access: 1, refresh: 2 },
       },
     });
     const serialized = JSON.stringify(audits);
@@ -232,7 +225,7 @@ describe("OAuth connection listing and revocation", () => {
       second.refresh_token,
     ])
       expect(serialized).not.toContain(secret);
-    expect(serialized).not.toMatch(/spo_|spr_|spc_|[a-f0-9]{64}/u);
+    expect(serialized).not.toMatch(/oat_|ort_|oac_|[a-f0-9]{64}/u);
   });
 
   it("refuses an authorization code issued before the revocation", async () => {
@@ -271,7 +264,7 @@ describe("OAuth connection listing and revocation", () => {
         error: { code: "NOT_FOUND" },
       });
     }
-    expect(await consentRevokedAt(foreign.consentId)).toBeNull();
+    expect((await consentFor(client, other)).consentId).toBe(foreign.consentId);
     await expect(
       verifyTestAccessToken(environment, theirs.access_token),
     ).resolves.toMatchObject({ userId: otherFixture.userId });
@@ -288,130 +281,486 @@ describe("OAuth connection listing and revocation", () => {
       revoke(consent.consentId),
     ]);
     expect(raced.map((response) => response.status)).toEqual([204, 204]);
-    const revokedAt = await consentRevokedAt(consent.consentId);
-    expect(revokedAt).toBeInstanceOf(Date);
-
     expect((await revoke(consent.consentId)).status).toBe(204);
-    expect(await consentRevokedAt(consent.consentId)).toEqual(revokedAt);
+    expect(await liveGrants(client)).toBe(0);
     expect(await revocationAudits(consent.consentId)).toHaveLength(1);
   });
 
-  // Counts only sessions queued behind this test's blocker, directly or through
-  // another waiter (the consent revoke waits on the in-flight request that
-  // holds the consent share lock), so lock waits from other test files that
-  // share the database cannot release the blocker early.
-  async function waitForLockWaiters(blocker: PoolClient, count: number): Promise<void> {
-    const pid = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
-    const blockerPid = pid.rows[0]?.pid;
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      const result = await environment.services.database.pool.query<{
-        waiting: string;
-      }>(
-        `WITH RECURSIVE chain(pid) AS (
-           SELECT $1::int
-           UNION
-           SELECT activity.pid
-             FROM pg_stat_activity AS activity
-             JOIN chain ON chain.pid = ANY(pg_blocking_pids(activity.pid))
-         )
-         SELECT count(*) - 1 AS waiting FROM chain`,
-        [blockerPid],
-      );
-      if (Number(result.rows[0]?.waiting) >= count) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
+  /** Runs `before` once, just before the provider first writes to a grant. */
+  async function beforeGrantRevocation(
+    before: () => Promise<unknown>,
+    operation: () => Promise<Response>,
+  ): Promise<Response> {
+    const { adapter } = environment.services.database;
+    const write = adapter.updateMany.bind(adapter);
+    let pending = true;
+    const spy = vi.spyOn(adapter, "updateMany").mockImplementation(async (query) => {
+      if (pending && query.model === "oauth_provider_grants") {
+        pending = false;
+        await before();
+      }
+      return write(query);
+    });
+    try {
+      return await operation();
+    } finally {
+      spy.mockRestore();
     }
-    throw new Error(`Timed out waiting for ${String(count)} lock waiters`);
   }
 
-  it("revokes tokens minted by a refresh that was already in flight", async () => {
+  it("records one end when a second revocation starts inside the first", async () => {
+    const client = await environment.registerClient({ name: "Overlapping Agent" });
+    await connect(client);
+    const { consentId } = await consentFor(client);
+
+    let inner: Response | undefined;
+    const outer = await beforeGrantRevocation(
+      async () => {
+        inner = await revoke(consentId);
+      },
+      () => revoke(consentId),
+    );
+    expect([outer.status, inner?.status]).toEqual([204, 204]);
+    expect(await liveGrants(client)).toBe(0);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
+
+    // The next connection is another one, so its end is recorded too.
+    await connect(client);
+    expect((await revoke(consentId)).status).toBe(204);
+    expect(await revocationAudits(consentId)).toHaveLength(2);
+  });
+
+  it("keeps a connection listed until its tokens are revoked", async () => {
+    const client = await environment.registerClient({ name: "Half-revoked Agent" });
+    const tokens = await connect(client);
+    const { consentId } = await consentFor(client);
+
+    const failed = await beforeGrantRevocation(
+      () => Promise.reject(new Error("database unavailable")),
+      () => revoke(consentId),
+    );
+    expect(failed.status).toBe(500);
+    expect(await liveGrants(client)).toBe(1);
+    expect(await consentFor(client)).toMatchObject({
+      consentId,
+      scopes: ["skills:read"],
+    });
+
+    expect((await revoke(consentId)).status).toBe(204);
+    await expect(
+      verifyTestAccessToken(environment, tokens.access_token),
+    ).resolves.toBeNull();
+    expect((await list()).map((entry) => entry.consentId)).not.toContain(consentId);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
+  });
+
+  it("records a disconnect only once its tokens are revoked", async () => {
+    const client = await environment.registerClient({
+      name: "Unfinished Agent",
+      network: "203.0.113.7",
+    });
+    const tokens = await connect(client);
+    const { consentId } = await consentFor(client);
+    const failed = await beforeGrantRevocation(
+      () => Promise.reject(new Error("database unavailable")),
+      () => revoke(consentId),
+    );
+    expect(failed.status).toBe(500);
+
+    // Any OAuth request copies the events that are waiting.
+    expect((await refresh(client, "unknown-token")).status).toBe(400);
+    await expect(
+      verifyTestAccessToken(environment, tokens.access_token),
+    ).resolves.not.toBeNull();
+    expect(await revocationAudits(consentId)).toHaveLength(0);
+
+    expect((await revoke(consentId)).status).toBe(204);
+    expect(await revocationAudits(consentId)).toHaveLength(1);
+  });
+
+  /** Makes every write to the audit ledger fail until the result is called. */
+  function takeLedgerDown(): () => void {
+    const { pool } = environment.services.database;
+    const query = pool.query.bind(pool) as (...input: unknown[]) => unknown;
+    const spy = vi
+      .spyOn(pool, "query")
+      .mockImplementation(((...input: unknown[]) =>
+        String(input[0]).includes("INSERT INTO control_plane_audit_events")
+          ? Promise.reject(new Error("audit ledger unavailable"))
+          : query(...input)) as never);
+    return () => spy.mockRestore();
+  }
+
+  async function whileLedgerIsDown<T>(operation: () => Promise<T>): Promise<T> {
+    const restore = takeLedgerDown();
+    try {
+      return await operation();
+    } finally {
+      restore();
+    }
+  }
+
+  function deleteAccountOf(as: OAuthTestUser): Promise<Response> {
+    return environment.app.fetch(
+      new Request(`${OAUTH_ISSUER}/auth/account`, {
+        method: "DELETE",
+        headers: { cookie: as.cookie, [AUTH_CSRF_HEADER]: as.csrfToken },
+      }),
+    );
+  }
+
+  describe("deleting an account with an event that was not copied", () => {
+    const suffix = `oauth-deletion-${crypto.randomUUID().slice(0, 8)}`;
+    let fixture: TenantFixture;
+    let user: OAuthTestUser;
+
+    beforeAll(async () => {
+      fixture = await seedTenantFixture(environment.databaseUrl, suffix);
+      user = { cookie: sessionCookie(fixture), csrfToken: fixture.csrfToken };
+      const client = await environment.registerClient({
+        name: "Deleted User Agent",
+        network: "203.0.113.7",
+      });
+      await whileLedgerIsDown(() => connect(client, user));
+    });
+
+    afterAll(() => purgeTenantFixture(environment.databaseUrl, suffix));
+
+    const deleteAccount = () => deleteAccountOf(user);
+
+    async function rows(sql: string): Promise<number> {
+      const { pool } = environment.services.database;
+      return (await pool.query(sql, [fixture.userId])).rows.length;
+    }
+    const events = () =>
+      rows("SELECT 1 FROM authfn_oauth_provider_events WHERE user_id = $1");
+    const audits = () =>
+      rows(`SELECT 1 FROM control_plane_audit_events
+             WHERE user_id = $1 AND event_type = 'oauth.consent.granted'`);
+
+    // Not read through the API: a signed-in request gives the user a personal
+    // workspace, and an account that owns one cannot be deleted.
+    const stored = async () => ({
+      users: await rows("SELECT 1 FROM authfn_users WHERE id = $1"),
+      sessions: await rows("SELECT 1 FROM authfn_sessions WHERE user_id = $1"),
+      consents: await rows(
+        "SELECT 1 FROM authfn_oauth_provider_consents WHERE user_id = $1",
+      ),
+      liveGrants: await rows(
+        `SELECT 1 FROM authfn_oauth_provider_grants
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+      ),
+      tokens: await rows(
+        "SELECT 1 FROM authfn_oauth_provider_tokens WHERE user_id = $1",
+      ),
+    });
+
+    it("refuses with 503 and deletes nothing while it cannot be copied", async () => {
+      const before = await stored();
+      expect(before).toEqual({
+        users: 1,
+        sessions: 1,
+        consents: 1,
+        liveGrants: 1,
+        tokens: 2,
+      });
+      expect(await events()).toBe(1);
+      const refused = await whileLedgerIsDown(deleteAccount);
+      expect(refused.status, await refused.clone().text()).toBe(503);
+      expect(await events()).toBe(1);
+      expect(await audits()).toBe(0);
+      expect(await stored()).toEqual(before);
+    });
+
+    it("copies it before it deletes the account", async () => {
+      const deleted = await deleteAccount();
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await audits()).toBe(1);
+      expect(await events()).toBe(0);
+      expect(await stored()).toEqual({
+        users: 0,
+        sessions: 0,
+        consents: 0,
+        liveGrants: 0,
+        tokens: 0,
+      });
+    });
+  });
+
+  describe("deleting an account with an event stored after the first copy", () => {
+    const suffixes: string[] = [];
+
+    afterAll(async () => {
+      for (const suffix of suffixes) {
+        await purgeTenantFixture(environment.databaseUrl, suffix);
+      }
+    });
+
+    /** A user with one connection, whose approval is already in the ledger. */
+    async function connectedUser() {
+      const suffix = `oauth-late-${crypto.randomUUID().slice(0, 8)}`;
+      suffixes.push(suffix);
+      const fixture = await seedTenantFixture(environment.databaseUrl, suffix);
+      const { userId, workspaceId } = fixture;
+      const user = { cookie: sessionCookie(fixture), csrfToken: fixture.csrfToken };
+      const client = await environment.registerClient({
+        name: "Late Event Agent",
+        network: "203.0.113.8",
+      });
+      let { refresh_token: token } = await connect(client, user);
+      const { pool } = environment.services.database;
+      return {
+        userId,
+        workspaceId,
+        client,
+        deleteAccount: () => deleteAccountOf(user),
+        refresh: () => refresh(client, token),
+        /** A refresh that hands out tokens and whose event is still waiting. */
+        async refreshUnrecorded() {
+          const response = await whileLedgerIsDown(() => refresh(client, token));
+          expect(response.status, await response.clone().text()).toBe(200);
+          token = ((await response.json()) as TokenPair).refresh_token;
+        },
+        async events() {
+          const stored = await pool.query(
+            "SELECT 1 FROM authfn_oauth_provider_events WHERE user_id = $1",
+            [userId],
+          );
+          return stored.rows.length;
+        },
+        async ledger() {
+          const written = await pool.query<{ row: unknown[] }>(
+            `SELECT jsonb_build_array(event_type, workspace_id, metadata->'scopes') AS row
+               FROM control_plane_audit_events
+              WHERE user_id = $1
+              ORDER BY occurred_at, event_type`,
+            [userId],
+          );
+          return written.rows.map(({ row }) => row);
+        },
+      };
+    }
+
+    /** Runs `step` in place of the deletion of the user row, after the first copy. */
+    async function atUserDeletion(
+      step: (remove: () => Promise<number>) => Promise<number>,
+      operation: () => Promise<Response>,
+    ): Promise<Response> {
+      const { adapter } = environment.services.database;
+      const remove = adapter.deleteMany.bind(adapter);
+      const spy = vi
+        .spyOn(adapter, "deleteMany")
+        .mockImplementation((query) =>
+          query.model === "users" ? step(() => remove(query)) : remove(query),
+        );
+      try {
+        return await operation();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    const scopes = ["skills:read"];
+
+    it("records it once, also when the deletion is repeated after an error", async () => {
+      const user = await connectedUser();
+      const { pool } = environment.services.database;
+      const session = await pool.query<{ row: unknown }>(
+        "SELECT to_jsonb(s) AS row FROM authfn_sessions s WHERE user_id = $1",
+        [user.userId],
+      );
+      const failed = await atUserDeletion(async () => {
+        await user.refreshUnrecorded();
+        throw new Error("database unavailable");
+      }, user.deleteAccount);
+      expect(failed.status).toBe(500);
+      expect(await user.events()).toBe(1);
+
+      // The failed deletion ended the session, so the user signs in again.
+      await pool.query(
+        `INSERT INTO authfn_sessions
+         SELECT * FROM jsonb_populate_record(NULL::authfn_sessions, $1)`,
+        [session.rows[0]?.row],
+      );
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        return remove();
+      }, user.deleteAccount);
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+
+      // The last row has its scopes, so nothing was erased before it was written.
+      // Its user had left every workspace by then.
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
+      expect(await user.events()).toBe(0);
+    });
+
+    it("records it when the deletion reports an error although the user is gone", async () => {
+      const user = await connectedUser();
+      const failed = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        await remove();
+        throw new Error("connection lost");
+      }, user.deleteAccount);
+      expect(failed.status).toBe(500);
+      expect((await user.deleteAccount()).status).toBe(401);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
+      expect(await user.events()).toBe(0);
+    });
+
+    it("keeps it for a later copy when it cannot be recorded", async () => {
+      const user = await connectedUser();
+      let restore: (() => void) | undefined;
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        // A disconnect that stopped before it revoked the tokens.
+        await environment.services.database.pool.query(
+          `INSERT INTO authfn_oauth_provider_events
+             (id, kind, user_id, client_id, resource, witness_model, witness_id,
+              witness_field, claim_id, occurred_at, committed_at, created_at)
+           SELECT 'oev_' || id, 'oauth.consent.revoked', user_id, client_id, resource,
+                  '', '', 'writer', id, now(), now(), now()
+             FROM authfn_oauth_provider_grants WHERE user_id = $1`,
+          [user.userId],
+        );
+        restore = takeLedgerDown();
+        return remove();
+      }, user.deleteAccount).finally(() => restore?.());
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await user.events()).toBe(2);
+      expect(await user.ledger()).toHaveLength(1);
+
+      // Any OAuth request copies the events that are waiting.
+      expect((await user.refresh()).status).toBe(400);
+      expect(await user.events()).toBe(0);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+        ["oauth.consent.revoked", null, null],
+      ]);
+    });
+
+    it("records it when a refused refresh erases the deleted user first", async () => {
+      const user = await connectedUser();
+      const { adapter } = environment.services.database;
+      const create = adapter.create.bind(adapter);
+      const deleted = await atUserDeletion(async (remove) => {
+        await user.refreshUnrecorded();
+        let removed: number | undefined;
+        const spy = vi.spyOn(adapter, "create").mockImplementation((async (
+          query: Parameters<typeof create>[0],
+        ) => {
+          removed ??= await remove();
+          return create(query);
+        }) as typeof adapter.create);
+        const refused = await user.refresh().finally(() => spy.mockRestore());
+        expect(refused.status).toBe(400);
+        expect(await user.events()).toBe(0);
+        return removed ?? 0;
+      }, user.deleteAccount);
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      expect(await user.ledger()).toEqual([
+        ["oauth.consent.granted", user.workspaceId, scopes],
+        ["oauth.refresh.rotated", null, scopes],
+      ]);
+    });
+  });
+
+  it("ends a connection whose approval stopped before its code was stored", async () => {
+    const client = await environment.registerClient({
+      name: "Half-approved Agent",
+      network: "203.0.113.7",
+    });
+    await environment.authorize(client, "skills:read");
+    const { pool } = environment.services.database;
+    for (const table of ["consents", "codes"]) {
+      await pool.query(
+        `DELETE FROM authfn_oauth_provider_${table} WHERE user_id = $1 AND client_id = $2`,
+        [environment.fixture.userId, client.clientId],
+      );
+    }
+
+    const { consentId } = await consentFor(client);
+    expect((await revoke(consentId)).status).toBe(204);
+    expect((await list()).map((entry) => entry.consentId)).not.toContain(consentId);
+    expect(await liveGrants(client)).toBe(0);
+  });
+
+  it("dates a connection by the last token that was issued", async () => {
+    const client = await environment.registerClient({
+      name: "Failed Refresh Agent",
+      network: "203.0.113.7",
+    });
+    const tokens = await connect(client);
+    const issued = (await consentFor(client)).lastTokenIssuedAt;
+    expect(issued).not.toBeNull();
+    const grant = await verifyTestAccessToken(environment, tokens.access_token);
+    // What a refresh leaves behind when it fails before it claims its token.
+    const staged = await environment.services.database.pool.query(
+      `INSERT INTO authfn_oauth_provider_tokens
+         (id, token_hash, kind, grant_id, client_id, user_id, resource, scopes,
+          expires_at, source_id, issuing_claim_id, created_at)
+       SELECT id || '_staged', token_hash || '_staged', kind, grant_id, client_id,
+              user_id, resource, scopes, expires_at, source_id, 'unclaimed',
+              created_at + interval '1 minute'
+         FROM authfn_oauth_provider_tokens
+        WHERE grant_id = $1 AND kind = 'access'`,
+      [grant?.grantId],
+    );
+    expect(staged.rowCount).toBe(1);
+    expect((await consentFor(client)).lastTokenIssuedAt).toBe(issued);
+  });
+
+  it("revokes tokens minted by a refresh that races the revocation", async () => {
     const client = await environment.registerClient({ name: "In-flight Agent" });
     const tokens = await connect(client);
     const consent = await consentFor(client);
-    const blocker = await environment.services.database.pool.connect();
-    try {
-      // Hold the refresh token row so the refresh stops after taking its
-      // consent share lock, which is what an in-flight rotation looks like.
-      await blocker.query("BEGIN");
-      await blocker.query(
-        `SELECT id FROM authfn_oauth_refresh_tokens
-          WHERE user_id = $1 AND client_id = $2
-          FOR UPDATE`,
-        [environment.fixture.userId, client.clientId],
-      );
-      const rotation = refresh(client, tokens.refresh_token);
-      await waitForLockWaiters(blocker, 1);
-      const revocation = revoke(consent.consentId);
-      await waitForLockWaiters(blocker, 2);
-      await blocker.query("ROLLBACK");
 
-      const rotated = await rotation;
-      expect(rotated.status).toBe(200);
+    const [rotated, revocation] = await Promise.all([
+      refresh(client, tokens.refresh_token),
+      revoke(consent.consentId),
+    ]);
+    expect(revocation.status).toBe(204);
+    // Whichever side wins, nothing the client holds works afterwards.
+    if (rotated.status === 200) {
       const minted = (await rotated.json()) as TokenPair;
-      expect((await revocation).status).toBe(204);
-
       await expect(
         verifyTestAccessToken(environment, minted.access_token),
-      ).rejects.toMatchObject({ code: "invalid_grant", status: 401 });
+      ).resolves.toBeNull();
       expect((await refresh(client, minted.refresh_token)).status).toBe(400);
-    } finally {
-      await blocker.query("ROLLBACK").catch(() => undefined);
-      blocker.release();
+    } else {
+      expect(rotated.status).toBe(400);
     }
+    expect(await liveGrants(client)).toBe(0);
   });
 
   it("completes a consent revoke racing the client's own RFC 7009 revoke", async () => {
     const client = await environment.registerClient({ name: "Self-revoking Agent" });
-    const first = await connect(client);
-    const rotated = await refresh(client, first.refresh_token);
-    expect(rotated.status).toBe(200);
-    const current = (await rotated.json()) as TokenPair;
+    const tokens = await connect(client);
     const consent = await consentFor(client);
-    const blocker = await environment.services.database.pool.connect();
-    try {
-      // Hold the current refresh token so /oauth/revoke queues on it first.
-      // Without a shared consent lock order, the consent sweep then locks the
-      // consumed parent and waits on this row while the family revoke waits on
-      // the parent, and Postgres aborts one side with a deadlock.
-      await blocker.query("BEGIN");
-      await blocker.query(
-        `SELECT id FROM authfn_oauth_refresh_tokens
-          WHERE user_id = $1 AND client_id = $2 AND consumed_at IS NULL
-          FOR UPDATE`,
-        [environment.fixture.userId, client.clientId],
-      );
-      const clientRevocation = environment.app.fetch(
+
+    const [clientRevocation, consentRevocation] = await Promise.all([
+      environment.app.fetch(
         new Request(
           `${OAUTH_ISSUER}/auth/oauth/revoke`,
           oauthForm({
             client_id: client.clientId,
-            token: current.refresh_token,
+            token: tokens.refresh_token,
             token_type_hint: "refresh_token",
           }),
         ),
-      );
-      await waitForLockWaiters(blocker, 1);
-      const consentRevocation = revoke(consent.consentId);
-      await waitForLockWaiters(blocker, 2);
-      await blocker.query("ROLLBACK");
-
-      expect((await clientRevocation).status).toBe(200);
-      expect((await consentRevocation).status).toBe(204);
-      expect(await consentRevokedAt(consent.consentId)).toBeInstanceOf(Date);
-      expect(await revocationAudits(consent.consentId)).toHaveLength(1);
-      const live = await environment.services.database.pool.query<{
-        live: string;
-      }>(
-        `SELECT (SELECT count(*) FROM authfn_oauth_refresh_tokens
-                  WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL)
-              + (SELECT count(*) FROM authfn_oauth_access_tokens
-                  WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL)
-                AS live`,
-        [environment.fixture.userId, client.clientId],
-      );
-      expect(Number(live.rows[0]?.live)).toBe(0);
-    } finally {
-      await blocker.query("ROLLBACK").catch(() => undefined);
-      blocker.release();
-    }
+      ),
+      revoke(consent.consentId),
+    ]);
+    expect(clientRevocation.status).toBe(200);
+    expect(consentRevocation.status).toBe(204);
+    expect(await liveGrants(client)).toBe(0);
+    expect(await revocationAudits(consent.consentId)).toHaveLength(1);
   });
 });

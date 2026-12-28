@@ -1,11 +1,11 @@
-import {
-  bearerChallengeResponse,
-  createMcpAuthorizationServerMetadata,
-  createProtectedResourceMetadata,
-  protectedResourceMetadataUrl,
-} from "@mcpfn/auth";
-import { isOAuthScope, OAUTH_SCOPES, type OAuthRuntime } from "./config.js";
-import { noStoreHeaders } from "./errors.js";
+import { createMcpAuthorizationServerMetadata } from "@mcpfn/auth";
+import { OAUTH_SCOPES, type OAuthRuntime } from "./config.js";
+
+export {
+  metadataResponse,
+  protectedResourceChallenge,
+  protectedResourceMetadata,
+} from "@skillplane/auth";
 
 export function authorizationServerMetadata(
   runtime: Pick<OAuthRuntime, "issuer" | "resource">,
@@ -24,48 +24,4 @@ export function authorizationServerMetadata(
       revocation_endpoint_auth_methods_supported: ["none"],
     },
   });
-}
-
-export function protectedResourceMetadata(
-  runtime: Pick<OAuthRuntime, "issuer" | "resource">,
-): ReturnType<typeof createProtectedResourceMetadata> {
-  return createProtectedResourceMetadata({
-    resource: runtime.resource,
-    authorizationServers: [runtime.issuer],
-    scopesSupported: [...OAUTH_SCOPES],
-    resourceName: "Skillplane MCP",
-  });
-}
-
-export function metadataResponse(value: object): Response {
-  return new Response(JSON.stringify(value), {
-    status: 200,
-    headers: noStoreHeaders({
-      "content-type": "application/json",
-      "access-control-allow-origin": "*",
-    }),
-  });
-}
-
-export function protectedResourceChallenge(
-  runtime: Pick<OAuthRuntime, "resource">,
-  options: {
-    readonly error?: "invalid_token" | "insufficient_scope";
-    readonly scopes?: readonly string[];
-  } = {},
-): string {
-  const scopes = options.scopes?.filter(isOAuthScope) ?? [];
-  const response = bearerChallengeResponse(
-    options.error === "insufficient_scope" ? 403 : 401,
-    protectedResourceMetadataUrl(runtime.resource),
-    {
-      error: options.error ?? "invalid_token",
-      description:
-        options.error === "insufficient_scope"
-          ? "The Bearer credential lacks required scopes"
-          : "A valid Bearer access token is required",
-      ...(scopes.length > 0 ? { scope: scopes.join(" ") } : {}),
-    },
-  );
-  return response.headers.get("www-authenticate") ?? "Bearer";
 }

@@ -1,17 +1,18 @@
 {
-  "authfn": "0.11.0",
+  "authfn": "0.13.1",
   "plugins": {
-    "@authfn/api-keys": "0.3.3",
+    "@authfn/api-keys": "0.3.4",
     "@authfn/email-otp": "0.2.2",
-    "@authfn/multi-region": "0.3.0",
-    "@skillplane/authfn-mcp-oauth": "0.0.0"
+    "@authfn/multi-region": "0.4.0",
+    "@authfn/oauth-provider": "0.7.0"
   },
   "pluginNames": [
     "emailOtp",
     "apiKey",
-    "skillplaneMcpOAuth",
+    "oauthProvider",
+    "skillplaneOAuthConsent",
     "multiRegion"
   ],
-  "schemaVersion": 3,
-  "sha256": "10c24382de48a56f4027652226595c0976715981426e877d0afd94d037abf5a3"
+  "schemaVersion": 4,
+  "sha256": "559b70e7bc6588d978d4fd227aafe4eee1a6bb07f2de1c0b06184b9aa1733467"
 }

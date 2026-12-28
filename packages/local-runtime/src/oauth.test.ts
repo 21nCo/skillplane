@@ -586,6 +586,42 @@ test("a lease that ran out but was not taken still stores the new key", async ()
   expect(context.renewals).toHaveBeenCalledTimes(1);
 });
 
+test("sign-out ends a sign-in whose client the server no longer knows", async () => {
+  const { profiles, browser, secrets } = fixture();
+  await login(profiles, "work", browser);
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ error: "invalid_client" }, { status: 401 })),
+  );
+  expect(await logout(profiles, "work")).toEqual({ alias: "work", revoked: true });
+  expect(secrets.size).toBe(0);
+  expect(profiles.list()).toEqual([]);
+});
+
+test("sign-out keeps the sign-in after any other refusal", async () => {
+  const { profiles, browser, secrets } = fixture();
+  await login(profiles, "work", browser);
+  const stored = [...secrets];
+  const unknown = { error: "invalid_client" };
+  for (const answer of [
+    () => Response.json({ error: "invalid_request" }, { status: 400 }),
+    () => Response.json({ error: "invalid_client_metadata" }, { status: 400 }),
+    () => Response.json({ error: "temporarily_unavailable" }, { status: 429 }),
+    () => new Response("invalid_client", { status: 401 }),
+    () => Response.json(unknown, { status: 503 }),
+  ]) {
+    vi.stubGlobal("fetch", () => Promise.resolve(answer()));
+    await expect(logout(profiles, "work")).rejects.toMatchObject({
+      code: "LOGOUT_FAILED",
+    });
+  }
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")));
+  await expect(logout(profiles, "work")).rejects.toMatchObject({
+    code: "REQUEST_FAILED",
+  });
+  expect([...secrets]).toEqual(stored);
+  expect(profiles.get("work", endpoint).auth).toBe("oauth");
+});
+
 test("sign-in and sign-out errors say what happened and what to do", async () => {
   const { profiles, browser, grants, secrets } = fixture();
   grants.deny = true;
