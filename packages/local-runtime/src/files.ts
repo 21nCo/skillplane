@@ -1,6 +1,7 @@
 import {
   constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -11,6 +12,7 @@ import {
   renameSync,
   readdirSync,
   rmSync,
+  type BigIntStats,
 } from "node:fs";
 import { dirname, resolve, parse, join, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -133,10 +135,54 @@ export function syncDirectory(path: string): void {
     closeSync(fd);
   }
 }
+export interface FileIdentity {
+  dev: string;
+  ino: string;
+}
+export interface FileRevision extends FileIdentity {
+  ctimeNs: string;
+  mtimeNs: string;
+  size: string;
+}
+export function fileRevision(stat: BigIntStats): FileRevision {
+  return {
+    dev: String(stat.dev),
+    ino: String(stat.ino),
+    ctimeNs: String(stat.ctimeNs),
+    mtimeNs: String(stat.mtimeNs),
+    size: String(stat.size),
+  };
+}
+export function sameFile(a: FileIdentity | null, b: FileIdentity | null): boolean {
+  return a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
+}
+export function sameFileRevision(a: FileRevision, b: FileRevision | null | undefined): boolean {
+  return (
+    b != null &&
+    sameFile(a, b) &&
+    a.ctimeNs === b.ctimeNs &&
+    a.mtimeNs === b.mtimeNs &&
+    a.size === b.size
+  );
+}
+export interface StagedFile {
+  file: FileIdentity;
+  digest: string;
+  linked?: FileRevision & { birthtimeNs: string; links: string };
+}
+export function linkedRevision(stat: BigIntStats): NonNullable<StagedFile["linked"]> {
+  return {
+    ...fileRevision(stat),
+    birthtimeNs: String(stat.birthtimeNs),
+    links: String(stat.nlink),
+  };
+}
+
 export interface AtomicWriteTemp {
   path: string;
   /** True once exclusive creation succeeds, until the rename consumes it. */
   pending: boolean;
+  staged?: StagedFile;
 }
 
 export interface GuardedWrite {
@@ -145,12 +191,15 @@ export interface GuardedWrite {
   check: () => void;
 }
 
-/** A rename of two names for the same inode returns without consuming the source. */
-export function renameConsumed(temp: string): boolean {
+/** A rename of two names for the same inode can leave the source in place. */
+export function renameSource(temp: string, file?: FileIdentity): BigIntStats | undefined {
   try {
-    return !lstatSync(temp, { throwIfNoEntry: false });
+    const stat = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
+    return stat && (!file || (stat.isFile() && sameFile(fileRevision(stat), file)))
+      ? stat
+      : undefined;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return true;
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
     throw error;
   }
 }
@@ -183,6 +232,9 @@ export function writeAtomic(
     throw new RuntimeError("UNSAFE_FILE");
   const temp = guard?.temp.path ?? join(parent, `.skillplane-write-${randomUUID()}`);
   guard?.check();
+  let staged: FileIdentity | undefined;
+  let linked: FileRevision | undefined;
+  let pending = false;
   try {
     const fd = openSync(
       temp,
@@ -190,7 +242,12 @@ export function writeAtomic(
       0o600,
     );
     try {
-      if (guard) guard.temp.pending = true;
+      staged = fileRevision(fstatSync(fd, { bigint: true }));
+      pending = true;
+      if (guard) {
+        guard.temp.pending = true;
+        guard.temp.staged = { file: staged, digest: `sha256:${hash(data)}` };
+      }
       writeFileSync(fd, data);
       fsyncSync(fd);
     } finally {
@@ -198,14 +255,25 @@ export function writeAtomic(
     }
     guard?.check();
     renameSync(temp, path);
-    if (!renameConsumed(temp)) throw new RuntimeError("UNSAFE_FILE");
+    const source = renameSource(temp, staged);
+    if (source) {
+      guard?.check();
+      linked = fileRevision(source);
+      if (guard?.temp.staged) guard.temp.staged.linked = linkedRevision(source);
+      throw new RuntimeError("UNSAFE_FILE");
+    }
+    pending = false;
     if (guard) guard.temp.pending = false;
     afterFileReplacement(path, () => {
       syncDirectory(parent);
       guard?.check();
     });
   } finally {
-    if (!guard) rmSync(temp, { force: true });
+    if (!guard && pending && staged) {
+      const source = renameSource(temp, staged);
+      if (source && (!linked || sameFileRevision(fileRevision(source), linked)))
+        rmSync(temp, { force: true });
+    }
   }
 }
 export function inventory(root: string): Record<string, string> {
