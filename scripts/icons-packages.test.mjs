@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compile, parse } from "svelte/compiler";
 import ts from "typescript";
+// Runs the repository's icon checks with this file: the module-reference scan,
+// which rejects computed imports, and the check that IconFn output is current.
+import "./icons-complete.test.mjs";
 
 const root = new URL("../", import.meta.url);
 const components = [
@@ -31,7 +33,7 @@ const migratedSources = [
 
 // TypeScript's import scanner reads the scripts as written, so type-only imports
 // count, and the compiled component, so imports in template expressions count too.
-// Computed specifiers are rejected for every source in icons-complete.test.mjs.
+// The imported checks reject dynamic imports whose specifier is not a literal.
 function phosphorImports(path, source) {
   const { instance, module } = parse(source, { filename: path, modern: true });
   const code = [instance, module]
@@ -75,14 +77,4 @@ test("the import check covers scripts and template expressions", () => {
   {#await import("./unrelated")}{/await}
   {#await import(\`./unrelated\`)}{/await}`;
   assert.deepEqual(phosphorImports("Example.svelte", unrelated), []);
-});
-
-test("the IconFn sprite and generated sources are current", () => {
-  const result = spawnSync(
-    process.execPath,
-    ["node_modules/@iconfn/cli/dist/cli.js", "generate", "--check"],
-    { cwd: root, encoding: "utf8", timeout: 30_000 },
-  );
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 });
