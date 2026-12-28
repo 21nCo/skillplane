@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { CaretDownIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
+  import { ICON_SIZES } from "../theme.js";
   import type { HTMLSelectAttributes } from "svelte/elements";
 
   export interface SelectOption {
@@ -48,7 +49,7 @@
       <option value={option.value} disabled={option.disabled}>{option.label}</option>
     {/each}
   </select>
-  <CaretDownIcon size={14} weight="bold" aria-hidden="true" />
+  <Icon name="ph-caret-down-bold" size={ICON_SIZES.sm} aria-hidden="true" />
 </div>
 {#if error}<p id={errorId} class="error" role="alert">{error}</p>{/if}
 

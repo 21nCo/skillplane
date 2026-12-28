@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FolderOpenIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   let {
@@ -21,7 +21,7 @@
 
 <section class:compact role="status" aria-labelledby={titleId}>
   <div class="icon" aria-hidden="true">
-    {#if icon}{@render icon()}{:else}<FolderOpenIcon weight="duotone" />{/if}
+    {#if icon}{@render icon()}{:else}<Icon name="ph-folder-open-duotone" />{/if}
   </div>
   <h2 id={titleId}>{title}</h2>
   <p>{description}</p>

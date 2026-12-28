@@ -1,12 +1,5 @@
 <script lang="ts">
-  import {
-    ArchiveIcon,
-    DotsThreeIcon,
-    FolderOpenIcon,
-    GearIcon,
-    PlusIcon,
-    ShieldCheckIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import Badge from "../components/Badge.svelte";
   import BrandMark from "../components/BrandMark.svelte";
   import Button from "../components/Button.svelte";
@@ -25,6 +18,7 @@
   import Toast from "../components/Toast.svelte";
   import {
     DENSITIES,
+    ICON_SIZES,
     THEMES,
     applyAppearance,
     type Density,
@@ -104,7 +98,7 @@
       group: "Actions",
       keywords: ["new", "bundle"],
       shortcut: "C S",
-      icon: PlusIcon,
+      icon: "ph-plus",
       run: () => {
         dialogOpen = true;
       },
@@ -113,7 +107,7 @@
       id: "settings",
       label: "Open workspace settings",
       group: "Navigate",
-      icon: GearIcon,
+      icon: "ph-gear",
       run: () => {
         toastVisible = true;
       },
@@ -122,7 +116,7 @@
       id: "rotate",
       label: "Rotate agent credential",
       group: "Security",
-      icon: ShieldCheckIcon,
+      icon: "ph-shield-check",
       disabledReason: "Owner permission required",
       run: () => undefined,
     },
@@ -190,7 +184,7 @@
     </div>
     <div class="intro-actions">
       <Button variant="primary" onclick={() => (dialogOpen = true)}>
-        {#snippet leading()}<PlusIcon size={16} weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-plus-bold" size={ICON_SIZES.md} />{/snippet}
         New skill
       </Button>
       <Dropdown
@@ -204,7 +198,7 @@
         }}
       />
       <IconButton label="More options" variant="secondary">
-        <DotsThreeIcon weight="bold" />
+        <Icon name="ph-dots-three-bold" />
       </IconButton>
     </div>
   </section>
@@ -278,7 +272,7 @@
       onSort={() => (toastVisible = true)}
     >
       {#snippet rowActions()}
-        <IconButton label="Open row actions"><DotsThreeIcon weight="bold" /></IconButton
+        <IconButton label="Open row actions"><Icon name="ph-dots-three-bold" /></IconButton
         >
       {/snippet}
     </DataTable>
@@ -314,7 +308,7 @@
         title="No contexts yet"
         description="Create a context to retain project-specific knowledge without changing the base skill."
       >
-        {#snippet icon()}<FolderOpenIcon weight="duotone" />{/snippet}
+        {#snippet icon()}<Icon name="ph-folder-open-duotone" />{/snippet}
         {#snippet action()}<Button size="sm" variant="secondary">Create context</Button
           >{/snippet}
       </EmptyState>
@@ -385,7 +379,7 @@
       >Keep active</Button
     >
     <Button variant="danger" onclick={() => (destructiveOpen = false)}>
-      {#snippet leading()}<ArchiveIcon size={16} />{/snippet}
+      {#snippet leading()}<Icon name="ph-archive" size={ICON_SIZES.md} />{/snippet}
       Archive skill
     </Button>
   {/snippet}

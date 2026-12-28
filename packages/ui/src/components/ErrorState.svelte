@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ArrowClockwiseIcon, WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
+  import { ICON_SIZES } from "../theme.js";
   import Button from "./Button.svelte";
 
   let {
@@ -18,7 +19,7 @@
 </script>
 
 <section role="alert">
-  <WarningCircleIcon class="icon" weight="duotone" aria-hidden="true" />
+  <Icon name="ph-warning-circle-duotone" class="icon" aria-hidden="true" />
   <div>
     <svelte:element this={headingLevel === 1 ? "h1" : "h2"}>{title}</svelte:element>
     <p>{description}</p>
@@ -26,7 +27,7 @@
     {#if retry}
       <div class="action">
         <Button size="sm" variant="secondary" onclick={retry}>
-          {#snippet leading()}<ArrowClockwiseIcon size={14} weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-arrow-clockwise-bold" size={ICON_SIZES.sm} />{/snippet}
           Retry
         </Button>
       </div>

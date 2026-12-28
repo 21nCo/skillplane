@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { XIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { tick, type Snippet } from "svelte";
   import IconButton from "./IconButton.svelte";
 
@@ -71,7 +71,7 @@
         {#if description}<p id={descriptionId}>{description}</p>{/if}
       </div>
       <IconButton label={closeLabel} onclick={requestClose}>
-        <XIcon weight="bold" />
+        <Icon name="ph-x-bold" />
       </IconButton>
     </header>
     {#if children}<div class="body">{@render children()}</div>{/if}
