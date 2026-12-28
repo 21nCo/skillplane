@@ -37,7 +37,9 @@ function run(specifications, extraArguments) {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },

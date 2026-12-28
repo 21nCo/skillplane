@@ -36,7 +36,9 @@ if (focusedSpec) {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },
@@ -87,7 +89,9 @@ for (const spec of focusedSpecs.values()) {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },

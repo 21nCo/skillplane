@@ -29,7 +29,9 @@ if (filters.length === 1 && filters[0] === "skill-pages") {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },
@@ -56,7 +58,9 @@ if (filters.length === 1 && filters[0] === "amendment-review") {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },
@@ -82,7 +86,9 @@ if (filters.length === 1 && filters[0] === "analytics-audit") {
       env: {
         ...process.env,
         NODE_OPTIONS: viteNodeOptions(
-          [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" "),
+          [process.env.NODE_OPTIONS, "--conditions=development"]
+            .filter(Boolean)
+            .join(" "),
         ),
       },
     },
