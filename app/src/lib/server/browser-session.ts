@@ -33,16 +33,23 @@ export async function loadBrowserSession({
   const cookie = request.headers.get("cookie");
   if (cookie) headers.set("cookie", cookie);
 
+  const bindings =
+    platform && hasWorkerDatabaseBinding(platform.env)
+      ? runtimeBindings(platform)
+      : undefined;
+  if (bindings) {
+    // The internal session check gets the visitor's address.
+    const address = request.headers.get("cf-connecting-ip")?.trim();
+    if (address) headers.set("cf-connecting-ip", address);
+  }
+
   const authRequest = new Request(new URL("/auth/session", url), {
     method: "GET",
     headers,
   });
-  const workerBindings = platform?.env;
-  const hasDatabaseBinding = hasWorkerDatabaseBinding(workerBindings);
-  const response =
-    hasDatabaseBinding && platform
-      ? await api.fetch(authRequest, runtimeBindings(platform))
-      : await globalThis.fetch(authRequest);
+  const response = bindings
+    ? await api.fetch(authRequest, bindings)
+    : await globalThis.fetch(authRequest);
 
   if (!response.ok) {
     error(503, {
