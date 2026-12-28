@@ -5,18 +5,21 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { constants } from "node:os";
 import { dirname, resolve } from "node:path";
+import { isatty } from "node:tty";
 import { pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
 import { viteNodeOptions } from "./lib/vite-node-options.mjs";
 
 function startVite(vite) {
   const hasProcessGroup = process.platform !== "win32";
+  // A detached session can read the terminal even while its launcher is a background job.
+  const stdin = hasProcessGroup && isatty(0) ? "ignore" : "inherit";
   const child = fork(vite, process.argv.slice(2), {
     env: { ...process.env, NODE_OPTIONS: viteNodeOptions(process.env.NODE_OPTIONS) },
     execArgv: ["--import", import.meta.url],
     // A signal to the launcher's process group reaches Vite only through this relay.
     detached: hasProcessGroup,
-    stdio: ["inherit", "inherit", "inherit", "ipc"],
+    stdio: [stdin, "inherit", "inherit", "ipc"],
   });
 
   for (const signal of ["SIGINT", "SIGTERM"]) {

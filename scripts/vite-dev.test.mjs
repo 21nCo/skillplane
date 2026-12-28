@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -113,6 +113,27 @@ test("runs workbench Vite in the Playwright-managed process", (t) => {
   assert.ifError(result.error);
   assert.equal(result.status, 23, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { pid: result.pid, args, options });
+});
+
+test("starts the inspector only in the Vite process for the app dev command", (t) => {
+  const fixture = viteFixture(t, 'console.log(require("node:inspector").url());');
+  const { scripts } = JSON.parse(
+    readFileSync(new URL("../app/package.json", import.meta.url), "utf8"),
+  );
+  const [, ...args] = scripts.dev.split(" && ").at(-1).split(" ");
+  const starterIndex = args.indexOf("../scripts/vite-dev.mjs");
+  assert.notEqual(starterIndex, -1);
+  args[starterIndex] = starter;
+  const result = spawnSync(process.execPath, args, {
+    ...fixture,
+    env: { ...fixture.env, NODE_OPTIONS: "--inspect=127.0.0.1:0" },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout.trim(), /^ws:\/\/127\.0\.0\.1:/u);
+  assert.equal(result.stderr.match(/Debugger listening/g)?.length, 1, result.stderr);
 });
 
 test(
