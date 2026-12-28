@@ -73,18 +73,24 @@ function guardSuspendedVite(pid) {
     stdio: ["pipe", "ignore", "ignore"],
   });
   guard.on("error", (error) => console.error(error.message));
-  return guard;
+  // Never kill a guard that did not start: Node would signal this process's own group.
+  return guard.pid === undefined ? undefined : guard;
 }
 
 function superviseVite({ vite, args, nodeOptions, interactive }) {
   // This process stays runnable while the shell's job and Vite are both stopped.
   const child = forkVite(vite, args, nodeOptions, interactive);
   const signalGroup = (signal) => {
-    if (child.pid === undefined || child.exitCode !== null || child.signalCode) return;
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode) {
+      return false;
+    }
     try {
       process.kill(-child.pid, signal);
+      return true;
     } catch (error) {
-      if (error.code !== "ESRCH") throw error;
+      // macOS reports EPERM for a group whose exited leader is not reaped yet.
+      if (error.code !== "ESRCH" && error.code !== "EPERM") throw error;
+      return false;
     }
   };
   let suspended = false;
@@ -93,6 +99,14 @@ function superviseVite({ vite, args, nodeOptions, interactive }) {
   const releaseGuard = () => {
     guard?.kill("SIGKILL");
     guard = undefined;
+  };
+  const suspend = () => {
+    if (child.pid === undefined) return;
+    guard ??= guardSuspendedVite(child.pid);
+    // Without the guard, a stopped Vite could outlive this process.
+    suspended = guard !== undefined && signalGroup("SIGSTOP");
+    if (suspended) sendIfConnected(process, "stopped");
+    else releaseGuard();
   };
   const stop = (signal) => {
     if (!stopping) {
@@ -111,11 +125,13 @@ function superviseVite({ vite, args, nodeOptions, interactive }) {
   process.on("message", (signal) => {
     if (signal === "SIGSTOP" || signal === "SIGCONT") {
       if (stopping) return;
-      suspended = signal === "SIGSTOP";
-      if (suspended && child.pid !== undefined) guard ??= guardSuspendedVite(child.pid);
+      if (signal === "SIGSTOP") {
+        suspend();
+        return;
+      }
+      suspended = false;
       signalGroup(signal);
-      if (suspended) sendIfConnected(process, "stopped");
-      else releaseGuard();
+      releaseGuard();
     } else {
       stop(signal);
     }

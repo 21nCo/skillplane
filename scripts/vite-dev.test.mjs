@@ -343,6 +343,12 @@ test(
       assert.equal(await stopped, "stopped");
     } finally {
       launcher.kill("SIGCONT");
+      try {
+        // Without its supervisor, a Vite that stayed suspended gets no relayed signal.
+        process.kill(vitePid, "SIGKILL");
+      } catch (error) {
+        assert.equal(error.code, "ESRCH");
+      }
     }
     assert.deepEqual(await exited, [128 + constants.signals.SIGKILL, null]);
   },
