@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluateAmendmentPolicy, parseAmendmentPolicy } from "./amendment-policy.js";
+import { explainAmendmentDecision } from "./amendment-policy.js";
+
 import type { ServicePrincipal, UserPrincipal } from "./principal.js";
 
 const service: ServicePrincipal = {
@@ -93,5 +95,109 @@ describe("amendment policy matrix", () => {
         ...override,
       }),
     ).toMatchObject({ outcome: "review_required", reason });
+  });
+});
+
+describe("workspace publishing explanation", () => {
+  const now = new Date("2026-12-29T23:59:58Z");
+  const workspaceRule = {
+    credentialIds: [service.servicePrincipalId],
+    maxBump: "patch" as const,
+    dailyLimit: 5,
+    newSkillPolicy: { mode: "review_required" as const },
+  };
+  const input = {
+    policy,
+    principal: service,
+    proposedBump: "patch" as const,
+    sourceContextId: "context:repo",
+    dailyPublicationCounts: new Map<number, number>(),
+    workspaceRule,
+    now,
+  };
+
+  it("explains workspace refusals while retaining the published decision fields", () => {
+    expect(explainAmendmentDecision({ ...input, proposedBump: "minor" })).toEqual({
+      decision: {
+        outcome: "review_required",
+        reason: "bump_exceeds_limit",
+        matchedRule: null,
+      },
+      detail: {
+        rule: { source: "workspace", index: null },
+        maxBump: "patch",
+        limit: null,
+      },
+    });
+    expect(
+      explainAmendmentDecision({
+        ...input,
+        workspaceRule: { ...workspaceRule, credentialIds: ["test-other-key"] },
+      }).detail.rule,
+    ).toEqual({ source: "workspace", index: null });
+  });
+
+  it("uses written positions and reports the tighter remaining quota after publication", () => {
+    if (policy.mode !== "trusted_auto_publish")
+      throw new Error("Expected trusted policy fixture");
+    const [rule] = policy.rules;
+    if (!rule) throw new Error("Expected a rule in the policy fixture");
+    const result = explainAmendmentDecision({
+      ...input,
+      policy: {
+        mode: "trusted_auto_publish",
+        rules: [{ ...rule, credentialId: "test-other-key" }, rule],
+      },
+      workspaceDailyCount: 4,
+    });
+    expect(result).toEqual({
+      decision: {
+        outcome: "auto_publish",
+        reason: "trusted_rule_matched",
+        matchedRule: 1,
+      },
+      detail: {
+        rule: { source: "skill", index: 1 },
+        maxBump: "minor",
+        limit: {
+          scope: "workspace",
+          used: 5,
+          allowed: 5,
+          resetsAt: "2026-12-30T00:00:00.000Z",
+        },
+      },
+    });
+    expect(
+      explainAmendmentDecision({
+        ...input,
+        workspaceDailyCount: 3,
+      }).detail.limit?.scope,
+    ).toBe("skill");
+  });
+
+  it("reports the skill limit when both applicable limits are exhausted", () => {
+    expect(
+      explainAmendmentDecision({
+        ...input,
+        dailyPublicationCounts: new Map([[0, 2]]),
+        workspaceDailyCount: 5,
+      }),
+    ).toEqual({
+      decision: {
+        outcome: "review_required",
+        reason: "daily_limit_reached",
+        matchedRule: null,
+      },
+      detail: {
+        rule: { source: "skill", index: 0 },
+        maxBump: "minor",
+        limit: {
+          scope: "skill",
+          used: 2,
+          allowed: 2,
+          resetsAt: "2026-12-30T00:00:00.000Z",
+        },
+      },
+    });
   });
 });

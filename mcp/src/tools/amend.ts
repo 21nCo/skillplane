@@ -1,10 +1,30 @@
-import type { SkillAmendInput, SkillAmendOutput } from "@skillplane/mcp-schema";
+import {
+  skillAmendInputSchema,
+  type SkillAmendInput,
+  type SkillAmendOutput,
+} from "@skillplane/mcp-schema";
+import { amendmentResultSummary } from "@skillplane/domain";
+import { collectMcpAmendmentFaults } from "../schema-issues.js";
 import { resolveSkill } from "./resolve.js";
 import {
   executeMutationTool,
+  errorResult,
+  mapMcpToolError,
   mutationAuditContext,
   type McpToolRuntime,
 } from "./shared.js";
+
+export function rejectInvalidSkillAmend(
+  runtime: Pick<McpToolRuntime, "requestId">,
+  args: Record<string, unknown>,
+) {
+  const parsed = skillAmendInputSchema.safeParse(args);
+  const faults = collectMcpAmendmentFaults(args, parsed.error?.issues ?? []);
+  return errorResult(
+    mapMcpToolError(faults),
+    runtime.requestId ?? `mcp:${crypto.randomUUID()}`,
+  );
+}
 
 export function skillAmend(runtime: McpToolRuntime, input: SkillAmendInput) {
   return executeMutationTool(
@@ -32,6 +52,7 @@ export function skillAmend(runtime: McpToolRuntime, input: SkillAmendInput) {
         proposedBump: input.proposedBump,
         changes: input.changes,
         learning: input.learning,
+        includeResult: input.includeResult,
         caller: {
           agent: input.caller.agentName,
           model: input.caller.modelName,
@@ -72,6 +93,9 @@ export function skillAmend(runtime: McpToolRuntime, input: SkillAmendInput) {
         },
         policyDecision: amended.policyDecision,
         autoPublished: amended.autoPublished,
+        ...(input.includeResult === true
+          ? { result: amendmentResultSummary(amended) }
+          : {}),
       };
       return { output };
     },

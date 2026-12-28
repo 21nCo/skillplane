@@ -2,6 +2,7 @@ import { sha256Hex } from "@skillplane/storage";
 import { describe, expect, it } from "vitest";
 import {
   applyAmendmentOperations,
+  collectAmendmentInput,
   parseAmendmentOperations,
   parseCallerDeclaration,
 } from "./amendments.js";
@@ -148,5 +149,114 @@ describe("deterministic amendment operations", () => {
         principal,
       ),
     ).toThrowError(/not supported/u);
+  });
+});
+
+describe("amendment validation faults", () => {
+  const learning = {
+    summary: "Focus on the source",
+    observation: "The source has changed",
+    rationale: "The skill should use current evidence",
+    confidence: "high",
+  };
+  const caller = {
+    agent: "test-agent",
+    model: "test-model",
+    client: "test-client",
+    runId: "test-run",
+  };
+
+  function faultOf(
+    changes: unknown,
+    learningInput: unknown,
+    callerInput: unknown = caller,
+  ) {
+    try {
+      collectAmendmentInput({
+        proposedBump: "patch",
+        changes,
+        learning: learningInput,
+        caller: callerInput,
+        principal,
+      });
+    } catch (error) {
+      if (error instanceof DomainError) return error;
+      throw error;
+    }
+    throw new Error("Expected an amendment validation fault");
+  }
+
+  it("reports the bad path, missing content, evidence, and validation together", () => {
+    const error = faultOf([{ operation: "add", path: "../test-path" }], learning);
+    expect(error.code).toBe("SKILL_PATH_INVALID");
+    expect(error.message).toBe("Empty and traversing path segments are forbidden");
+    expect(error.details).toMatchObject({ field: "changes[0].path", faultCount: 4 });
+    expect(
+      JSON.parse(String(error.details?.faults)).map(
+        (entry: { field: string }) => entry.field,
+      ),
+    ).toEqual([
+      "changes[0].path",
+      "changes[0]",
+      "learning.evidence",
+      "learning.validation",
+    ]);
+  });
+
+  it("accepts an omitted add digest and gives the same instruction for every wrong value", () => {
+    const add = {
+      operation: "add",
+      path: "references/test-note.md",
+      content: "test-note",
+    };
+    expect(parseAmendmentOperations([add])[0]?.expectedSha256).toBeNull();
+    for (const value of ["a".repeat(64), false, ""]) {
+      expect(faultOf([{ ...add, expectedSha256: value }], learning).message).toBe(
+        "leave it out or send null for a new file",
+      );
+    }
+  });
+
+  it("keeps 50 whole entries and the full count for 60 faults", () => {
+    const changes = Array.from({ length: 60 }, () => ({
+      operation: "add",
+      path: "../test-path",
+      content: "test-content",
+    }));
+    const error = faultOf(changes, {
+      ...learning,
+      evidenceUnavailableReason: "test-reason",
+      validationNotRunReason: "test-reason",
+    });
+    const text = String(error.details?.faults);
+    expect(error.details?.faultCount).toBe(60);
+    expect(text.length).toBeLessThanOrEqual(16_384);
+    expect(JSON.parse(text)).toHaveLength(50);
+    expect(JSON.parse(text).at(-1)).toEqual({
+      field: "changes[49].path",
+      fault: "Empty and traversing path segments are forbidden",
+      expected: "A unique amendable bundle path",
+    });
+  });
+
+  it("never returns a secret-like value, pathname, or unknown key in a fault", () => {
+    const secret = "ghp_" + "test-fake-key-value";
+    const error = faultOf(
+      [{ operation: "add", path: `../${secret}`, content: "test-content" }],
+      { ...learning, summary: secret, extra: { [secret]: secret } },
+      { ...caller, model: 7, [secret]: secret },
+    );
+    expect(
+      JSON.stringify({ message: error.message, details: error.details }),
+    ).not.toContain(secret);
+    expect(error.details?.faultCount).toBe(8);
+    expect(JSON.parse(String(error.details?.faults))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: "learning.summary" }),
+        expect.objectContaining({ field: "learning.extra.[unknown]" }),
+        expect.objectContaining({ field: "caller.[unknown]" }),
+        expect.objectContaining({ field: "caller.model" }),
+      ]),
+    );
   });
 });

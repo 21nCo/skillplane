@@ -456,7 +456,7 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       name: "skill_amend",
       title: "Amend a skill",
       description:
-        "Create one immutable, replay-safe skill amendment from an exact current base using digest-checked add, replace, or delete operations, structured learning evidence, and the skill's review or trusted auto-publication policy.",
+        "Amend the current skill version using digest-checked add, replace, or delete operations. For a new file, omit expectedSha256 or send null. Give evidence or an evidenceUnavailableReason, and validation or a validationNotRunReason. Set includeResult to true for the new version or waiting reason, daily usage, and review link when applicable.",
       input: skillAmendInputSchema,
       output: skillAmendOutputSchema,
       annotations: MUTATION_ANNOTATIONS,

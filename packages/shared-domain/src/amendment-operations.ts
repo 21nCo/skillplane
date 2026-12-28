@@ -1,11 +1,6 @@
 import { BundlePathError, normalizeBundlePath, sha256Hex } from "@skillplane/storage";
-import { DomainError } from "./errors.js";
-import {
-  declaredText,
-  object,
-  requiredDeclaredText,
-  strictKeys,
-} from "./validation.js";
+import { DomainError, ValidationFaults } from "./errors.js";
+import { object, requiredDeclaredText } from "./validation.js";
 
 export type AmendmentFileOperationName = "add" | "replace" | "delete";
 
@@ -15,6 +10,8 @@ export interface AmendmentFileOperation {
   readonly expectedSha256: string | null;
   readonly contentBase64: string | null;
 }
+
+export const ADD_EXPECTED_SHA256 = "leave it out or send null for a new file";
 
 const OPERATION_KEYS = new Set([
   "operation",
@@ -78,85 +75,134 @@ function parseOperationContent(
   return btoa([...bytes].map((byte) => String.fromCodePoint(byte)).join(""));
 }
 
+function parsePath(value: unknown, field: string, paths: Set<string>): string {
+  let path: string;
+  try {
+    // The base bundle's kind decides whether AGENTS.md is amendable.
+    path = normalizeBundlePath(requiredDeclaredText(value, field), false, {
+      allowInstructionsEntrypoint: true,
+    });
+  } catch (error) {
+    if (error instanceof BundlePathError) {
+      throw new DomainError(error.code, error.message, 400, { field });
+    }
+    throw error;
+  }
+  if (path === "skill.json" || path === "skill.lock.json") {
+    throw new DomainError(
+      "VALIDATION_FAILED",
+      "Skill manifests and locks are generated and cannot be amended directly",
+      400,
+      { field },
+    );
+  }
+  const collision = path.toLocaleLowerCase("en");
+  if (paths.has(collision)) {
+    throw new DomainError(
+      "VALIDATION_FAILED",
+      "Each amended path may appear only once",
+      400,
+      { field },
+    );
+  }
+  paths.add(collision);
+  return path;
+}
+
+export function collectAmendmentOperations(
+  value: unknown,
+  faults: ValidationFaults,
+): readonly AmendmentFileOperation[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
+    faults.add(
+      new DomainError(
+        "VALIDATION_FAILED",
+        "changes must contain between 1 and 100 file operations",
+        400,
+      ),
+      "changes",
+      "An array of 1 to 100 operations",
+    );
+    return [];
+  }
+  const paths = new Set<string>();
+  const operations: AmendmentFileOperation[] = [];
+  for (const [index, entry] of value.entries()) {
+    const field = `changes[${String(index)}]`;
+    const row = faults.check(field, "A file operation object", () =>
+      object(entry, field),
+    );
+    if (!row) continue;
+    faults.keys(row, OPERATION_KEYS, field);
+
+    const operation = faults.check(
+      `${field}.operation`,
+      "add, replace, or delete",
+      () => {
+        const name = row.operation;
+        if (name === "add" || name === "replace" || name === "delete") return name;
+        throw new DomainError(
+          "VALIDATION_FAILED",
+          `${field}.operation must be add, replace, or delete`,
+          400,
+        );
+      },
+    );
+    const pathField = `${field}.path`;
+    const path = faults.check(pathField, "A unique amendable bundle path", () =>
+      parsePath(row.path, pathField, paths),
+    );
+    if (!operation) continue;
+
+    const expectedField = `${field}.expectedSha256`;
+    const expectedSha256 = faults.check(
+      expectedField,
+      operation === "add" ? ADD_EXPECTED_SHA256 : "A lowercase SHA-256 digest",
+      () => {
+        if (operation === "add") {
+          if (row.expectedSha256 == null) return null;
+          throw new DomainError("VALIDATION_FAILED", ADD_EXPECTED_SHA256, 400);
+        }
+        const digest =
+          typeof row.expectedSha256 === "string" ? row.expectedSha256.trim() : null;
+        if (digest !== null && /^[a-f0-9]{64}$/u.test(digest)) return digest;
+        throw new DomainError(
+          "VALIDATION_FAILED",
+          "Replace and delete operations require a SHA-256 digest",
+          400,
+        );
+      },
+    );
+    const contentField = `${field}.contentBase64`;
+    const contentBase64 = faults.check(
+      typeof row.contentBase64 === "string" &&
+        typeof row.content !== "string" &&
+        operation !== "delete"
+        ? contentField
+        : field,
+      operation === "delete"
+        ? "No content"
+        : "Exactly one of content or valid contentBase64",
+      () => parseOperationContent(row, operation, field),
+    );
+    if (
+      path !== undefined &&
+      expectedSha256 !== undefined &&
+      contentBase64 !== undefined
+    ) {
+      operations.push({ operation, path, expectedSha256, contentBase64 });
+    }
+  }
+  return operations;
+}
+
 export function parseAmendmentOperations(
   value: unknown,
 ): readonly AmendmentFileOperation[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
-    throw new DomainError(
-      "VALIDATION_FAILED",
-      "changes must contain between 1 and 100 file operations",
-      400,
-      { field: "changes" },
-    );
-  }
-  const paths = new Set<string>();
-  return value.map((entry, index) => {
-    const field = `changes[${String(index)}]`;
-    const row = object(entry, field);
-    strictKeys(row, OPERATION_KEYS, field);
-    if (!["add", "replace", "delete"].includes(String(row.operation))) {
-      throw new DomainError(
-        "VALIDATION_FAILED",
-        `${field}.operation must be add, replace, or delete`,
-        400,
-        { field: `${field}.operation` },
-      );
-    }
-    let path: string;
-    try {
-      // The base bundle's kind decides whether AGENTS.md is amendable.
-      path = normalizeBundlePath(
-        requiredDeclaredText(row.path, `${field}.path`),
-        false,
-        { allowInstructionsEntrypoint: true },
-      );
-    } catch (error) {
-      if (error instanceof BundlePathError) {
-        throw new DomainError(error.code, error.message, 400, {
-          field: `${field}.path`,
-        });
-      }
-      throw error;
-    }
-    if (path === "skill.json" || path === "skill.lock.json") {
-      throw new DomainError(
-        "VALIDATION_FAILED",
-        "Skill manifests and locks are generated and cannot be amended directly",
-        400,
-        { field: `${field}.path` },
-      );
-    }
-    const collision = path.toLocaleLowerCase("en");
-    if (paths.has(collision)) {
-      throw new DomainError(
-        "VALIDATION_FAILED",
-        "Each amended path may appear only once",
-        400,
-        { field: `${field}.path` },
-      );
-    }
-    paths.add(collision);
-    const operation = row.operation as AmendmentFileOperationName;
-    const expected =
-      row.expectedSha256 === null || row.expectedSha256 === undefined
-        ? null
-        : declaredText(row.expectedSha256, `${field}.expectedSha256`);
-    if (
-      (operation === "add" && expected !== null) ||
-      (operation !== "add" && (expected === null || !/^[a-f0-9]{64}$/u.test(expected)))
-    ) {
-      throw new DomainError(
-        "VALIDATION_FAILED",
-        operation === "add"
-          ? "Add operations require expectedSha256 to be null"
-          : "Replace and delete operations require a SHA-256 digest",
-        400,
-        { field: `${field}.expectedSha256` },
-      );
-    }
-    const contentBase64 = parseOperationContent(row, operation, field);
-    return { operation, path, expectedSha256: expected, contentBase64 };
-  });
+  const faults = new ValidationFaults();
+  const operations = collectAmendmentOperations(value, faults);
+  faults.finish();
+  return operations;
 }
 
 export async function applyAmendmentOperations(
@@ -168,16 +214,18 @@ export async function applyAmendmentOperations(
       .filter(([path]) => path !== "skill.json")
       .map(([path, bytes]) => [path, bytes.slice()] as const),
   );
-  for (const operation of operations) {
+  const faults = new ValidationFaults();
+  for (const [index, operation] of operations.entries()) {
+    const field = `changes[${String(index)}]`;
     const current = files.get(operation.path);
     if (operation.operation === "add") {
       if (current) {
-        throw new DomainError(
-          "SKILL_VERSION_CONFLICT",
-          `Cannot add existing file ${operation.path}`,
-          409,
-          { path: operation.path },
+        faults.add(
+          new DomainError("SKILL_VERSION_CONFLICT", "Cannot add an existing file", 409),
+          `${field}.path`,
+          "A path absent from the base version",
         );
+        continue;
       }
       files.set(
         operation.path,
@@ -186,12 +234,16 @@ export async function applyAmendmentOperations(
       continue;
     }
     if (!current || (await sha256Hex(current)) !== operation.expectedSha256) {
-      throw new DomainError(
-        "SKILL_VERSION_CONFLICT",
-        `Expected digest does not match ${operation.path}`,
-        409,
-        { path: operation.path },
+      faults.add(
+        new DomainError(
+          "SKILL_VERSION_CONFLICT",
+          "Expected digest does not match the base file",
+          409,
+        ),
+        `${field}.expectedSha256`,
+        "The file's digest in the base version",
       );
+      continue;
     }
     if (operation.operation === "delete") {
       files.delete(operation.path);
@@ -202,5 +254,6 @@ export async function applyAmendmentOperations(
       );
     }
   }
+  faults.finish();
   return files;
 }

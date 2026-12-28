@@ -11,25 +11,28 @@ import {
 } from "@skillplane/storage";
 import {
   applyAmendmentOperations,
-  parseAmendmentOperations,
+  collectAmendmentOperations,
 } from "@skillplane/shared-domain/amendment-operations";
 import {
   declaredText,
   object,
   requiredDeclaredText,
-  strictKeys,
 } from "@skillplane/shared-domain/validation";
+import { ValidationFaults } from "@skillplane/shared-domain/errors";
+import { collectLearningMetadata } from "@skillplane/shared-domain/learning-metadata";
 import type { Pool } from "pg";
 import {
   countRuleAutoPublications,
-  evaluateAmendmentPolicy,
+  countSkillAutoPublications,
+  explainAmendmentDecision,
   parseAmendmentPolicy,
   type AmendmentPolicyDecision,
+  type DecisionDetail,
 } from "./amendment-policy.js";
 import { authorize } from "./authorization.js";
 import { DomainError } from "./errors.js";
 import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
-import { parseLearningMetadata, type LearningMetadata } from "./learning-metadata.js";
+import type { LearningMetadata } from "./learning-metadata.js";
 import { insertMutationAudit, type MutationAuditContext } from "./mutation-audit.js";
 import { principalAuditActor, type Principal } from "./principal.js";
 import { nextSemanticVersion } from "./publication.js";
@@ -42,13 +45,26 @@ import {
   type SkillVersionRecord,
 } from "./skills.js";
 import { withDomainTransaction } from "./transactions.js";
+import {
+  lockWorkspacePublishingRule,
+  readWorkspacePublishingRule,
+} from "./workspace-publishing-rule.js";
 
 export {
+  ADD_EXPECTED_SHA256,
   applyAmendmentOperations,
+  collectAmendmentOperations,
   parseAmendmentOperations,
   type AmendmentFileOperation,
   type AmendmentFileOperationName,
 } from "@skillplane/shared-domain/amendment-operations";
+export {
+  MAX_FAULT_TEXT_LENGTH,
+  ValidationFaults,
+  encodeValidationFaults,
+  type ValidationFault,
+} from "@skillplane/shared-domain/errors";
+export { collectLearningMetadata } from "@skillplane/shared-domain/learning-metadata";
 
 export interface CallerDeclaration {
   readonly agent: string;
@@ -63,6 +79,51 @@ export interface CallerDeclaration {
 export interface AmendmentResult extends AmendmentReviewDetail {
   readonly policyDecision: AmendmentPolicyDecision;
   readonly autoPublished: boolean;
+  readonly detail: DecisionDetail | null;
+  readonly reviewUrl: string | null;
+}
+
+export function reviewPageUrl(
+  appAuthority: string,
+  workspaceSlug: string,
+  skillSlug: string,
+  reviewId: string,
+): string {
+  return `${new URL(appAuthority).origin}/${encodeURIComponent(workspaceSlug)}/skills/${encodeURIComponent(skillSlug)}/candidates/${encodeURIComponent(reviewId)}`;
+}
+
+const WAITING_MESSAGES = {
+  policy_requires_review: "This skill requires review.",
+  human_principal: "A person submitted this amendment, so it needs review.",
+  credential_not_trusted: "The publishing policy requires a trusted credential.",
+  scope_requirement_not_met:
+    "The credential is missing a scope required for automatic publication.",
+  bump_exceeds_limit:
+    "The proposed version bump exceeds the publishing policy's maximum.",
+  context_not_allowed: "The publishing policy requires an allowed source context.",
+  daily_limit_reached: "The daily automatic publication limit has been reached.",
+  trusted_rule_matched: "The amendment matched a trusted publishing rule.",
+} satisfies Record<AmendmentPolicyDecision["reason"], string>;
+
+export function amendmentResultSummary(amended: AmendmentResult) {
+  const { candidate, policyDecision, autoPublished, detail } = amended;
+  const limit = detail?.limit ?? null;
+  const usage = limit
+    ? `${String(limit.used)} of ${String(limit.allowed)} today for this skill, starts again 00:00 UTC`
+    : null;
+  const message = autoPublished
+    ? `Published as ${candidate.semanticVersion ?? "a new version"}.${usage ? ` ${usage}` : ""}`
+    : (usage ?? WAITING_MESSAGES[policyDecision.reason]);
+  return {
+    outcome: autoPublished ? ("published" as const) : ("waiting" as const),
+    message,
+    versionId: candidate.id,
+    semanticVersion: candidate.semanticVersion,
+    reason: policyDecision.reason,
+    rule: detail?.rule ?? null,
+    limit,
+    reviewUrl: autoPublished ? null : amended.reviewUrl,
+  };
 }
 
 const CALLER_KEYS = new Set([
@@ -79,19 +140,45 @@ export function parseCallerDeclaration(
   value: unknown,
   principal: Principal,
 ): CallerDeclaration {
-  const caller = object(value, "caller");
-  strictKeys(caller, CALLER_KEYS, "caller");
-  const declaredForUserId = declaredText(caller.forUserId, "caller.forUserId", false);
+  const faults = new ValidationFaults();
+  const caller = collectCallerDeclaration(value, principal, faults);
+  faults.finish();
+  if (!caller) throw new Error("Validated caller was not parsed");
+  return caller;
+}
+
+function collectCallerDeclaration(
+  value: unknown,
+  principal: Principal,
+  faults: ValidationFaults,
+): CallerDeclaration | undefined {
+  const caller = faults.check("caller", "A caller object", () =>
+    object(value, "caller"),
+  );
+  if (!caller) return undefined;
+  faults.keys(caller, CALLER_KEYS, "caller");
+  const text = (name: string, required: boolean) => {
+    const field = `caller.${name}`;
+    return faults.check(field, "Text up to 200 characters", () =>
+      required
+        ? requiredDeclaredText(caller[name], field)
+        : declaredText(caller[name], field, false),
+    );
+  };
+  const declaredForUserId = text("forUserId", false);
   if (
     principal.kind === "user" &&
     declaredForUserId &&
     declaredForUserId !== principal.userId
   ) {
-    throw new DomainError(
-      "FORBIDDEN",
-      "Declared user attribution cannot replace the authenticated user",
-      403,
-      { field: "caller.forUserId" },
+    faults.add(
+      new DomainError(
+        "FORBIDDEN",
+        "Declared user attribution cannot replace the authenticated user",
+        403,
+      ),
+      "caller.forUserId",
+      "The authenticated user or no declared user",
     );
   }
   const forUserId =
@@ -100,14 +187,46 @@ export function parseCallerDeclaration(
       ? principal.userId
       : (principal.delegatedUserId ?? null));
   return {
-    agent: requiredDeclaredText(caller.agent, "caller.agent"),
-    model: requiredDeclaredText(caller.model, "caller.model"),
-    client: requiredDeclaredText(caller.client, "caller.client"),
-    runId: requiredDeclaredText(caller.runId, "caller.runId"),
-    sessionId: declaredText(caller.sessionId, "caller.sessionId", false),
-    conversationId: declaredText(caller.conversationId, "caller.conversationId", false),
+    agent: text("agent", true) ?? "",
+    model: text("model", true) ?? "",
+    client: text("client", true) ?? "",
+    runId: text("runId", true) ?? "",
+    sessionId: text("sessionId", false) ?? null,
+    conversationId: text("conversationId", false) ?? null,
     forUserId,
   };
+}
+
+export function collectAmendmentInput(options: {
+  readonly proposedBump: unknown;
+  readonly changes: unknown;
+  readonly learning: unknown;
+  readonly caller: unknown;
+  readonly principal: Principal;
+  readonly includeResult?: unknown;
+}) {
+  const faults = new ValidationFaults();
+  const proposedBump = faults.check("proposedBump", "patch, minor, or major", () =>
+    parseSemanticBump(options.proposedBump),
+  );
+  const changes = collectAmendmentOperations(options.changes, faults);
+  const learning = collectLearningMetadata(options.learning, faults);
+  const caller = collectCallerDeclaration(options.caller, options.principal, faults);
+  if (
+    options.includeResult !== undefined &&
+    typeof options.includeResult !== "boolean"
+  ) {
+    faults.add(
+      new DomainError("VALIDATION_FAILED", "includeResult must be a boolean", 400),
+      "includeResult",
+      "A boolean",
+    );
+  }
+  faults.finish();
+  if (!proposedBump || !learning || !caller) {
+    throw new Error("Validated amendment was not parsed");
+  }
+  return { proposedBump, changes, learning, caller };
 }
 
 function id(prefix: string): string {
@@ -121,6 +240,7 @@ export class AmendmentService {
     private readonly idempotency: IdempotencyStore,
     private readonly controlPool: Pool = pool,
     private readonly composition = new CompositionService(pool, storage, controlPool),
+    private readonly appAuthority?: string,
   ) {}
 
   async amend(options: {
@@ -131,16 +251,19 @@ export class AmendmentService {
     readonly changes: unknown;
     readonly learning: unknown;
     readonly caller: unknown;
+    readonly includeResult?: unknown;
     readonly idempotencyKey: string;
     readonly requestId: string;
     readonly fencingEpoch?: number;
     readonly auditContext?: MutationAuditContext;
   }): Promise<AmendmentResult> {
     authorize(options.principal, "skills:amend");
-    const proposedBump = parseSemanticBump(options.proposedBump);
-    const changes = parseAmendmentOperations(options.changes);
-    const parsedLearning = parseLearningMetadata(options.learning);
-    const caller = parseCallerDeclaration(options.caller, options.principal);
+    const {
+      proposedBump,
+      changes,
+      learning: parsedLearning,
+      caller,
+    } = collectAmendmentInput(options);
     const requestHash = await hashIdempotentRequest({
       operation: "skill.amend",
       skillId: options.skillId,
@@ -158,7 +281,14 @@ export class AmendmentService {
       requestHash,
       fencingEpoch: options.fencingEpoch,
     });
-    if (claim.state === "replay") return claim.responseBody.result;
+    if (claim.state === "replay") {
+      const stored = claim.responseBody.result;
+      return {
+        ...stored,
+        detail: stored.detail ?? null,
+        reviewUrl: await this.reviewUrl(stored, options.includeResult),
+      };
+    }
 
     let stored: Awaited<ReturnType<R2BundleRepository["putCanonicalBundle"]>> | null =
       null;
@@ -169,10 +299,9 @@ export class AmendmentService {
         readonly archived_at: Date | null;
         readonly content_digest: `sha256:${string}` | null;
         readonly r2_object_key: string | null;
-        readonly amendment_policy: unknown;
       }>(
         `SELECT skill.current_published_version_id, skill.archived_at,
-                base.content_digest, base.r2_object_key, skill.amendment_policy
+                base.content_digest, base.r2_object_key
            FROM skills skill
            LEFT JOIN skill_versions base
              ON base.id = $3 AND base.skill_id = skill.id
@@ -287,6 +416,11 @@ export class AmendmentService {
         this.pool,
         options.requestId,
         async ({ client }) => {
+          await lockWorkspacePublishingRule(
+            client,
+            options.principal.workspaceId,
+            "share",
+          );
           const skill = await client.query<{
             readonly current_published_version_id: string | null;
             readonly current_semantic_version: string | null;
@@ -352,18 +486,43 @@ export class AmendmentService {
               );
             }
           }
+          const workspaceId = options.principal.workspaceId;
+          const workspaceRule = await readWorkspacePublishingRule(client, workspaceId, {
+            lock: "share",
+          });
+          const {
+            rows: [clock],
+          } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
+          if (!clock) throw new Error("Database time is unavailable");
+          const publishedAt = clock.now;
           const policy = parseAmendmentPolicy(skillRow.amendment_policy);
           const counts = await countRuleAutoPublications(
             client,
-            options.principal.workspaceId,
+            workspaceId,
             options.skillId,
+            {
+              now: publishedAt,
+              ...(workspaceRule && policy.mode === "trusted_auto_publish"
+                ? { rules: policy.rules }
+                : {}),
+            },
           );
-          const policyDecision = evaluateAmendmentPolicy({
+          const { decision: policyDecision, detail } = explainAmendmentDecision({
             policy,
             principal: options.principal,
             proposedBump,
             sourceContextId: learning.sourceContextId,
             dailyPublicationCounts: counts,
+            workspaceRule,
+            workspaceDailyCount: workspaceRule
+              ? await countSkillAutoPublications(
+                  client,
+                  workspaceId,
+                  options.skillId,
+                  publishedAt,
+                )
+              : 0,
+            now: publishedAt,
           });
           const autoPublished = policyDecision.outcome === "auto_publish";
           const versionId = id("skill-version");
@@ -374,9 +533,9 @@ export class AmendmentService {
             : null;
           await client.query(
             `UPDATE skills
-                SET next_revision = next_revision + 1, updated_at = now()
+                SET next_revision = next_revision + 1, updated_at = $2
               WHERE id = $1`,
-            [options.skillId],
+            [options.skillId, publishedAt],
           );
           await client.query(
             `INSERT INTO skill_versions
@@ -385,11 +544,12 @@ export class AmendmentService {
                 r2_object_key, bundle_byte_size, manifest, learning_metadata,
                 amendment_operations, caller_declaration, policy_decision,
                 change_summary, created_by_actor_type, created_by_actor_id,
-                created_by_agent, created_by_model, created_for_user_id, published_at)
+                created_by_agent, created_by_model, created_for_user_id, published_at,
+                created_at)
              VALUES (
                $1, $2, $3, $4, $5, $6, $7, $8, 'agent_amendment', $9,
                $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-               $20, $21, $22, $23
+               $20, $21, $22, $23, $24
              )`,
             [
               versionId,
@@ -414,7 +574,8 @@ export class AmendmentService {
               caller.agent,
               caller.model,
               caller.forUserId,
-              autoPublished ? new Date() : null,
+              autoPublished ? publishedAt : null,
+              publishedAt,
             ],
           );
           await composition.revalidate(
@@ -455,9 +616,9 @@ export class AmendmentService {
                 decision_reason, requested_by_actor_type, requested_by_actor_id,
                 requested_by_agent, requested_by_model, requested_for_user_id,
                 policy_decision, reviewed_by_actor_type, reviewed_by_actor_id,
-                reviewed_by_user_id, reviewed_at)
+                reviewed_by_user_id, reviewed_at, decision_detail, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                     $13, $14, $15, $16)`,
+                     $13, $14, $15, $16, $17, $18, $18)`,
             [
               reviewId,
               options.principal.workspaceId,
@@ -476,16 +637,18 @@ export class AmendmentService {
               autoPublished && options.principal.kind === "user"
                 ? options.principal.userId
                 : null,
-              autoPublished ? new Date() : null,
+              autoPublished ? publishedAt : null,
+              detail,
+              publishedAt,
             ],
           );
           if (autoPublished) {
             await client.query(
               `UPDATE skills
                   SET current_published_version_id = $2,
-                      published_search_text = $3, updated_at = now()
+                      published_search_text = $3, updated_at = $4
                 WHERE id = $1`,
-              [options.skillId, versionId, instructions],
+              [options.skillId, versionId, instructions, publishedAt],
             );
           }
           await insertMutationAudit(client, options.principal, options.auditContext, {
@@ -508,7 +671,7 @@ export class AmendmentService {
               autoPublished,
             },
           });
-          const now = new Date().toISOString();
+          const now = publishedAt.toISOString();
           const version: SkillVersionRecord = {
             id: versionId,
             workspaceId: options.principal.workspaceId,
@@ -566,6 +729,8 @@ export class AmendmentService {
             candidate: version,
             policyDecision,
             autoPublished,
+            detail,
+            reviewUrl: null,
           };
           if (autoPublished) {
             const projection = await client.query<{
@@ -625,7 +790,10 @@ export class AmendmentService {
         },
         { fencingEpoch: options.fencingEpoch },
       );
-      return result;
+      return {
+        ...result,
+        reviewUrl: await this.reviewUrl(result, options.includeResult),
+      };
     } catch (error) {
       await this.idempotency
         .release(claim.identity, options.fencingEpoch)
@@ -645,6 +813,36 @@ export class AmendmentService {
         throw new DomainError(error.code, error.message, 400);
       }
       return mapSkillInfrastructureError(error);
+    }
+  }
+
+  /** The change is stored already, so a failed lookup only leaves the link out. */
+  private async reviewUrl(
+    amended: Pick<AmendmentResult, "review" | "autoPublished">,
+    includeResult: unknown,
+  ): Promise<string | null> {
+    if (includeResult !== true || amended.autoPublished || !this.appAuthority) {
+      return null;
+    }
+    const { workspaceId, skillId, id: reviewId } = amended.review;
+    try {
+      const [workspace, skill] = await Promise.all([
+        this.controlPool.query<{ slug: string }>(
+          "SELECT slug FROM workspaces WHERE id = $1",
+          [workspaceId],
+        ),
+        this.pool.query<{ slug: string }>(
+          "SELECT slug FROM skills WHERE id = $1 AND workspace_id = $2",
+          [skillId, workspaceId],
+        ),
+      ]);
+      const workspaceSlug = workspace.rows[0]?.slug;
+      const skillSlug = skill.rows[0]?.slug;
+      return workspaceSlug && skillSlug
+        ? reviewPageUrl(this.appAuthority, workspaceSlug, skillSlug, reviewId)
+        : null;
+    } catch {
+      return null;
     }
   }
 

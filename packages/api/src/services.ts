@@ -443,6 +443,7 @@ export async function buildApiServices(
         skillService.idempotency,
         controlDatabase.pool,
         compositionService,
+        runtime.deployment.topology.public.appAuthority,
       ),
       amendmentPolicyService,
       amendmentReviewService: new AmendmentReviewService(

@@ -1,10 +1,10 @@
-import { DomainError } from "@skillplane/domain";
+import { amendmentResultSummary, DomainError } from "@skillplane/domain";
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "../context.js";
 import { success } from "../envelopes.js";
+import { publicReviewDetail } from "./reviews.js";
 import {
   readJsonObject,
-  publicSkillVersion,
   requirePrincipal,
   requireIdempotencyKey,
   routingEpoch,
@@ -30,6 +30,7 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
       changes: body.changes,
       learning: body.learning,
       caller: body.caller,
+      includeResult: body.includeResult,
       idempotencyKey: requireIdempotencyKey(context),
       requestId: context.get("requestId"),
       fencingEpoch: routingEpoch(context),
@@ -37,8 +38,12 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
     context.header("Cache-Control", "private, no-store");
     return context.json(
       success(context, {
-        ...result,
-        candidate: publicSkillVersion(result.candidate),
+        ...publicReviewDetail(result),
+        policyDecision: result.policyDecision,
+        autoPublished: result.autoPublished,
+        ...(body.includeResult === true
+          ? { result: amendmentResultSummary(result) }
+          : {}),
       }),
       201,
     );

@@ -6,6 +6,7 @@ import type { Principal, ServicePrincipalScope } from "./principal.js";
 import type { SemanticBump } from "./skill-versions.js";
 import { withDomainTransaction } from "./transactions.js";
 import { insertMutationAudit, type MutationAuditContext } from "./mutation-audit.js";
+import type { WorkspacePublishingRule } from "./workspace-publishing-rule.js";
 
 export interface ReviewRequiredPolicy {
   readonly mode: "review_required";
@@ -130,10 +131,7 @@ export function parseAmendmentPolicy(value: unknown): AmendmentPolicy {
     const requiredScopes = [
       ...new Set(
         rule.requiredScopes.map((scope, scopeIndex) => {
-          if (
-            typeof scope !== "string" ||
-            !SCOPES.has(scope as PolicyRequiredScope)
-          ) {
+          if (typeof scope !== "string" || !SCOPES.has(scope as PolicyRequiredScope)) {
             invalid(
               `${field}.requiredScopes contains an unsupported scope`,
               `${field}.requiredScopes[${String(scopeIndex)}]`,
@@ -181,57 +179,147 @@ export function parseAmendmentPolicy(value: unknown): AmendmentPolicy {
   return { mode: "trusted_auto_publish", rules };
 }
 
-export function evaluateAmendmentPolicy(options: {
+export interface DecisionDetail {
+  readonly rule: {
+    readonly source: "skill" | "workspace";
+    readonly index: number | null;
+  } | null;
+  readonly maxBump: SemanticBump | null;
+  readonly limit: {
+    readonly scope: "skill" | "workspace";
+    readonly used: number;
+    readonly allowed: number;
+    readonly resetsAt: string;
+  } | null;
+}
+
+interface AmendmentPolicyEvaluation {
   readonly policy: AmendmentPolicy;
   readonly principal: Principal;
   readonly proposedBump: SemanticBump;
   readonly sourceContextId: string | null;
   readonly dailyPublicationCounts: ReadonlyMap<number, number>;
-}): AmendmentPolicyDecision {
-  if (options.policy.mode === "review_required") {
-    return {
-      outcome: "review_required",
-      reason: "policy_requires_review",
-      matchedRule: null,
-    };
-  }
-  if (options.principal.kind !== "service") {
-    return { outcome: "review_required", reason: "human_principal", matchedRule: null };
-  }
-  const servicePrincipal = options.principal;
-  let nearest: AmendmentPolicyDecision["reason"] = "credential_not_trusted";
-  for (const [index, rule] of options.policy.rules.entries()) {
-    if (rule.credentialId !== servicePrincipal.servicePrincipalId) continue;
-    nearest = "scope_requirement_not_met";
-    if (
-      !rule.requiredScopes.every((scope) => servicePrincipal.scopes.includes(scope))
-    ) {
+  readonly workspaceRule?: WorkspacePublishingRule | null;
+  readonly workspaceDailyCount?: number;
+  readonly now?: Date;
+}
+
+export function evaluateAmendmentPolicy(
+  options: AmendmentPolicyEvaluation,
+): AmendmentPolicyDecision {
+  return explainAmendmentDecision(options).decision;
+}
+
+export function explainAmendmentDecision(options: AmendmentPolicyEvaluation): {
+  decision: AmendmentPolicyDecision;
+  detail: DecisionDetail;
+} {
+  const { policy, principal, proposedBump, sourceContextId, workspaceRule } = options;
+  const waiting = (
+    reason: AmendmentPolicyDecision["reason"],
+    rule: DecisionDetail["rule"] = null,
+    maxBump: DecisionDetail["maxBump"] = null,
+    limit: DecisionDetail["limit"] = null,
+  ) => ({
+    decision: { outcome: "review_required" as const, reason, matchedRule: null },
+    detail: { rule, maxBump, limit },
+  });
+  if (policy.mode === "review_required") return waiting("policy_requires_review");
+  if (principal.kind !== "service") return waiting("human_principal");
+
+  const midnight = new Date(options.now ?? new Date());
+  midnight.setUTCHours(24, 0, 0, 0);
+  const resetsAt = midnight.toISOString();
+  const workspaceUsed = options.workspaceDailyCount ?? 0;
+  const workspaceAllowed = workspaceRule?.dailyLimit ?? null;
+  const workspaceEntry = { source: "workspace", index: null } as const;
+  let nearest = waiting("credential_not_trusted");
+  let exhaustedSkill: ReturnType<typeof waiting> | undefined;
+  for (const [index, rule] of policy.rules.entries()) {
+    if (rule.credentialId !== principal.servicePrincipalId) continue;
+    const skillEntry = { source: "skill", index } as const;
+    if (!rule.requiredScopes.every((scope) => principal.scopes.includes(scope))) {
+      nearest = waiting("scope_requirement_not_met", skillEntry, rule.maxBump);
       continue;
     }
-    nearest = "bump_exceeds_limit";
-    if (BUMP_RANK[options.proposedBump] > BUMP_RANK[rule.maxBump]) continue;
-    nearest = "context_not_allowed";
+    if (BUMP_RANK[proposedBump] > BUMP_RANK[rule.maxBump]) {
+      nearest = waiting("bump_exceeds_limit", skillEntry, rule.maxBump);
+      continue;
+    }
     if (
       rule.allowedContextIds.length > 0 &&
-      (!options.sourceContextId ||
-        !rule.allowedContextIds.includes(options.sourceContextId))
+      (!sourceContextId || !rule.allowedContextIds.includes(sourceContextId))
     ) {
+      nearest = waiting("context_not_allowed", skillEntry, rule.maxBump);
       continue;
     }
-    nearest = "daily_limit_reached";
-    if (
-      rule.dailyLimit !== null &&
-      (options.dailyPublicationCounts.get(index) ?? 0) >= rule.dailyLimit
-    ) {
+    const skillUsed = options.dailyPublicationCounts.get(index) ?? 0;
+    if (rule.dailyLimit !== null && skillUsed >= rule.dailyLimit) {
+      nearest = waiting("daily_limit_reached", skillEntry, rule.maxBump, {
+        scope: "skill",
+        used: skillUsed,
+        allowed: rule.dailyLimit,
+        resetsAt,
+      });
+      exhaustedSkill = nearest;
       continue;
     }
+    if (workspaceRule) {
+      if (!workspaceRule.credentialIds.includes(rule.credentialId)) {
+        nearest = waiting(
+          "credential_not_trusted",
+          workspaceEntry,
+          workspaceRule.maxBump,
+        );
+        continue;
+      }
+      if (BUMP_RANK[proposedBump] > BUMP_RANK[workspaceRule.maxBump]) {
+        nearest = waiting("bump_exceeds_limit", workspaceEntry, workspaceRule.maxBump);
+        continue;
+      }
+      if (workspaceAllowed !== null && workspaceUsed >= workspaceAllowed) {
+        nearest =
+          exhaustedSkill ??
+          waiting("daily_limit_reached", workspaceEntry, workspaceRule.maxBump, {
+            scope: "workspace",
+            used: workspaceUsed,
+            allowed: workspaceAllowed,
+            resetsAt,
+          });
+        continue;
+      }
+    }
+
+    const skillRemaining =
+      rule.dailyLimit === null ? Infinity : rule.dailyLimit - skillUsed;
+    const workspaceRemaining =
+      workspaceAllowed === null ? Infinity : workspaceAllowed - workspaceUsed;
+    const limit =
+      rule.dailyLimit !== null && skillRemaining <= workspaceRemaining
+        ? {
+            scope: "skill" as const,
+            used: skillUsed + 1,
+            allowed: rule.dailyLimit,
+            resetsAt,
+          }
+        : workspaceAllowed !== null
+          ? {
+              scope: "workspace" as const,
+              used: workspaceUsed + 1,
+              allowed: workspaceAllowed,
+              resetsAt,
+            }
+          : null;
     return {
-      outcome: "auto_publish",
-      reason: "trusted_rule_matched",
-      matchedRule: index,
+      decision: {
+        outcome: "auto_publish",
+        reason: "trusted_rule_matched",
+        matchedRule: index,
+      },
+      detail: { rule: skillEntry, maxBump: rule.maxBump, limit },
     };
   }
-  return { outcome: "review_required", reason: nearest, matchedRule: null };
+  return nearest;
 }
 
 export class AmendmentPolicyService {
@@ -408,23 +496,70 @@ export class AmendmentPolicyService {
   }
 }
 
+const DAILY_AUTO_PUBLICATIONS = `
+  FROM skill_versions
+  WHERE workspace_id = $1 AND skill_id = $2
+    AND source = 'agent_amendment' AND status = 'published'
+    AND policy_decision->>'outcome' = 'auto_publish'
+    AND published_at >= date_trunc('day', COALESCE($3::timestamptz, now()) AT TIME ZONE 'UTC')
+                        AT TIME ZONE 'UTC'
+    AND published_at < (date_trunc('day', COALESCE($3::timestamptz, now()) AT TIME ZONE 'UTC')
+                        + interval '1 day') AT TIME ZONE 'UTC'`;
+
 export async function countRuleAutoPublications(
   client: PoolClient,
   workspaceId: string,
   skillId: string,
+  options: {
+    readonly now?: Date;
+    readonly rules?: readonly TrustedAutoPublishRule[];
+  } = {},
 ): Promise<ReadonlyMap<number, number>> {
-  const result = await client.query<{ rule_index: number; count: string }>(
+  const result = await client.query<{
+    rule_index: number;
+    created_by_actor_type: string;
+    created_by_actor_id: string;
+    count: string;
+  }>(
     `SELECT (policy_decision->>'matchedRule')::integer AS rule_index,
-            count(*)::text AS count
-       FROM skill_versions
-      WHERE workspace_id = $1 AND skill_id = $2
-        AND source = 'agent_amendment'
-        AND status = 'published'
-        AND published_at >= date_trunc('day', now())
-        AND policy_decision->>'outcome' = 'auto_publish'
+            created_by_actor_type, created_by_actor_id, count(*)::text AS count
+       ${DAILY_AUTO_PUBLICATIONS}
         AND policy_decision->>'matchedRule' ~ '^[0-9]+$'
-      GROUP BY 1`,
-    [workspaceId, skillId],
+      GROUP BY 1, 2, 3`,
+    [workspaceId, skillId, options.now ?? null],
   );
-  return new Map(result.rows.map((row) => [row.rule_index, Number(row.count)]));
+  const counts = new Map<number, number>();
+  const positionsByCredential = new Map<string, number[]>();
+  if (options.rules) {
+    for (const [index, rule] of options.rules.entries()) {
+      const positions = positionsByCredential.get(rule.credentialId) ?? [];
+      positions.push(index);
+      positionsByCredential.set(rule.credentialId, positions);
+    }
+  }
+  for (const row of result.rows) {
+    const { rules } = options;
+    if (rules && row.created_by_actor_type !== "service_principal") continue;
+    const positions =
+      !rules || rules[row.rule_index]?.credentialId === row.created_by_actor_id
+        ? [row.rule_index]
+        : (positionsByCredential.get(row.created_by_actor_id) ?? []);
+    for (const index of positions) {
+      counts.set(index, (counts.get(index) ?? 0) + Number(row.count));
+    }
+  }
+  return counts;
+}
+
+export async function countSkillAutoPublications(
+  client: PoolClient,
+  workspaceId: string,
+  skillId: string,
+  now?: Date,
+): Promise<number> {
+  const result = await client.query<{ count: string }>(
+    `SELECT count(*)::text AS count ${DAILY_AUTO_PUBLICATIONS}`,
+    [workspaceId, skillId, now ?? null],
+  );
+  return Number(result.rows[0]?.count ?? 0);
 }

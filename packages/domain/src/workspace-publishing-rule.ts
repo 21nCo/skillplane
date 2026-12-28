@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { parseAmendmentPolicy, type AmendmentPolicy } from "./amendment-policy.js";
-import { DomainError, type DomainErrorCode } from "./errors.js";
+import { DomainError } from "./errors.js";
 import { SEMANTIC_BUMPS, type SemanticBump } from "./skill-versions.js";
 
 export interface WorkspacePublishingRule {
@@ -18,7 +18,7 @@ export interface StoredWorkspacePublishingRule extends WorkspacePublishingRule {
 const RULE_KEYS = new Set(["credentialIds", "maxBump", "dailyLimit", "newSkillPolicy"]);
 
 function invalid(field: string, message: string): never {
-  throw new DomainError("PUBLISHING_RULE_INVALID" as DomainErrorCode, message, 400, {
+  throw new DomainError("PUBLISHING_RULE_INVALID", message, 400, {
     field,
   });
 }
