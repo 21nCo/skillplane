@@ -58,7 +58,8 @@ const fixtureFiles = {
     .map(([href]) => `<a href="${href}">link</a>`)
     .join(
       "",
-    )}<img src="/docs/test-icon.png" srcset="/docs/test-icon.png 1x, /docs/missing-srcset.png 2x,/docs/missing-srcset-tight.png 3x" alt="">`,
+    )}<img src="/docs/test-icon.png" srcset="/docs/test-icon.png 1x, /docs/missing-srcset.png 2x,/docs/missing-srcset-tight.png 3x" alt="">
+    <img srcset="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='1'%20height='1'/%3E#,/docs/missing-data-srcset.png 1x" alt="">`,
   "docs/guide.html":
     '<!doctype html><title>Guide</title><h2 id="overview">Overview</h2><h2 id="résumé">Résumé</h2><a name="named-anchor"></a>',
   "docs/guides/migrate-v1.1.html":

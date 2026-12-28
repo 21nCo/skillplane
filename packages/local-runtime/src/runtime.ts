@@ -4,7 +4,12 @@ import { basename, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { bundleEntrypoint, bundleKind, canonicalizeBundle } from "@skillplane/storage";
-import { type LocalStore } from "./store.js";
+import {
+  assertCachedDigest,
+  cacheKey,
+  type CachedSnapshot,
+  type LocalStore,
+} from "./store.js";
 import { Profiles } from "./profiles.js";
 import { LocalWorkspaceProvider } from "./local-provider.js";
 import { CloudWorkspaceProvider } from "./cloud-provider.js";
@@ -14,6 +19,7 @@ import {
   InstructionProjections,
   Projections,
   assertProjectionSupported,
+  verifyResolvedFiles,
   type ArtifactIdentity,
   type InstructionAdoption,
   type InstructionBackup,
@@ -24,9 +30,10 @@ import {
   type ProjectionRecord,
 } from "./projections.js";
 import { UsageQueue } from "./analytics.js";
-import { readSafe, writeAtomic, safeDirectory } from "./files.js";
+import { hash, readSafe, writeAtomic, safeDirectory } from "./files.js";
 import { trustEnvelope, trustExpands } from "./trust.js";
 import {
+  assertSelectedVersion,
   catalogName,
   instructionTargetSchema,
   policySchema,
@@ -38,6 +45,7 @@ import {
   declaredCaller,
   type ProjectContext,
   type SkillInfo,
+  type VersionInfo,
   type WorkspaceRef,
   type WorkspaceProvider,
   type Snapshot,
@@ -45,10 +53,61 @@ import {
   type AmendRequest,
   type InstructionTarget,
 } from "./contracts.js";
-type CachedSnapshot = Omit<Snapshot, "bundle"> & {
-  digest: string;
-};
+/** The returned text must encode back to the bytes described by the manifest. */
+export function snapshotInstructions({ bundle }: Snapshot): string {
+  const bytes = requireValue(bundle.files.get(bundleEntrypoint(bundle.skill)));
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
 type CatalogEntry = Awaited<ReturnType<Runtime["catalog"]>>[number];
+
+// Remember each installed version even if its cache entry was removed. Targets
+// in the same sync must also agree before any of them can be installed.
+function versionGuard(store: LocalStore) {
+  const digests = new Map<string, string | null>();
+  function remember(record: ProjectionRecord | InstructionRecord, digest: string) {
+    const key = cacheKey(record.workspace, record.skill.id, record.version.id);
+    const conflict =
+      record.version.digest !== digest ||
+      (digests.has(key) && digests.get(key) !== digest);
+    digests.set(key, conflict ? null : digest);
+  }
+  for (const [, record] of store.entries<ProjectionRecord>("projection:"))
+    remember(record, record.digest);
+  for (const [, record] of store.entries<InstructionRecord>("instruction:"))
+    remember(record, record.bundleDigest);
+  return (workspace: WorkspaceRef, skillId: string, version: VersionInfo) => {
+    const key = cacheKey(workspace, skillId, version.id);
+    if (digests.has(key) && digests.get(key) !== version.digest)
+      throw new RuntimeError("DIGEST_MISMATCH");
+    assertCachedDigest(store, key, version);
+    digests.set(key, version.digest);
+  };
+}
+
+/** Bind retrieval to the exact published version selected from version history. */
+async function retrieveSelected(
+  checkVersion: ReturnType<typeof versionGuard>,
+  provider: WorkspaceProvider,
+  skillId: string,
+  selected: Snapshot["version"],
+  kind: SkillInfo["kind"],
+): Promise<Snapshot> {
+  checkVersion(provider.workspace, skillId, selected);
+  const expected = { kind, version: selected };
+  const snapshot = await provider.retrieve(skillId, selected.id, expected);
+  const { version, bundle } = snapshot;
+  if (
+    workspaceKey(snapshot.workspace) !== workspaceKey(provider.workspace) ||
+    snapshot.skill.id !== skillId ||
+    bundleKind(bundle.skill) !== kind
+  )
+    throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
+  assertSelectedVersion(expected, snapshot.skill.kind, version);
+  if (bundle.digest !== selected.digest) throw new RuntimeError("DIGEST_MISMATCH");
+  return snapshot;
+}
+
 /**
  * The artifact each instructions target resolved to at the project's last
  * sync, so an offline doctor can apply sync's ownership rule to a cloud
@@ -294,16 +353,14 @@ export class Runtime {
     return this.provider(projectSchema.parse(context).primary).amend(request);
   }
   private cache(snapshot: Snapshot): void {
+    if (snapshot.version.digest !== snapshot.bundle.digest)
+      throw new RuntimeError("DIGEST_MISMATCH");
     this.store.putBundle(snapshot.bundle);
-    const cached: CachedSnapshot = {
-      workspace: snapshot.workspace,
-      skill: snapshot.skill,
-      version: snapshot.version,
-      digest: snapshot.bundle.digest,
-    };
-    this.store.set(
-      `cache:${workspaceKey(snapshot.workspace)}:${snapshot.skill.id}:${snapshot.version.id}`,
-      cached,
+    this.recordCache(snapshot);
+  }
+  private recordCache(snapshot: Snapshot): void {
+    this.store.transaction(() =>
+      this.store.bindSnapshot({ ...snapshot, digest: snapshot.bundle.digest }),
     );
   }
   async sync(project: string): Promise<ProjectionRecord[]> {
@@ -367,7 +424,10 @@ export class Runtime {
    * An adopted target whose artifact has nothing to take it over with yet is
    * set aside as pending rather than stopping the sync.
    */
-  private async instructionPlans(context: ProjectContext): Promise<{
+  private async instructionPlans(
+    context: ProjectContext,
+    checkVersion: ReturnType<typeof versionGuard>,
+  ): Promise<{
     plans: { target: InstructionTarget; snapshot: Snapshot; published: Set<string> }[];
     pending: PendingAdoption[];
   }> {
@@ -386,7 +446,13 @@ export class Runtime {
         const selected = selectVersion(versions, policySchema.parse({}));
         plans.push({
           target,
-          snapshot: await item.provider.retrieve(item.skillId, selected.id),
+          snapshot: await retrieveSelected(
+            checkVersion,
+            item.provider,
+            item.skillId,
+            selected,
+            "instructions",
+          ),
           published: new Set(
             versions.filter((v) => v.state === "published").map((v) => v.id),
           ),
@@ -954,32 +1020,90 @@ export class Runtime {
     return { uninstalled: id, ...result };
   }
   /** Syncs skill projections and instruction files configured by the project. */
-  async syncTargets(project: string): Promise<{
+  async syncTargets(
+    project: string,
+    backgroundConfig?: string,
+  ): Promise<{
     projections: ProjectionRecord[];
     instructions: InstructionRecord[];
     /** Adopted targets left as they are until their draft is published. */
     pending: PendingAdoption[];
   }> {
-    this.projections.recover();
+    // A background run leaves interrupted instruction writes to the next command.
+    this.projections.recover(backgroundConfig === undefined);
     // Read before queued removals are applied and the configuration is read,
     // so an uninstall that commits after either is never undone.
     const plan: InstructionPlan = {
       releases: this.projections.instructions.releases(),
     };
-    this.applyUnconfigurations();
+    // A background run handles skills only. Instruction files and changes to a
+    // project's configuration wait for a sync that someone starts.
+    if (backgroundConfig === undefined) this.applyUnconfigurations();
     const context = this.project(project);
+    if (
+      backgroundConfig !== undefined &&
+      hash(JSON.stringify(context)) !== backgroundConfig
+    )
+      throw new RuntimeError("BACKGROUND_CONFIG_CHANGED");
     const catalog = await this.catalog(context);
+    if (backgroundConfig !== undefined) {
+      // A revoked, renamed or partially returned catalog must not remove an installation.
+      const byName = new Map(catalog.map((item) => [item.name, item]));
+      for (const target of context.targets)
+        for (const name of target.skills ?? [])
+          if (!byName.has(name)) throw new RuntimeError("BACKGROUND_SKILL_MISSING");
+      for (const id of this.projections.projectIds(project)) {
+        const record = this.projections.get(id);
+        const source = byName.get(record.name);
+        if (
+          source?.skillId !== record.skill.id ||
+          workspaceKey(source.provider.workspace) !== workspaceKey(record.workspace)
+        )
+          throw new RuntimeError("BACKGROUND_SOURCE_CHANGED");
+      }
+    }
+    // A rollback pins its version. Only a sync someone starts may move past it.
+    const readInstalled = () =>
+      this.projections.projectIds(project).map((id) => this.projections.get(id));
+    const before = readInstalled();
+    const rolledBack = new Map<string, ProjectionRecord>();
+    if (backgroundConfig !== undefined)
+      for (const record of before)
+        if (this.projections.rolledBack(record)) rolledBack.set(record.path, record);
+    const checkVersion = versionGuard(this.store);
     // Resolve and validate the catalog before any projection writes. Filesystem
     // commits are atomic per skill; interrupted batches are safely re-runnable.
+    const fetched = new Map<string, Snapshot>();
     const plans = [];
-    for (const target of context.targets)
+    for (const configured of context.targets)
       for (const item of catalog) {
+        const pin = rolledBack.get(
+          join(targetDirectory(configured, project), item.name),
+        );
+        const target = pin ? { ...configured, policy: pin.target.policy } : configured;
         if (target.skills && !target.skills.includes(item.name)) continue;
         const selected = selectVersion(
           await item.provider.versions(item.skillId),
           target.policy,
         );
-        const snapshot = await item.provider.retrieve(item.skillId, selected.id);
+        // A single immutable publication can serve multiple destinations in this pass.
+        const key = cacheKey(item.provider.workspace, item.skillId, selected.id);
+        checkVersion(item.provider.workspace, item.skillId, selected);
+        const snapshot =
+          fetched.get(key) ??
+          (await retrieveSelected(
+            checkVersion,
+            item.provider,
+            item.skillId,
+            selected,
+            "skill",
+          ));
+        assertSelectedVersion(
+          { kind: "skill", version: selected },
+          snapshot.skill.kind,
+          snapshot.version,
+        );
+        fetched.set(key, snapshot);
         assertProjectionSupported(snapshot.bundle);
         plans.push({ target, item, snapshot });
       }
@@ -993,7 +1117,7 @@ export class Runtime {
         );
       desired.add(path);
     }
-    const resolved = await this.instructionPlans(context);
+    const resolved = await this.instructionPlans(context, checkVersion);
     const { pending } = resolved;
     // Writing one destination inside another would fail midway; refuse first.
     // Every configured destination counts, one awaiting adoption review too.
@@ -1022,11 +1146,42 @@ export class Runtime {
         }
       },
     );
+    // Someone may have changed the project while this run was downloading.
+    if (
+      backgroundConfig !== undefined &&
+      hash(JSON.stringify(this.project(project))) !== backgroundConfig
+    )
+      throw new RuntimeError("BACKGROUND_CONFIG_CHANGED");
+    const versions = (records: ProjectionRecord[]) =>
+      JSON.stringify(records.map(({ id, generation }) => [id, generation]));
+    if (
+      backgroundConfig !== undefined &&
+      versions(readInstalled()) !== versions(before)
+    )
+      throw new RuntimeError("BACKGROUND_SKILLS_CHANGED");
     const previous = this.projections.projectIds(project);
     const records = [];
+    // A concurrent read may have populated the cache during retrieval.
+    for (const { snapshot } of [...plans, ...instructionPlans])
+      checkVersion(snapshot.workspace, snapshot.skill.id, snapshot.version);
+    let pendingApproval: RuntimeError | undefined;
     for (const { target, item, snapshot } of plans) {
-      this.cache(snapshot);
-      records.push(this.projections.sync(snapshot, target, project, item.name));
+      try {
+        this.projections.checkTrust(snapshot, target, project, item.name);
+      } catch (error) {
+        if (
+          !(error instanceof RuntimeError) ||
+          error.code !== "TRUST_APPROVAL_REQUIRED"
+        )
+          throw error;
+        pendingApproval ??= error;
+      }
+    }
+    if (pendingApproval) throw pendingApproval;
+    for (const { target, item, snapshot } of plans) {
+      const record = this.projections.sync(snapshot, target, project, item.name);
+      if (backgroundConfig === undefined) this.store.delete(`rollback:${record.id}`);
+      records.push(record);
     }
     const installed = new Set(records.map((record) => record.id));
     for (const id of previous) {
@@ -1078,10 +1233,11 @@ export class Runtime {
     // record; only the project's claim on it is released.
     // A configured adoption awaiting review keeps its claim too, as a
     // concurrent sync may have taken the file over since it was set aside.
-    this.projections.instructions.release(
-      project,
-      new Set([...instructions, ...pending].map((entry) => entry.id)),
-    );
+    if (backgroundConfig === undefined)
+      this.projections.instructions.release(
+        project,
+        new Set([...instructions, ...pending].map((entry) => entry.id)),
+      );
     return { projections: records, instructions, pending };
   }
   async resolve(
@@ -1101,6 +1257,7 @@ export class Runtime {
     if (options.cacheOnly && policy.mode === "strict-live")
       throw new RuntimeError("LIVE_REQUIRED");
     let snapshot: Snapshot | undefined;
+    const checkVersion = versionGuard(this.store);
     let source: Resolution["source"] = "live-cli";
     if (!options.cacheOnly) {
       try {
@@ -1109,13 +1266,21 @@ export class Runtime {
           await provider.versions(record.skill.id),
           policy,
         );
-        snapshot = await provider.retrieve(record.skill.id, selected.id);
+        snapshot = await retrieveSelected(
+          checkVersion,
+          provider,
+          record.skill.id,
+          selected,
+          "skill",
+        );
       } catch (error) {
         const unavailable =
           error instanceof RuntimeError &&
           [
             "CLOUD_UNAVAILABLE",
             "CREDENTIAL_UNAVAILABLE",
+            "OAUTH_BUSY",
+            "OAUTH_UNAVAILABLE",
             "SECRET_SERVICE_UNAVAILABLE",
           ].includes(error.code);
         if (!unavailable || options.liveOnly || policy.mode === "strict-live")
@@ -1142,6 +1307,9 @@ export class Runtime {
         );
         const index = candidates.findIndex((c) => c.version.id === selected.id);
         const cached = requireValue(candidates.splice(index, 1)[0]);
+        checkVersion(record.workspace, record.skill.id, cached.version);
+        if (cached.digest !== cached.version.digest)
+          throw new RuntimeError("DIGEST_MISMATCH");
         try {
           snapshot = {
             workspace: cached.workspace,
@@ -1167,6 +1335,7 @@ export class Runtime {
       snapshot.version.state !== "published"
     )
       throw new RuntimeError("SNAPSHOT_IDENTITY_MISMATCH");
+    checkVersion(record.workspace, record.skill.id, snapshot.version);
     assertProjectionSupported(snapshot.bundle);
     const trust = trustEnvelope(snapshot.bundle);
     // Even approved frontmatter changes must first be installed by sync, because
@@ -1183,13 +1352,8 @@ export class Runtime {
         `Review ${id} at digest ${snapshot.bundle.digest}, approve it, then sync before invoking`,
       );
     }
-    this.cache(snapshot);
+    this.store.putBundle(snapshot.bundle);
     const same = snapshot.bundle.digest === record.digest;
-    if (!same)
-      this.store.set(`refresh:${id}`, {
-        versionId: snapshot.version.id,
-        digest: snapshot.bundle.digest,
-      });
     const freshness =
       policy.mode === "pinned"
         ? "pinned"
@@ -1203,7 +1367,15 @@ export class Runtime {
       );
       for (const [path, bytes] of snapshot.bundle.files)
         writeAtomic(join(resourceDirectory, path), bytes);
+      if (process.platform === "darwin")
+        verifyResolvedFiles(snapshot.bundle, resourceDirectory);
     }
+    this.recordCache(snapshot);
+    if (!same)
+      this.store.set(`refresh:${id}`, {
+        versionId: snapshot.version.id,
+        digest: snapshot.bundle.digest,
+      });
     this.store.transaction(() => {
       for (const type of ["skill_resolved", "skill_invoked_observed"] as const)
         this.usage.record({
@@ -1233,9 +1405,7 @@ export class Runtime {
       ...(same
         ? {}
         : {
-            instructions: new TextDecoder().decode(
-              snapshot.bundle.files.get("SKILL.md"),
-            ),
+            instructions: snapshotInstructions(snapshot),
             resourceDirectory: requireValue(resourceDirectory),
           }),
       refreshScheduled: !same,
@@ -1251,6 +1421,7 @@ export class Runtime {
    * skill usage locally or in a cloud upload.
    */
   observeRead(snapshot: Snapshot, agent: string, invoked = false): void {
+    versionGuard(this.store)(snapshot.workspace, snapshot.skill.id, snapshot.version);
     this.cache(snapshot);
     if (bundleKind(snapshot.bundle.skill) !== "skill") return;
     const types = invoked

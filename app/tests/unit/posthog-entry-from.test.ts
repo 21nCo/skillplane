@@ -125,7 +125,11 @@ it("leaves the address and the replay settings alone without entry_from", async 
   location.href = cleanUrl;
   const { config } = await startWithRealSdk();
   expect(history.replaceState).not.toHaveBeenCalled();
-  expect(config?.session_recording).toEqual({ maskAllInputs: true });
+  expect(config?.session_recording).toEqual({
+    blockClass: "ph-no-capture",
+    maskAllInputs: true,
+    recordBody: false,
+  });
 });
 
 it("keeps the saved value on a refresh but not on a new visit", async () => {
@@ -173,4 +177,26 @@ it.each([
   } as never);
   expect(options.recordHeaders).toBe(true);
   expect(recorded?.requestHeaders).toEqual({ [ENTRY_FROM_HEADER]: "redacted" });
+});
+
+it("keeps the replay block and drops bodies on a page opened with entry_from", async () => {
+  location.href = pageUrl;
+  const { config } = await startWithRealSdk();
+  expect(config?.session_recording).toEqual({
+    blockClass: "ph-no-capture",
+    maskAllInputs: true,
+    recordBody: false,
+    maskCapturedNetworkRequestFn: expect.any(Function),
+  });
+});
+
+it("drops bodies in replay when the project turns body recording on", async () => {
+  const { buildNetworkRequestOptions } = await vi.importActual<typeof ReplayConfig>(
+    "posthog-js/lib/src/extensions/replay/external/config.js",
+  );
+  const options = buildNetworkRequestOptions(
+    explicitProductAnalyticsConfig(undefined) as never,
+    { recordHeaders: true, recordBody: true },
+  );
+  expect(options.recordBody).toBe(false);
 });

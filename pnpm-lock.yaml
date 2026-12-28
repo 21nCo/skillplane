@@ -794,6 +794,9 @@ importers:
 
   packages/local-runtime:
     devDependencies:
+      '@mcpfn/auth':
+        specifier: 0.1.0
+        version: 0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
@@ -2599,6 +2602,15 @@ packages:
 
   '@mcpfn/auth@0.0.9':
     resolution: {integrity: sha512-NLUWVG9HVbNQjYnjP/V6g2CGV2Bf9cFK6Q7uUvdY2ssMdliYXgVoU5PM8IjXdJEKHFX/fCieQNJsvyaZUBJxJQ==}
+    engines: {node: '>=18.18.0'}
+    peerDependencies:
+      '@superfunctions/auth': '>=0.1.2'
+    peerDependenciesMeta:
+      '@superfunctions/auth':
+        optional: true
+
+  '@mcpfn/auth@0.1.0':
+    resolution: {integrity: sha512-xpP3AdXNoHB4PZ8nXFjhjuIdDXpkW6ZYdy4O8tiBCgiObD5EJUc8rwzfOSaKHpuVL0whlw/P5KyOWHczNPaVQQ==}
     engines: {node: '>=18.18.0'}
     peerDependencies:
       '@superfunctions/auth': '>=0.1.2'
@@ -8731,6 +8743,22 @@ snapshots:
   '@marijn/find-cluster-break@1.0.4': {}
 
   '@mcpfn/auth@0.0.9(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
+      '@superfunctions/oauth-core': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+      '@superfunctions/oauth-storage': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))
+    optionalDependencies:
+      '@superfunctions/auth': 0.2.1
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - '@prisma/client'
+      - drizzle-orm
+      - kysely
+      - mongodb
+      - supports-color
+      - zod
+
+  '@mcpfn/auth@0.1.0(@cfworker/json-schema@4.1.7)(@superfunctions/auth@0.2.1)(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(zod@4.4.3)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.4.3)
       '@superfunctions/oauth-core': 0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))

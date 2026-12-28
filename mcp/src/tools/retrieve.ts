@@ -5,6 +5,7 @@ import {
   bundleKind,
   canonicalizeBundle,
   stableJson,
+  verifyBundleDigest,
   type CanonicalBundle,
 } from "@skillplane/storage";
 import {
@@ -31,9 +32,13 @@ export async function loadExactCanonicalBundle(
     version.objectKey,
     version.digest,
   );
-  const canonical = await canonicalizeBundle(stored.bytes);
+  const current = await canonicalizeBundle(stored.bytes);
+  const canonical = await verifyBundleDigest(current, version.digest);
   if (
+    !canonical ||
+    (current.digest !== version.digest && version.state !== "published") ||
     canonical.digest !== version.digest ||
+    canonical.bytes.byteLength !== version.byteSize ||
     !equalBytes(canonical.bytes, stored.bytes) ||
     stableJson(canonical.manifest) !== stableJson(version.manifest)
   ) {
@@ -55,7 +60,7 @@ function decodeInstructions(bytes: Uint8Array | undefined): string {
     );
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new McpToolError(
       "R2_OBJECT_MISMATCH",

@@ -6,12 +6,21 @@
     SkillplaneApiError,
   } from "$lib/api/client.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { Button, EmptyState, ErrorState, Input, Skeleton } from "@skillplane/ui";
+  import {
+    Button,
+    EmptyState,
+    ErrorState,
+    IconButton,
+    Input,
+    OptionCard,
+    Skeleton,
+  } from "@skillplane/ui";
   import {
     BuildingsIcon as Buildings,
     CheckCircleIcon as CheckCircle,
     PlusIcon as Plus,
     UserCircleIcon as UserCircle,
+    XIcon as X,
   } from "phosphor-svelte";
 
   const store = useWorkspaceStore();
@@ -135,13 +144,14 @@
     <div class="notice success" role="status">
       <CheckCircle size={17} weight="fill" aria-hidden="true" />
       {savedMessage}
-      <button
-        type="button"
-        aria-label="Dismiss success message"
+      <IconButton
+        class="notice-dismiss"
+        label="Dismiss success message"
+        size="sm"
         onclick={() => (savedMessage = null)}
       >
-        ×
-      </button>
+        <X weight="bold" />
+      </IconButton>
     </div>
   {/if}
 
@@ -243,25 +253,24 @@
   {:else}
     <section class="workspace-grid" aria-label="Your workspaces">
       {#each store.workspaces as workspace (workspace.id)}
-        <button
-          class:active={workspace.id === store.activeId}
-          type="button"
+        <OptionCard
+          selected={workspace.id === store.activeId}
           onclick={() => store.select(workspace.id)}
-          aria-pressed={workspace.id === store.activeId}
         >
-          <span class="workspace-icon">
-            {#if workspace.kind === "personal"}
-              <UserCircle size={20} weight="duotone" aria-hidden="true" />
-            {:else}
-              <Buildings size={20} weight="duotone" aria-hidden="true" />
-            {/if}
-          </span>
+          {#snippet leading()}
+            <span class="workspace-icon">
+              {#if workspace.kind === "personal"}
+                <UserCircle weight="duotone" />
+              {:else}
+                <Buildings weight="duotone" />
+              {/if}
+            </span>
+          {/snippet}
           <span class="workspace-copy">
             <strong>{workspace.name}</strong>
             <small>{workspace.kind} · {workspace.role}</small>
           </span>
-          <span class="selected-dot" aria-hidden="true"></span>
-        </button>
+        </OptionCard>
       {/each}
     </section>
 
@@ -376,10 +385,6 @@
     font-size: 0.86rem;
   }
 
-  button {
-    cursor: pointer;
-  }
-
   .notice {
     display: flex;
     gap: 0.55rem;
@@ -393,12 +398,8 @@
     font-size: 0.78rem;
   }
 
-  .notice button {
+  .notice :global(.notice-dismiss) {
     margin-left: auto;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font-size: 1.1rem;
   }
 
   .workspace-grid,
@@ -407,30 +408,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
     margin-bottom: 1.35rem;
-  }
-
-  .workspace-grid > button {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 0.7rem;
-    align-items: center;
-    padding: 0.9rem;
-    border: 1px solid var(--border);
-    border-radius: 0.65rem;
-    background: var(--surface);
-    color: var(--text);
-    text-align: left;
-  }
-
-  .workspace-grid > button:hover,
-  .workspace-grid > button.active {
-    border-color: var(--border-strong);
-    background: var(--surface-raised);
-  }
-
-  .workspace-grid > button.active {
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .workspace-icon {
@@ -462,18 +439,6 @@
     color: var(--text-tertiary);
     font-size: 0.66rem;
     text-transform: capitalize;
-  }
-
-  .selected-dot {
-    width: 0.45rem;
-    height: 0.45rem;
-    border-radius: 50%;
-    background: transparent;
-  }
-
-  button.active .selected-dot {
-    background: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
   .panel {

@@ -3,6 +3,7 @@ import {
   createInstructionsBundleFixture,
   createSkillBundleFixture,
 } from "@skillplane/testing";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   startWorkspaceBrowserHarness,
   type WorkspaceBrowserHarness,
@@ -447,4 +448,122 @@ test("@instructions uses instructions copy for a missing document", async ({
   await expect(
     page.getByText("The instructions do not exist or access was removed."),
   ).toBeVisible();
+});
+
+test("@instructions rejects a reserved slug in an uploaded skill bundle", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const workspacePath = `${harness.origin}/${harness.workspaceSlug}`;
+  const createPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/skills`;
+  const createRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === createPath && request.method() === "POST") {
+      createRequests.push(request.url());
+    }
+  });
+
+  await page.goto(`${workspacePath}/skills/new`);
+  await page.getByRole("tab", { name: "Upload bundle" }).click();
+  const fileInput = page.getByLabel(/Choose a ZIP skill bundle/u);
+  const publish = page.getByRole("button", { name: "Publish version 1.0.0" });
+  const skillName = "Uploaded release checklist";
+  async function upload(slug: string) {
+    const bytes = await createSkillBundleFixture({
+      name: skillName,
+      slug,
+      skillMarkdown: "# Release checklist\n\nVerify every gate.\n",
+    });
+    await fileInput.setInputFiles({
+      name: `${slug}.zip`,
+      mimeType: "application/zip",
+      buffer: Buffer.from(bytes),
+    });
+  }
+
+  await upload("new");
+  const reservedSlugMessage = page.getByText(
+    "“new” is reserved for the skill creation page. Change the slug in skill.json and upload the bundle again.",
+  );
+  await expect(reservedSlugMessage).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await publish.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit());
+  await expect(page).toHaveURL(`${workspacePath}/skills/new`);
+  expect(createRequests).toHaveLength(0);
+
+  const validSlug = "uploaded-release-checklist";
+  await upload(validSlug);
+  await expect(page.getByText(validSlug, { exact: true })).toBeVisible();
+  await expect(reservedSlugMessage).toHaveCount(0);
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect(page).toHaveURL(`${workspacePath}/skills/${validSlug}?created=true`);
+  await expect(page.getByRole("heading", { name: skillName, exact: true })).toBeVisible();
+  expect(createRequests).toHaveLength(1);
+});
+
+test("@instructions rejects a whitespace-padded reserved skill bundle slug", async ({
+  context,
+  page,
+}) => {
+  await authenticate(context);
+  const createUrl = `${harness.origin}/${harness.workspaceSlug}/skills/new`;
+  const createPath = `/api/v1/workspaces/${encodeURIComponent(harness.workspaceId)}/skills`;
+  const createRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === createPath && request.method() === "POST") {
+      createRequests.push(request.url());
+    }
+  });
+
+  const skillName = "Padded slug checklist";
+  const bundle = await createSkillBundleFixture({
+    name: skillName,
+    slug: "new",
+    skillMarkdown: "# Padded slug checklist\n\nCheck the manifest slug.\n",
+  });
+  const files = unzipSync(bundle);
+  const manifestBytes = files["skill.json"];
+  if (!manifestBytes) throw new Error("The fixture is missing skill.json");
+  // The fixture builder trims the slug, so add whitespace to the archived manifest.
+  const manifest = JSON.parse(strFromU8(manifestBytes)) as { slug: string };
+  manifest.slug = " new ";
+  files["skill.json"] = strToU8(JSON.stringify(manifest));
+
+  await page.goto(createUrl);
+  await page.getByRole("tab", { name: "Upload bundle" }).click();
+  await page.getByLabel(/Choose a ZIP skill bundle/u).setInputFiles({
+    name: "padded-slug.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync(files)),
+  });
+
+  await expect(page.getByText(skillName, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "“new” is reserved" }),
+  ).toBeVisible();
+  const publish = page.getByRole("button", { name: "Publish version 1.0.0" });
+  await expect(publish).toBeDisabled();
+  const submitCreateRequests = await publish.evaluate((button: HTMLButtonElement, path) => {
+    const originalFetch = window.fetch;
+    let count = 0;
+    // Capture fetch calls during submit before Playwright delivers request events.
+    window.fetch = (input, init) => {
+      const request = input instanceof Request ? input : null;
+      const url = new URL(request?.url ?? String(input), window.location.href);
+      const method = init?.method ?? request?.method ?? "GET";
+      if (url.pathname === path && method.toUpperCase() === "POST") count += 1;
+      return originalFetch.call(window, input, init);
+    };
+    try {
+      button.form?.requestSubmit();
+      return count;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  }, createPath);
+  expect(submitCreateRequests).toBe(0);
+  await expect(page).toHaveURL(createUrl);
+  expect(createRequests).toHaveLength(0);
 });
