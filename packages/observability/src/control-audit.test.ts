@@ -25,6 +25,7 @@ describe("control-plane audit writer", () => {
           resourceType: "oauth_client",
           resourceId: "client:one",
           channel: "oauth",
+          occurredAt: new Date("2026-01-02T03:04:05.000Z"),
           metadata: { access_token: "must-not-persist", scope: "skills:read" },
         },
       ),
@@ -35,6 +36,8 @@ describe("control-plane audit writer", () => {
     expect(statement).toContain("INSERT INTO control_plane_audit_events");
     expect(statement).not.toContain("INSERT INTO audit_events");
     expect(values).toBeDefined();
+    // A copied event keeps its own time instead of the time of the copy.
+    expect(values?.[14]).toEqual(new Date("2026-01-02T03:04:05.000Z"));
     const metadata = JSON.parse(String(values?.[11])) as Record<string, unknown>;
     expect(metadata).not.toHaveProperty("access_token");
     expect(metadata).toMatchObject({

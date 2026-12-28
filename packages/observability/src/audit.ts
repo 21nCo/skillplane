@@ -68,6 +68,7 @@ export interface ControlPlaneAuditWriteInput {
   readonly errorCode?: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
   readonly channel?: string;
+  readonly occurredAt?: Date;
   readonly id?: string;
 }
 
@@ -179,8 +180,10 @@ export async function writeControlPlaneAuditEvent(
   await queryable.query(
     `INSERT INTO control_plane_audit_events
        (id, workspace_id, event_type, action, outcome, actor_type, actor_id,
-        user_id, request_id, resource_type, resource_id, metadata, channel, retention_class)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        user_id, request_id, resource_type, resource_id, metadata, channel, retention_class,
+        occurred_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+             COALESCE($15, now()))`,
     [
       id,
       input.workspaceId ?? null,
@@ -201,6 +204,7 @@ export async function writeControlPlaneAuditEvent(
       }),
       input.channel ?? "app",
       input.retentionClass ?? "permanent",
+      input.occurredAt ?? null,
     ],
   );
   return id;

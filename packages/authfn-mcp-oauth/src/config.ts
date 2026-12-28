@@ -1,41 +1,18 @@
+import type { OAuthSecurityEvent } from "@skillplane/auth";
 import type { Pool } from "pg";
 import { randomBytes as nodeRandomBytes } from "node:crypto";
 import type { RandomBytes } from "./tokens.js";
 
+export {
+  isOAuthScope,
+  OAUTH_SCOPE_DESCRIPTIONS,
+  OAUTH_SCOPES,
+  type OAuthScope,
+  type OAuthSecurityEvent,
+} from "@skillplane/auth";
+
 export const MCP_RESOURCE = "https://mcp.skillplane.dev/mcp";
 export const PRODUCTION_ISSUER = "https://app.skillplane.dev";
-export const OAUTH_SCOPES = [
-  "skills:read",
-  "skills:write",
-  "skills:amend",
-  "skills:publish",
-  "contexts:read",
-  "contexts:write",
-  "audit:read",
-] as const;
-export type OAuthScope = (typeof OAUTH_SCOPES)[number];
-
-export const OAUTH_SCOPE_DESCRIPTIONS = {
-  "skills:read":
-    "Read skill records, published versions, unpublished proposals, and review information you can access",
-  "skills:write": "Create skills and manage skill records, visibility, and lifecycle",
-  "skills:amend": "Propose improvements and new versions for review",
-  "skills:publish":
-    "Approve or reject reviews, publish approved skill versions, and manage skill amendment policies",
-  "contexts:read": "Read context knowledge and shared agent notes",
-  "contexts:write":
-    "Create and update context details, knowledge, and shared notes, and archive or restore contexts",
-  "audit:read": "Read audit history for resources you can access",
-} as const satisfies Readonly<Record<OAuthScope, string>>;
-
-export interface OAuthSecurityEvent {
-  readonly type: string;
-  readonly requestId: string;
-  readonly outcome: string;
-  readonly actorId?: string;
-  readonly clientId?: string;
-  readonly metadata?: Readonly<Record<string, unknown>>;
-}
 
 export interface AuthFnMcpOAuthConfig {
   readonly pool: Pool;
@@ -131,8 +108,4 @@ export function normalizeOAuthConfig(config: AuthFnMcpOAuthConfig): OAuthRuntime
     accessTokenTtlSeconds,
     refreshTokenTtlSeconds,
   };
-}
-
-export function isOAuthScope(value: string): value is OAuthScope {
-  return OAUTH_SCOPES.includes(value as OAuthScope);
 }

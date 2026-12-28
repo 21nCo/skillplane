@@ -31,6 +31,11 @@ const consumers = [
     },
   },
   {
+    label: "auth",
+    packageJsonPath: resolve(repoRoot, "packages", "auth", "package.json"),
+    required: { dependencies: ["@mcpfn/auth"], devDependencies: [] },
+  },
+  {
     label: "oauth",
     packageJsonPath: resolve(repoRoot, "packages", "authfn-mcp-oauth", "package.json"),
     required: { dependencies: ["@mcpfn/auth"], devDependencies: [] },

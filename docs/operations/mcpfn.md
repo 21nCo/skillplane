@@ -7,23 +7,30 @@ dynamic-registration management API.
 
 ## Ownership boundary
 
-| Concern                                                                                                                                                                                                                                       | Authority                      |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| MCP declaration, tool registration, server identity, protocol server, and Streamable HTTP transport                                                                                                                                           | `@mcpfn/core`                  |
-| Bearer challenge, authenticated `authInfo`, required-scope enforcement, redirect policy, OAuth discovery, authorization request validation, dynamic registration, Client ID Metadata Document loading, token and revocation endpoint protocol | `@mcpfn/auth`                  |
-| Official authenticated conformance runner and credential-injecting loopback proxy                                                                                                                                                             | `@mcpfn/testing`               |
-| User/service credential verification, tenant and actor mapping, consent/login UI, authorization-code and token persistence, rotation/reuse handling, audit, rate limits, and the outbound Client ID Metadata Document network allow-policy    | Skillplane and AuthFn adapters |
+| Concern                                                                                                                                                                                                                                     | Authority                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| MCP declaration, tool registration, server identity, protocol server, and Streamable HTTP transport                                                                                                                                         | `@mcpfn/core`                  |
+| Bearer challenge, authenticated `authInfo`, and required-scope enforcement on the MCP Worker                                                                                                                                                | `@mcpfn/auth`                  |
+| Redirect rules, OAuth discovery, authorization request validation, dynamic registration, Client ID Metadata Document loading, authorization-code and token persistence, rotation and reuse handling, and the token and revocation endpoints | `@authfn/oauth-provider`       |
+| Official authenticated conformance runner and credential-injecting loopback proxy                                                                                                                                                           | `@mcpfn/testing`               |
+| Service credential verification, tenant and actor mapping, consent and login UI, the 30-day connection lifetime, audit, rate limits, and the outbound Client ID Metadata Document network allow-policy                                      | Skillplane and AuthFn adapters |
 
-AuthFn remains the identity and token authority. McpFn owns the MCP and OAuth
-protocol mechanics around that authority. Tool handlers consume only the
+AuthFn is the identity and token authority and serves the OAuth protocol. McpFn
+owns the MCP protocol mechanics around that authority. Tool handlers consume only the
 server-derived Skillplane identity propagated through McpFn `authInfo`; caller
 body fields never establish identity or authorization.
+
+## Redirect addresses of dynamically registered clients
+
+A client that registers dynamically may use `https` addresses,
+`http://127.0.0.1` with any port, `http://localhost` with exactly the port it
+registered, and addresses of the `cursor` scheme.
 
 ## Registry package pin
 
 Skillplane consumes the reviewed stable npm releases directly:
 
-- `@mcpfn/auth@0.1.0`
+- `@mcpfn/auth@0.2.0`
 - `@mcpfn/core@0.3.0`
 - `@mcpfn/testing@0.1.0`
 
@@ -214,7 +221,7 @@ material. A locally green conformance run is not a substitute for this proof.
 ## Rollback
 
 App and MCP Worker versions form one compatibility set. The app serves the
-McpFn-backed authorization surface and the MCP Worker consumes the corresponding
+authorization surface and the MCP Worker consumes the corresponding
 authenticated principal contract. Roll back the recorded Worker pair together.
 
 For a release incident, follow `docs/operations/rollback.md` and use the exact
@@ -225,3 +232,7 @@ lookup index from `0057_control_authfn_otp_email_index.sql` and its ledger entry
 in place during a code rollback. If rollback does not restore the flow, roll
 forward to the recorded release pair and investigate before changing token or
 client records.
+
+A rollback of the Workers does not bring back the connections that
+`0063_control_oauth_cutover.sql` revoked. The migration stays in force, so users
+authorize their clients again.

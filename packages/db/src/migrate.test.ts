@@ -73,6 +73,8 @@ describe("migration chain", () => {
       "0059_control_atomic_kv.sql",
       "0060_regional_git_binding_status.sql",
       "0061_control_entry_from.sql",
+      "0062_control_oauth_provider.sql",
+      "0063_control_oauth_cutover.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -99,6 +101,15 @@ describe("migration chain", () => {
       migrations.find((migration) => migration.id === "0061_control_entry_from.sql")
         ?.roles,
     ).toEqual(["combined", "control"]);
+    for (const id of [
+      "0062_control_oauth_provider.sql",
+      "0063_control_oauth_cutover.sql",
+    ]) {
+      expect(migrations.find((migration) => migration.id === id)?.roles).toEqual([
+        "combined",
+        "control",
+      ]);
+    }
   });
 
   it("guards destructive test reset targets", () => {

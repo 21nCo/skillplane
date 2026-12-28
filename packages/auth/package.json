@@ -31,9 +31,11 @@
     "@authfn/api-keys": "catalog:",
     "@authfn/email-otp": "catalog:",
     "@authfn/multi-region": "catalog:",
-    "@skillplane/authfn-mcp-oauth": "workspace:*",
+    "@authfn/oauth-provider": "catalog:",
+    "@mcpfn/auth": "0.2.0",
     "@skillplane/db": "workspace:*",
     "@skillplane/domain": "workspace:*",
+    "@skillplane/observability": "workspace:*",
     "authfn": "catalog:",
     "hono": "catalog:",
     "pg": "catalog:"

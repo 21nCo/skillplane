@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { verifyAccessToken } from "@skillplane/auth";
+import { purgeOAuthClients } from "@skillplane/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   OAUTH_ISSUER,
@@ -51,15 +51,14 @@ describe("OAuth attack and leakage defenses", () => {
     },
     {
       name: "credential-bearing redirect",
-      redirect: "https://user:password@agent.example.test/callback",
+      redirect: Object.assign(new URL("https://agent.example.test/callback"), {
+        username: "test-user",
+        password: "test-password",
+      }).href,
     },
     {
       name: "fragment redirect",
       redirect: "https://agent.example.test/callback#fragment",
-    },
-    {
-      name: "wildcard redirect",
-      redirect: "https://*.example.test/callback",
     },
   ])("rejects $name during dynamic registration", async ({ redirect }, index) => {
     const response = await environment.app.fetch(
@@ -78,12 +77,57 @@ describe("OAuth attack and leakage defenses", () => {
     );
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
-      error: "invalid_client_metadata",
+      error: "invalid_redirect_uri",
     });
   });
 
-  it("rejects dynamic registration without a client name", async () => {
-    const response = await environment.app.fetch(
+  it("never asks for consent to a wildcard redirect", async () => {
+    const redirectUri = "https://*.example.test/callback";
+    const registration = await environment.app.fetch(
+      new Request(`${OAUTH_ISSUER}/auth/oauth/register`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.28",
+        },
+        body: JSON.stringify({
+          client_name: "Unsafe Agent",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        }),
+      }),
+    );
+    const { client_id: clientId } = (await registration.json()) as {
+      readonly client_id: string;
+    };
+    try {
+      for (const requested of [redirectUri, "https://attacker.example.test/callback"]) {
+        for (const headers of [{ cookie: environment.cookie }, undefined]) {
+          const response = await environment.app.fetch(
+            new Request(
+              authorizationUrl({
+                clientId,
+                clientName: "Unsafe Agent",
+                redirectUri: requested,
+              }),
+              { headers },
+            ),
+          );
+          expect(response.status).toBe(400);
+          expect(response.headers.get("location")).toBeNull();
+          await expect(response.json()).resolves.toMatchObject({
+            error: "invalid_request",
+          });
+        }
+      }
+    } finally {
+      await purgeOAuthClients(environment.services.database.pool, [clientId]);
+    }
+  });
+
+  it("shows the client ID on the consent page when a client registers no name", async () => {
+    const redirectUri = "https://agent.example.test/callback";
+    const registration = await environment.app.fetch(
       new Request(`${OAUTH_ISSUER}/auth/oauth/register`, {
         method: "POST",
         headers: {
@@ -91,15 +135,33 @@ describe("OAuth attack and leakage defenses", () => {
           "cf-connecting-ip": "198.51.100.29",
         },
         body: JSON.stringify({
-          redirect_uris: ["https://agent.example.test/callback"],
+          redirect_uris: [redirectUri],
           token_endpoint_auth_method: "none",
         }),
       }),
     );
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "invalid_client_metadata",
-    });
+    expect(registration.status).toBe(201);
+    const { client_id: clientId } = (await registration.json()) as {
+      readonly client_id: string;
+    };
+    try {
+      const start = await environment.app.fetch(
+        new Request(authorizationUrl({ clientId, clientName: clientId, redirectUri }), {
+          headers: { cookie: environment.cookie },
+        }),
+      );
+      const details = await environment.app.fetch(
+        new Request(
+          `${OAUTH_ISSUER}/auth/oauth/consent${new URL(start.headers.get("location") ?? "").search}`,
+          { headers: { cookie: environment.cookie } },
+        ),
+      );
+      await expect(details.json()).resolves.toMatchObject({
+        client: { id: clientId, name: clientId },
+      });
+    } finally {
+      await purgeOAuthClients(environment.services.database.pool, [clientId]);
+    }
   });
 
   it("never redirects authorization errors to an unregistered URI", async () => {
@@ -153,26 +215,31 @@ describe("OAuth attack and leakage defenses", () => {
     await expect(replay.json()).resolves.toMatchObject({ error: "invalid_grant" });
   });
 
-  it("keeps authorization-code resource strict and rejects duplicate token resources", async () => {
-    const missingGrant = await environment.authorize(client, "skills:read");
-    const missingBody = new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: client.clientId,
-      code: missingGrant.code,
-      redirect_uri: client.redirectUri,
-      code_verifier: missingGrant.verifier,
+  it("binds a code to its approved resource and rejects duplicate token resources", async () => {
+    const boundGrant = await environment.authorize(client, "skills:read");
+    const mismatched = await environment.exchangeCode(boundGrant, {
+      resource: "https://attacker.example.test/mcp",
     });
-    const missingResource = await environment.app.fetch(
-      new Request(`${OAUTH_ISSUER}/auth/oauth/token`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: missingBody,
-      }),
+    expect(mismatched.status).toBe(400);
+    await expect(mismatched.json()).resolves.toMatchObject({ error: "invalid_target" });
+    // Without a resource the code keeps the one the user approved.
+    const unstated = await environment.app.fetch(
+      new Request(
+        `${OAUTH_ISSUER}/auth/oauth/token`,
+        oauthForm({
+          grant_type: "authorization_code",
+          client_id: client.clientId,
+          code: boundGrant.code,
+          redirect_uri: client.redirectUri,
+          code_verifier: boundGrant.verifier,
+        }),
+      ),
     );
-    expect(missingResource.status).toBe(400);
-    await expect(missingResource.json()).resolves.toMatchObject({
-      error: "invalid_target",
-    });
+    expect(unstated.status).toBe(200);
+    const bound = (await unstated.json()) as { readonly access_token: string };
+    await expect(
+      verifyTestAccessToken(environment, bound.access_token),
+    ).resolves.toMatchObject({ resource: OAUTH_RESOURCE });
 
     const duplicateGrant = await environment.authorize(client, "skills:read");
     const body = new URLSearchParams({
@@ -296,7 +363,7 @@ describe("OAuth attack and leakage defenses", () => {
     await expect(replay.json()).resolves.toMatchObject({ error: "invalid_grant" });
     await expect(
       verifyTestAccessToken(environment, rotated.access_token),
-    ).rejects.toMatchObject({ status: 401 });
+    ).resolves.toBeNull();
 
     const audit = await environment.services.database.pool.query<{
       event_type: string;
@@ -323,12 +390,12 @@ describe("OAuth attack and leakage defenses", () => {
         ...oauthForm({
           grant_type: "refresh_token",
           client_id: client.clientId,
-          refresh_token: "spr_unknown",
+          refresh_token: "ort_unknown",
           resource: OAUTH_RESOURCE,
         }),
         headers: {
           "content-type": "application/x-www-form-urlencoded",
-          authorization: "Basic Y2xpZW50OnNlY3JldA==",
+          authorization: `Basic ${btoa("test-client:test-password")}`,
         },
       }),
     );
@@ -342,11 +409,12 @@ describe("OAuth attack and leakage defenses", () => {
       verifyTestAccessToken(environment, token.access_token),
     ).resolves.toBeTruthy();
     await expect(
-      verifyAccessToken(environment.services.auth.oauth, token.access_token, {
-        resource: "https://attacker.example.test/mcp",
-        requiredScopes: ["skills:read"],
-      }),
-    ).rejects.toMatchObject({ status: 401 });
+      verifyTestAccessToken(
+        environment,
+        token.access_token,
+        "https://attacker.example.test/mcp",
+      ),
+    ).resolves.toBeNull();
   });
 
   it("rate-limits unauthenticated dynamic registration", async () => {
@@ -381,12 +449,7 @@ describe("OAuth attack and leakage defenses", () => {
         }
       }
     } finally {
-      if (clientIds.length > 0) {
-        await environment.services.database.pool.query(
-          "DELETE FROM authfn_oauth_clients WHERE client_id = ANY($1::text[])",
-          [clientIds],
-        );
-      }
+      await purgeOAuthClients(environment.services.database.pool, clientIds);
     }
   });
 });

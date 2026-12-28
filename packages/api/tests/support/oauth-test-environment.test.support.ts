@@ -2,10 +2,11 @@ import {
   AUTH_CSRF_COOKIE,
   AUTH_CSRF_HEADER,
   AUTH_SESSION_COOKIE,
-  verifyAccessToken,
+  verifyOAuthAccessToken,
 } from "@skillplane/auth";
 import { migrateDatabase, resolveTestDatabaseUrl } from "@skillplane/db";
 import {
+  purgeOAuthClients,
   purgeTenantFixture,
   seedTenantFixture,
   TestObjectStorage,
@@ -59,6 +60,8 @@ export interface OAuthTestEnvironment {
   registerClient(input?: {
     readonly name?: string;
     readonly redirectUri?: string;
+    /** Registers from another address: one address may register 10 a minute. */
+    readonly network?: string;
   }): Promise<RegisteredTestClient>;
   authorize(
     client: RegisteredTestClient,
@@ -112,7 +115,7 @@ export async function startOAuthTestEnvironment(
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "cf-connecting-ip": network,
+            "cf-connecting-ip": input.network ?? network,
           },
           body: JSON.stringify({
             client_name: input.name ?? "Skillplane Test Agent",
@@ -221,17 +224,7 @@ export async function startOAuthTestEnvironment(
       );
     },
     async close() {
-      if (clientIds.size > 0) {
-        await services.database.pool.query(
-          `DELETE FROM authfn_oauth_authorization_requests
-            WHERE payload->>'clientId' = ANY($1::text[])`,
-          [[...clientIds]],
-        );
-        await services.database.pool.query(
-          "DELETE FROM authfn_oauth_clients WHERE client_id = ANY($1::text[])",
-          [[...clientIds]],
-        );
-      }
+      await purgeOAuthClients(services.database.pool, [...clientIds]);
       await services.datafn.close();
       await services.email?.close();
       await services.database.close();
@@ -241,14 +234,14 @@ export async function startOAuthTestEnvironment(
   return environment;
 }
 
-export async function verifyTestAccessToken(
+/** What a resource server learns about a token; `null` when it is not active. */
+export function verifyTestAccessToken(
   environment: OAuthTestEnvironment,
   token: string,
-  requiredScopes: readonly string[] = ["skills:read"],
+  resource = OAUTH_RESOURCE,
 ) {
-  return verifyAccessToken(environment.services.auth.oauth, token, {
-    resource: OAUTH_RESOURCE,
-    requiredScopes,
+  return verifyOAuthAccessToken(environment.services.auth.oauth.store, token, {
+    resource,
   });
 }
 

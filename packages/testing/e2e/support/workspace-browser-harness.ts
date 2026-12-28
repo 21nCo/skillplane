@@ -3,6 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  purgeOAuthClients,
   purgeTenantFixture,
   seedTenantFixture,
   TestObjectStorage,
@@ -415,10 +416,7 @@ export async function startWorkspaceBrowserHarness(
       );
     },
     async deleteOAuthClient(clientId) {
-      await services.database.pool.query(
-        "DELETE FROM authfn_oauth_clients WHERE client_id = $1",
-        [clientId],
-      );
+      await purgeOAuthClients(services.database.pool, [clientId]);
     },
     async close() {
       await closeHttpServer(server);
