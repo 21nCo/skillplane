@@ -18,6 +18,7 @@ import {
   runReviewNoticeJob,
   type BackgroundJobDrainResult,
   type BackgroundJobHandler,
+  type ReviewNoticeDelivery,
   type ReviewNoticeMessage,
 } from "@skillplane/domain";
 import {
@@ -60,8 +61,8 @@ const DEFINITE_EMAIL_REFUSALS = new Set([
 
 /**
  * Sends one mail for each person, so a blocked address stops nobody else.
- * "refused" means that every address was refused for certain; only then may
- * the notice be sent again.
+ * "refused" means that every address was refused for certain, "unsent" that no
+ * mail was handed over; only then may the notice be sent again.
  */
 export async function sendProjectionReviewNotice(
   bindings: Pick<
@@ -69,23 +70,31 @@ export async function sendProjectionReviewNotice(
     "SEND_EMAIL" | "SKILLPLANE_OTP_FROM" | "RUNTIME_ENV" | "OAUTH_ISSUER"
   >,
   message: ReviewNoticeMessage,
-): Promise<"sent" | "refused"> {
+  signal: AbortSignal,
+): Promise<ReviewNoticeDelivery> {
   if (
     !bindings.SKILLPLANE_OTP_FROM ||
     typeof bindings.SEND_EMAIL?.send !== "function"
   ) {
     return "refused";
   }
-  const email = createSkillplaneSendFn({
-    binding: bindings.SEND_EMAIL,
-    from: bindings.SKILLPLANE_OTP_FROM,
-    environment: bindings.RUNTIME_ENV ?? "local",
-    signInUrl: bindings.OAUTH_ISSUER ?? "",
-  });
-  const content = renderReviewNoticeEmail(message.changes);
-  let result: "sent" | "refused" = "refused";
+  let content: ReturnType<typeof renderReviewNoticeEmail>;
+  let email: ReturnType<typeof createSkillplaneSendFn>;
+  try {
+    content = renderReviewNoticeEmail(message.changes);
+    email = createSkillplaneSendFn({
+      binding: bindings.SEND_EMAIL,
+      from: bindings.SKILLPLANE_OTP_FROM,
+      environment: bindings.RUNTIME_ENV ?? "local",
+      signInUrl: bindings.OAUTH_ISSUER ?? "",
+    });
+  } catch {
+    return "unsent";
+  }
+  let result: ReviewNoticeDelivery = "unsent";
   try {
     for (const recipient of message.recipients) {
+      if (signal.aborted) break;
       try {
         await email.client.email({
           userId: message.workspaceId,
@@ -101,6 +110,7 @@ export async function sendProjectionReviewNotice(
           DEFINITE_EMAIL_REFUSALS.has(error.code);
         // The provider may have accepted the mail before an unknown error.
         if (!refused) result = "sent";
+        else if (result === "unsent") result = "refused";
       }
     }
     return result;
@@ -152,7 +162,8 @@ export async function drainProjectionCell(
                 appAuthority: bindings.OAUTH_ISSUER,
                 defaultRecipients: bindings.REVIEW_NOTICE_DEFAULT,
                 defaultSince: bindings.REVIEW_NOTICE_DEFAULT_SINCE,
-                send: (message) => sendProjectionReviewNotice(bindings, message),
+                send: (message, signal) =>
+                  sendProjectionReviewNotice(bindings, message, signal),
               },
               job,
             ),

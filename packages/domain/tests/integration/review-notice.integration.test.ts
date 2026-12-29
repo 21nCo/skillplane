@@ -18,6 +18,7 @@ import {
   queueReviewNotice,
   runReviewNoticeJob,
   WorkspaceReviewNoticeService,
+  type ReviewNoticeDelivery,
   type ReviewNoticeMessage,
   type WorkspaceReviewNotice,
 } from "../../src/review-notice.js";
@@ -35,7 +36,7 @@ let tenant: TenantFixture;
 let second: TenantFixture;
 let third: TenantFixture;
 let workspaceId: string;
-const send = vi.fn<(message: ReviewNoticeMessage) => Promise<"sent" | "refused">>();
+const send = vi.fn<(message: ReviewNoticeMessage) => Promise<ReviewNoticeDelivery>>();
 
 beforeAll(async () => {
   const url = new URL(await resolveTestDatabaseUrl());
@@ -178,6 +179,16 @@ function handler(defaultRecipients?: string, defaultSince?: string) {
       },
       job,
     );
+}
+
+async function jobRun(signal: AbortSignal): Promise<BackgroundJobRun> {
+  const {
+    rows: [job],
+  } = await pool.query<Pick<BackgroundJobRun, "id" | "payload">>(
+    "SELECT id, payload FROM background_jobs",
+  );
+  assert(job);
+  return { ...job, workspaceId, kind: "review.notice", attempt: 1, signal };
 }
 
 async function makeDue() {
@@ -424,26 +435,52 @@ it("keeps a refused mail queued, retries it once, and leaves the change waiting"
   expect(rows).toEqual([{ status: "pending", version: "pending_review" }]);
 });
 
+it("releases the claim when no mail was handed over and sends it with the next run", async () => {
+  await setNotice(people);
+  const { reviewId } = await addWaiting("unsent");
+  send.mockResolvedValueOnce("unsent");
+  await makeDue();
+  expect(await drain()).toMatchObject({ failed: 1 });
+  expect(await states()).toEqual({ [reviewId]: "queued" });
+  await makeDue();
+  expect(await drain()).toMatchObject({ succeeded: 1 });
+  expect(await states()).toEqual({ [reviewId]: "sent" });
+});
+
+it("releases the claim when the time ends right after it, before the first mail", async () => {
+  await setNotice(people);
+  const { reviewId } = await addWaiting("time-over");
+  const controller = new AbortController();
+  const run = await jobRun(controller.signal);
+  const connect = pool.connect.bind(pool);
+  vi.spyOn(pool, "connect").mockImplementationOnce(async () => {
+    const client = await connect();
+    const release = client.release.bind(client);
+    client.release = (error) => {
+      // The claim is committed and nothing is sent yet.
+      controller.abort();
+      release(error);
+    };
+    return client;
+  });
+  try {
+    await expect(handler()(run)).rejects.toThrow("REVIEW_NOTICE_DELIVERY_UNSENT");
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(await states()).toEqual({ [reviewId]: "queued" });
+  await handler()({ ...run, attempt: 2, signal: new AbortController().signal });
+  expect(await states()).toEqual({ [reviewId]: "sent" });
+});
+
 it.each(["unknown", "crash", "timeout"] as const)(
   "does not resend after %s between claim and mark",
   async (failure) => {
     await setNotice(people);
     const { reviewId } = await addWaiting(`failure-${failure}`);
-    const {
-      rows: [job],
-    } = await pool.query<{ id: string; payload: BackgroundJobRun["payload"] }>(
-      "SELECT id, payload FROM background_jobs",
-    );
-    assert(job);
     const controller = new AbortController();
-    const run = {
-      id: job.id,
-      payload: job.payload,
-      workspaceId,
-      kind: "review.notice",
-      attempt: 1,
-      signal: controller.signal,
-    };
+    const run = await jobRun(controller.signal);
     send.mockImplementationOnce(async () => {
       expect(await states()).toEqual({ [reviewId]: "claimed" });
       if (failure === "unknown") throw new Error("test unknown delivery result");

@@ -351,8 +351,14 @@ interface ReviewNoticeJobOptions {
   readonly appAuthority?: string | undefined;
   readonly defaultRecipients?: string | undefined;
   readonly defaultSince?: string | undefined;
-  readonly send: (message: ReviewNoticeMessage) => Promise<"sent" | "refused">;
+  readonly send: (
+    message: ReviewNoticeMessage,
+    signal: AbortSignal,
+  ) => Promise<ReviewNoticeDelivery>;
 }
+
+/** "unsent" means that no mail was handed over at all, so the next run may send it. */
+export type ReviewNoticeDelivery = "sent" | "refused" | "unsent";
 
 export function reviewNoticeDefault(recipients: unknown, since: unknown) {
   return recipients === "owners_and_admins" && isIsoTimestamp(since)
@@ -521,16 +527,18 @@ export async function runReviewNoticeJob(
   }
   if (isAborted(job.signal)) return;
   const claim = await claimNotice(options, job, batchId);
-  if (!claim || isAborted(job.signal)) return;
+  if (!claim) return;
 
-  let result: "sent" | "refused";
+  let result: ReviewNoticeDelivery;
   try {
-    result = await options.send(claim.message);
+    result = isAborted(job.signal)
+      ? "unsent"
+      : await options.send(claim.message, job.signal);
   } catch {
     // The provider may have accepted the mail before the error.
     return;
   }
-  if (isAborted(job.signal)) return;
+  if (result !== "unsent" && isAborted(job.signal)) return;
   await withDomainTransaction(
     options.regionalPool,
     job.id,
@@ -552,4 +560,5 @@ export async function runReviewNoticeJob(
     { isolation: "read committed" },
   );
   if (result === "refused") throw new Error("REVIEW_NOTICE_DELIVERY_REFUSED");
+  if (result === "unsent") throw new Error("REVIEW_NOTICE_DELIVERY_UNSENT");
 }

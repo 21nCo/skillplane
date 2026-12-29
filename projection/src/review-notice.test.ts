@@ -17,12 +17,18 @@ const message = {
   ] as const,
 };
 
-const deliver = (send: ReturnType<typeof vi.fn>, to = message) =>
+const running = new AbortController().signal;
+const deliver = (
+  send: ReturnType<typeof vi.fn>,
+  to: Parameters<typeof sendProjectionReviewNotice>[1] = message,
+  signal = running,
+) =>
   sendProjectionReviewNotice(
     { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: sender } as Parameters<
       typeof sendProjectionReviewNotice
     >[0],
     to,
+    signal,
   );
 const addressees = (send: ReturnType<typeof vi.fn>) =>
   send.mock.calls.map(([sent]) => (sent as { to: string }).to);
@@ -87,6 +93,7 @@ it.each([
     sendProjectionReviewNotice(
       { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: sender },
       message,
+      running,
     ),
   ).resolves.toBe("refused");
   expect(send).toHaveBeenCalledTimes(2);
@@ -94,7 +101,7 @@ it.each([
 
 it("reports missing bindings as a definite refusal", async () => {
   await expect(
-    sendProjectionReviewNotice({ SKILLPLANE_OTP_FROM: sender }, message),
+    sendProjectionReviewNotice({ SKILLPLANE_OTP_FROM: sender }, message, running),
   ).resolves.toBe("refused");
 });
 
@@ -109,4 +116,27 @@ it.each([
     .mockRejectedValueOnce({ code: "E_RATE_LIMITED" });
   await expect(deliver(send)).resolves.toBe("sent");
   expect(addressees(send)).toEqual(message.recipients);
+});
+
+it("stops before the next person once the time of the job is over", async () => {
+  const controller = new AbortController();
+  const send = vi.fn(() => {
+    controller.abort();
+    return Promise.resolve({ messageId: "test-message" });
+  });
+  await expect(deliver(send, message, controller.signal)).resolves.toBe("sent");
+  expect(addressees(send)).toEqual([message.recipients[0]]);
+});
+
+it("reports that nothing was sent when the time was over before the first mail", async () => {
+  const send = vi.fn();
+  await expect(deliver(send, message, AbortSignal.abort())).resolves.toBe("unsent");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("reports that nothing was sent when the mail cannot be written", async () => {
+  const send = vi.fn();
+  const changes = [{ ...message.changes[0], reviewUrl: "ftp://app.example.test/" }];
+  await expect(deliver(send, { ...message, changes })).resolves.toBe("unsent");
+  expect(send).not.toHaveBeenCalled();
 });
