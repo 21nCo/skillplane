@@ -32,11 +32,12 @@
 </main>
 
 {#if page?.notice}
+  {@const shown = page}
   <div class="pub-toast" aria-live="polite">
     <Toast
       {...page.notice}
       onDismiss={() => {
-        if (page) page.notice = null;
+        shown.notice = null;
       }}
     />
   </div>

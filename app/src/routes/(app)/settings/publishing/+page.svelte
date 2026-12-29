@@ -14,7 +14,7 @@
   );
 
   $effect(() => {
-    if (page) untrack(() => void page?.load());
+    if (page) untrack(() => void page.load());
   });
 </script>
 

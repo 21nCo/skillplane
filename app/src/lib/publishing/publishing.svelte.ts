@@ -37,7 +37,10 @@ interface Draft {
 
 type Question = "raise" | "lower" | "remove";
 export type List = SkillView | "waiting";
-type LowerAttempt = { row: SkillUse; key: string };
+interface LowerAttempt {
+  row: SkillUse;
+  key: string;
+}
 
 const FIRST_RULE: WorkspaceLimit = {
   credentialIds: [],
@@ -289,14 +292,14 @@ export class Publishing {
   }
 
   private async allSkills(view: SkillView) {
-    const skills = new Map<string, SkillUse>();
+    let skills: readonly SkillUse[] = [];
     let cursor: string | null = null;
     do {
       const page = await this.api.getSkills(view, cursor);
-      for (const row of page.skills) skills.set(row.skillId, row);
+      skills = mergeRows(skills, page.skills, (row) => row.skillId);
       cursor = page.nextCursor;
     } while (cursor);
-    return [...skills.values()];
+    return skills;
   }
 
   async save() {

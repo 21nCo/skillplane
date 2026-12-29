@@ -313,7 +313,7 @@ it("lowers every above-page skill in sequence, keeps the shown policies and name
   await page.ask("lower");
   expect(page.questionRows).toEqual(rows);
 
-  let finishFirst = () => {};
+  let finishFirst: () => void = () => undefined;
   api.putPolicy
     .mockImplementationOnce(
       () =>

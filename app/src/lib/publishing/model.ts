@@ -136,7 +136,7 @@ export function uniformPolicy(
 
 export function startingMode(rule: WorkspaceRule): NewSkillStart {
   const entries = policyRules(rule.newSkillPolicy);
-  const first = entries[0];
+  const first = entries.at(0);
   if (!first) return "review";
   const uniform =
     entries.length === rule.credentialIds.length &&
@@ -182,9 +182,7 @@ export function skillGains(skill: SkillUse, next: WorkspaceLimit | null): boolea
     );
   });
   const nextPolicy = next ? capPolicy(skill.policy, next) : skill.policy;
-  return (
-    Boolean(gains) || higherLimit(totalLimit(nextPolicy, next), skill.allowedToday)
-  );
+  return gains || higherLimit(totalLimit(nextPolicy, next), skill.allowedToday);
 }
 
 export const perDay = (limit: number | null) =>
@@ -225,7 +223,7 @@ export function keyNames(ids: readonly string[], keys: readonly AccessKey[]): st
   const named = ids.map((id) => keyName(id, keys));
   return named.length < 2
     ? (named[0] ?? "")
-    : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`;
+    : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
 }
 
 export function policyText(
@@ -249,7 +247,7 @@ export function newSkillText(rule: WorkspaceRule, keys: readonly AccessKey[]): s
   if (mode === "review") return "every change waits for a person";
   if (mode === "workspace") return "the workspace rule";
   if (mode === "custom") return policyText(rule.newSkillPolicy, keys);
-  const first = policyRules(rule.newSkillPolicy)[0];
+  const first = policyRules(rule.newSkillPolicy).at(0);
   return first ? ruleText(first).toLowerCase() : "every change waits for a person";
 }
 

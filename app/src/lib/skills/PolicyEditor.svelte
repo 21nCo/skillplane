@@ -117,7 +117,7 @@
         apiRequest<{ servicePrincipals: ServicePrincipal[] }>(
           `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/service-principals`,
           { headers: { "x-skillplane-workspace-id": workspaceId } },
-        ).catch((cause) => {
+        ).catch((cause: unknown) => {
           if (mayManage) throw cause;
           return { servicePrincipals: [] };
         }),

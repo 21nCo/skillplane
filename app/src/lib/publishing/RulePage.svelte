@@ -84,7 +84,7 @@
                 .filter(Boolean)
                 .join(". "),
             }))}
-            onSelect={(item) => page.toggleKey(item.id)}
+            onSelect={({ id }: { id: string }) => page.toggleKey(id)}
           />
         </span>
       </span>
