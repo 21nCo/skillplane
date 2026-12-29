@@ -202,7 +202,7 @@ export function allowedNow(row: SkillUse, workspaceLimit: number | null) {
   );
   const room = Math.min(left, (workspaceLimit ?? Infinity) - usedToday);
   if (room <= 0) return Math.min(allowedToday, usedToday);
-  return usedToday < allowedToday ? allowedToday : usedToday + room;
+  return usedToday + room;
 }
 
 export function useText(

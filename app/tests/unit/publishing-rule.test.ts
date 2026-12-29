@@ -677,6 +677,7 @@ it("counts the room of the keys that are left when another key published before 
     ...rules: SkillUse["rules"]
   ) => ({ ...skill("test-room", allowed, allowed, usedToday), rules });
   expect(allowedNow(row(3, 3, usage(0, 3)), 20)).toBe(6);
+  expect(allowedNow(row(2, 3, usage(0, 3)), 20)).toBe(5);
   expect(allowedNow(row(3, 3, usage(0, 3)), 4)).toBe(4);
   expect(allowedNow(row(3, 3, usage(3, 3)), 20)).toBe(3);
   expect(allowedNow(row(11, 5, usage(11, 5)), 20)).toBe(5);
