@@ -31,7 +31,12 @@ function decodeBase64(value: string, field: string): Uint8Array {
     });
   }
   try {
-    return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
   } catch {
     throw new DomainError("VALIDATION_FAILED", `${field} is invalid base64`, 400, {
       field,
@@ -72,7 +77,12 @@ function parseOperationContent(
   const bytes = hasText
     ? new TextEncoder().encode(row.content as string)
     : decodeBase64(row.contentBase64 as string, `${field}.contentBase64`);
-  return btoa([...bytes].map((byte) => String.fromCodePoint(byte)).join(""));
+  let binary = "";
+  // Spread in parts: one call takes only a limited number of arguments.
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+  return btoa(binary);
 }
 
 function parsePath(value: unknown, field: string, paths: Set<string>): string {

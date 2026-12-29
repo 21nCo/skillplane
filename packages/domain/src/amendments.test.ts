@@ -109,6 +109,58 @@ describe("deterministic amendment operations", () => {
     }
   });
 
+  it.each([
+    ["an empty value", new Uint8Array()],
+    ["one byte", Uint8Array.of(255)],
+    ["all 256 byte values", Uint8Array.from({ length: 256 }, (_, index) => index)],
+    [
+      "a size just over 0x8000",
+      Uint8Array.from({ length: 0x8000 + 1 }, (_, index) => index % 251),
+    ],
+  ])("keeps the exact bytes and base64 text of %s", async (_name, bytes) => {
+    const contentBase64 = Buffer.from(bytes).toString("base64");
+    const operations = parseAmendmentOperations([
+      { operation: "add", path: "assets/value.bin", contentBase64 },
+    ]);
+    expect(operations[0]?.contentBase64).toBe(contentBase64);
+    const files = await applyAmendmentOperations(new Map(), operations);
+    expect(files.get("assets/value.bin")).toEqual(bytes);
+  });
+
+  it("encodes long text as UTF-8", () => {
+    const content = "é".repeat(0x4000) + "a";
+    expect(
+      parseAmendmentOperations([
+        { operation: "add", path: "references/long.md", content },
+      ])[0]?.contentBase64,
+    ).toBe(Buffer.from(content).toString("base64"));
+  });
+
+  it("drops stray end bits from base64 text", async () => {
+    const operations = parseAmendmentOperations([
+      { operation: "add", path: "assets/value.bin", contentBase64: "AB==" },
+    ]);
+    expect(operations[0]?.contentBase64).toBe("AA==");
+    const files = await applyAmendmentOperations(new Map(), operations);
+    expect(files.get("assets/value.bin")).toEqual(Uint8Array.of(0));
+  });
+
+  it.each(["A", "A*==", "AA=A", "AA==\n"])(
+    "refuses invalid base64 text %j",
+    (contentBase64) => {
+      expect(() =>
+        parseAmendmentOperations([
+          { operation: "add", path: "assets/value.bin", contentBase64 },
+        ]),
+      ).toThrow(
+        expect.objectContaining({
+          code: "VALIDATION_FAILED",
+          message: "changes[0].contentBase64 is invalid base64",
+        }),
+      );
+    },
+  );
+
   it("keeps authenticated and declared identities separate", () => {
     expect(
       parseCallerDeclaration(
