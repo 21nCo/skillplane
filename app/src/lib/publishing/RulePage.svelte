@@ -111,7 +111,7 @@
             max="10000"
             placeholder="any"
             value={page.draft.dailyLimit}
-            oninput={(event) => (page.draft.dailyLimit = event.currentTarget.value)}
+            oninput={(event) => page.setLimit("dailyLimit", event.currentTarget)}
             error={page.limitError}
           />
         </span>
@@ -157,7 +157,7 @@
             type="number"
             min="1"
             value={page.draft.newSkillLimit}
-            oninput={(event) => (page.draft.newSkillLimit = event.currentTarget.value)}
+            oninput={(event) => page.setLimit("newSkillLimit", event.currentTarget)}
           />
         </div>
       {/if}

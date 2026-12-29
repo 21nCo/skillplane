@@ -128,6 +128,27 @@ function skill(
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(["dailyLimit", "newSkillLimit"] as const)(
+  "blocks saving an incomplete %s but accepts an intentionally empty input",
+  async (field) => {
+    const api = mockApi(null);
+    const page = new Publishing(api, "owner");
+    await page.load();
+    page.edit();
+    page.draft.newSkill = "own";
+    const input = { value: "", validity: { badInput: true } as ValidityState };
+    page.setLimit(field, input);
+    expect(page.canSave).toBe(false);
+    await page.save();
+    expect(api.putRule).not.toHaveBeenCalled();
+
+    page.setLimit(field, { ...input, validity: { badInput: false } as ValidityState });
+    expect(page.canSave).toBe(true);
+    await page.save();
+    expect(api.putRule).toHaveBeenCalledOnce();
+  },
+);
+
 it("sets, changes, removes and reloads the persisted rule with the timestamp it read", async () => {
   const api = mockApi(null);
   const page = new Publishing(api, "owner");

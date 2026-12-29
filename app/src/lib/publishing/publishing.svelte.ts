@@ -31,9 +31,11 @@ interface Draft {
   keyIds: readonly string[];
   maxBump: SemanticBump;
   dailyLimit: string;
+  dailyLimitBadInput: boolean;
   newSkill: NewSkillStart;
   newSkillBump: SemanticBump;
   newSkillLimit: string;
+  newSkillLimitBadInput: boolean;
 }
 
 type Question = "raise" | "lower" | "remove";
@@ -58,7 +60,8 @@ const EMPTY_WAITING: WaitingPage = { changes: [], total: 0, nextCursor: null };
 const limitText = (value: number | null) => (value === null ? "" : String(value));
 const limitNumber = (value: string) => (value.trim() ? Number(value) : null);
 
-function limitError(value: string): string | undefined {
+function limitError(value: string, badInput: boolean): string | undefined {
+  if (badInput) return "Enter a whole number from 1.";
   const number = limitNumber(value);
   if (number === null) return undefined;
   if (!Number.isInteger(number) || number < 1) return "Enter a whole number from 1.";
@@ -75,9 +78,11 @@ function draftOf(rule: StoredWorkspaceRule | null, firstKey?: AccessKey): Draft 
     keyIds: rule ? [...rule.credentialIds] : firstKey ? [firstKey.id] : [],
     maxBump: limit.maxBump,
     dailyLimit: limitText(limit.dailyLimit),
+    dailyLimitBadInput: false,
     newSkill: rule ? startingMode(rule) : "workspace",
     newSkillBump: own?.maxBump ?? "patch",
     newSkillLimit: own ? limitText(own.dailyLimit) : "5",
+    newSkillLimitBadInput: false,
   };
 }
 
@@ -210,12 +215,20 @@ export class Publishing {
     return { ...frame, newSkillPolicy };
   }
 
+  setLimit(
+    field: "dailyLimit" | "newSkillLimit",
+    input: Pick<HTMLInputElement, "value" | "validity">,
+  ) {
+    this.draft[field] = input.value;
+    this.draft[`${field}BadInput`] = input.validity.badInput;
+  }
+
   get limitError() {
-    return limitError(this.draft.dailyLimit);
+    return limitError(this.draft.dailyLimit, this.draft.dailyLimitBadInput);
   }
 
   get startingLimitError() {
-    return limitError(this.draft.newSkillLimit);
+    return limitError(this.draft.newSkillLimit, this.draft.newSkillLimitBadInput);
   }
 
   get canSave() {
