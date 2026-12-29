@@ -35,18 +35,42 @@ function lineFor(content, index) {
   return content.slice(0, index).split("\n").length;
 }
 
+function* templateImportSpecifiers(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "ImportExpression") {
+    const source = node.source;
+    const name = source.type === "TemplateLiteral" && source.expressions.length === 0
+      ? source.quasis[0].value.cooked
+      : source.value;
+    if (typeof name === "string" && retiredIconModule.test(name)) yield source;
+  }
+  for (const child of Object.values(node)) yield* templateImportSpecifiers(child);
+}
+
 function retiredIconImports(path, content) {
   const extension = extname(path);
   // Quoted module specifiers can also spell the package name with escapes.
   if (![".svelte", ".ts"].includes(extension) || !/phosphor-svelte|\\/u.test(content)) return [];
 
-  let scripts = [{ start: 0, end: content.length }];
-  if (extension === ".svelte") {
-    const { instance, module } = parse(content, { filename: path, modern: true });
-    scripts = [instance?.content, module?.content].filter(Boolean);
+  const findings = [];
+  function addFinding(start, end) {
+    findings.push({
+      code: "UNAPPROVED_ICON_IMPORT",
+      path,
+      line: lineFor(content, start),
+      value: content.slice(start, end),
+    });
   }
 
-  const findings = [];
+  let scripts = [{ start: 0, end: content.length }];
+  if (extension === ".svelte") {
+    const { fragment, instance, module } = parse(content, { filename: path, modern: true });
+    scripts = [instance?.content, module?.content].filter(Boolean);
+    for (const specifier of templateImportSpecifiers(fragment)) {
+      addFinding(specifier.start, specifier.end);
+    }
+  }
+
   for (const { start, end } of scripts) {
     const source = ts.createSourceFile(path, content.slice(start, end), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
     function visit(node) {
@@ -61,12 +85,7 @@ function retiredIconImports(path, content) {
         specifier = node.arguments[0];
       }
       if (specifier && ts.isStringLiteralLike(specifier) && retiredIconModule.test(specifier.text)) {
-        findings.push({
-          code: "UNAPPROVED_ICON_IMPORT",
-          path,
-          line: lineFor(content, start + specifier.getStart(source)),
-          value: specifier.getText(source),
-        });
+        addFinding(start + specifier.getStart(source), start + specifier.end);
       }
       ts.forEachChild(node, visit);
     }
