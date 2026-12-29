@@ -4,7 +4,7 @@
     type OAuthConnection,
   } from "$lib/oauth-connections/connections.svelte.js";
   import { Button, Dialog, EmptyState, ErrorState, Skeleton } from "@skillplane/ui";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount, tick } from "svelte";
 
   const apps = new ConnectedApps();

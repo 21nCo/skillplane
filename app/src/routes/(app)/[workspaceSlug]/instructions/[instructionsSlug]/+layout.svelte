@@ -8,7 +8,7 @@
   import SkillState from "$lib/skills/SkillState.svelte";
   import { provideSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   let { children }: { children: Snippet } = $props();

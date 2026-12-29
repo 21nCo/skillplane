@@ -18,7 +18,7 @@
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   // The static creation route would hide the overview of a skill with this slug.
   const CREATE_ROUTE_SLUG = "new";

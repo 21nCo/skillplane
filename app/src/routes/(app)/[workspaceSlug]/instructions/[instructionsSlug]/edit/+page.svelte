@@ -10,7 +10,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import type { SemanticBump, SkillVersion } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();

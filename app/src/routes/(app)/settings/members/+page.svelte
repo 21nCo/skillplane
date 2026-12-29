@@ -21,7 +21,7 @@
     Select,
     Skeleton,
   } from "@skillplane/ui";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   interface Member {
     readonly userId: string;

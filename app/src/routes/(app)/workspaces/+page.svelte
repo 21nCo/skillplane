@@ -16,7 +16,7 @@
     OptionCard,
     Skeleton,
   } from "@skillplane/ui";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const store = useWorkspaceStore();
   let createOpen = $state(false);

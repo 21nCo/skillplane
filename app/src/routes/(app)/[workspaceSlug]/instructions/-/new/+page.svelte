@@ -15,7 +15,7 @@
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { Icon } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   // Creation lives under "-", which is never a valid slug, so every document slug,
   // including "new", keeps its own route.
