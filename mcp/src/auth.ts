@@ -135,7 +135,20 @@ function normalizeRequiredScopes(values: readonly string[]): readonly McpScope[]
   ].sort();
 }
 
-function scopesForToolCall(message: unknown): readonly McpScope[] {
+export function amendmentPolicyWriteAction(
+  kind: McpIdentity["kind"],
+): "skills:policy" | "skills:publish" {
+  return kind === "service" ? "skills:policy" : "skills:publish";
+}
+
+function bearerKind(token: string | undefined): McpIdentity["kind"] {
+  return token?.startsWith("spk_") ? "service" : "oauth";
+}
+
+function scopesForToolCall(
+  message: unknown,
+  kind: McpIdentity["kind"],
+): readonly McpScope[] {
   if (!message || typeof message !== "object" || Array.isArray(message)) return [];
   const record = message as {
     readonly method?: unknown;
@@ -156,6 +169,7 @@ function scopesForToolCall(message: unknown): readonly McpScope[] {
     case "skill_versions_list":
     case "skill_versions_diff":
     case "skill_candidates_list":
+    case "skill_candidates_waiting":
     case "skill_resolve":
     case "skill_verification_plan_get":
     case "skill_verification_run_get":
@@ -178,6 +192,7 @@ function scopesForToolCall(message: unknown): readonly McpScope[] {
     case "context_notes_list":
       return ["contexts:read"];
     case "skill_amend":
+    case "skill_candidate_withdraw":
       return ["skills:amend"];
     case "skill_composition_candidate_create":
     case "skill_dependency_upgrade":
@@ -203,8 +218,9 @@ function scopesForToolCall(message: unknown): readonly McpScope[] {
     case "skill_version_lifecycle_update":
     case "skill_candidate_approve":
     case "skill_candidate_reject":
-    case "skill_amendment_policy_update":
       return ["skills:publish"];
+    case "skill_amendment_policy_update":
+      return [amendmentPolicyWriteAction(kind)];
     case "context_create":
     case "context_update":
     case "context_archive":
@@ -219,12 +235,15 @@ function scopesForToolCall(message: unknown): readonly McpScope[] {
 
 export async function requiredScopesForRequest(
   request: Request,
+  kind = bearerKind(readBearerToken(request)),
 ): Promise<readonly McpScope[]> {
   if (request.method !== "POST") return [];
   try {
     const body: unknown = await request.clone().json();
     const messages = Array.isArray(body) ? body : [body];
-    return normalizeRequiredScopes(messages.flatMap(scopesForToolCall));
+    return normalizeRequiredScopes(
+      messages.flatMap((message) => scopesForToolCall(message, kind)),
+    );
   } catch {
     return [];
   }
@@ -285,7 +304,7 @@ export async function authenticateMcpBearerCredential(
   if (!token.trim()) {
     throw new McpAuthenticationError(401, "A valid bearer credential is required");
   }
-  if (!token.startsWith("spk_")) {
+  if (bearerKind(token) === "oauth") {
     return authenticateOAuth(services.auth.oauth, token);
   }
   const headers = new Headers(request.headers);
@@ -307,7 +326,7 @@ export async function authenticateMcpRequest(
   }
   const identity = await authenticateMcpBearerCredential(token, request, services);
   const requiredScopes = normalizeRequiredScopes([
-    ...(await requiredScopesForRequest(request)),
+    ...(await requiredScopesForRequest(request, identity.kind)),
     ...additionalScopes,
   ]);
   assertMcpScopes(identity, requiredScopes);

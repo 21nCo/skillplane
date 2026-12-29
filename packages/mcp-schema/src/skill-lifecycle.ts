@@ -202,6 +202,7 @@ export const amendmentPolicySchema = z.discriminatedUnion("mode", [
 export const skillAmendmentPolicyGetInputSchema = z
   .object({
     skill: skillSelectorSchema,
+    includeEffective: z.literal(true).optional(),
     caller: callerDeclarationSchema,
   })
   .strict();
@@ -212,6 +213,7 @@ export const skillAmendmentPolicyUpdateInputSchema = z
     policy: amendmentPolicySchema,
     expectedUpdatedAt: timestampSchema,
     idempotencyKey: idempotencyKeySchema,
+    includeEffective: z.literal(true).optional(),
     caller: callerDeclarationSchema,
   })
   .strict();
@@ -222,6 +224,16 @@ export const skillAmendmentPolicyOutputSchema = z
     skillId: stableIdSchema,
     skillUpdatedAt: timestampSchema,
     policy: amendmentPolicySchema,
+    workspaceRule: z
+      .object({
+        credentialIds: z.array(stableIdSchema).min(1).max(50),
+        maxBump: z.enum(["patch", "minor", "major"]),
+        dailyLimit: z.number().int().min(1).max(10_000).nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    effectivePolicy: amendmentPolicySchema.optional(),
   })
   .strict();
 

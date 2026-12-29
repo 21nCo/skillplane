@@ -33,6 +33,18 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
     context.header("Cache-Control", "private, no-store");
     return context.json(success(context, { rule }));
   });
+  app.get(`${path}/skills`, async (context) => {
+    const principal = await workspaceUser(context);
+    const { view, limit, cursor } = context.req.query();
+    const page = await ruleService(context).listSkills({
+      principal,
+      ...(view !== undefined ? { view } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    context.header("Cache-Control", "private, no-store");
+    return context.json(success(context, page));
+  });
   app.put(path, async (context) => {
     const principal = await workspaceUser(context);
     authorize(principal, "skills:publish");

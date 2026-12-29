@@ -1,5 +1,9 @@
 import type { Pool, PoolClient } from "pg";
-import { parseAmendmentPolicy, type AmendmentPolicy } from "./amendment-policy.js";
+import {
+  listDailyAutoPublicationCounts,
+  parseAmendmentPolicy,
+  type AmendmentPolicy,
+} from "./amendment-policy.js";
 import { authorize } from "./authorization.js";
 import { AuthorizationError, DomainError } from "./errors.js";
 import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
@@ -186,6 +190,85 @@ export function isPolicyAboveRule(
   return effectiveAmendmentPolicy(policy, rule) !== policy;
 }
 
+type ListView = "use" | "above";
+
+interface UsageSortKey {
+  readonly skillId: string;
+  readonly name: string;
+  readonly usedToday: number;
+  readonly allowedToday: number | null;
+}
+
+interface UsageCursor extends UsageSortKey {
+  readonly workspaceId: string;
+  readonly view: ListView;
+}
+
+function compareUsage(a: UsageSortKey, b: UsageSortKey): number {
+  if (a.allowedToday !== null && b.allowedToday !== null) {
+    const fullness = (key: UsageSortKey, allowed: number) =>
+      allowed === 0 ? (key.usedToday === 0 ? 0 : Infinity) : key.usedToday / allowed;
+    const aFullness = fullness(a, a.allowedToday);
+    const bFullness = fullness(b, b.allowedToday);
+    if (aFullness !== bFullness) return aFullness > bFullness ? -1 : 1;
+  } else if (a.allowedToday !== b.allowedToday) {
+    return a.allowedToday === null ? 1 : -1;
+  }
+  const byUsageAndName = b.usedToday - a.usedToday || a.name.localeCompare(b.name);
+  if (byUsageAndName !== 0 || a.skillId === b.skillId) return byUsageAndName;
+  return a.skillId < b.skillId ? -1 : 1;
+}
+
+function decodeUsageCursor(
+  value: string,
+  workspaceId: string,
+  view: ListView,
+): UsageCursor {
+  try {
+    if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(value)) throw new Error();
+    const bytes = Uint8Array.from(
+      atob(value.replaceAll("-", "+").replaceAll("_", "/")),
+      (character) => character.charCodeAt(0),
+    );
+    const cursor = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    ) as Partial<UsageCursor> | null;
+    if (
+      cursor?.workspaceId === workspaceId &&
+      cursor.view === view &&
+      typeof cursor.skillId === "string" &&
+      typeof cursor.name === "string" &&
+      typeof cursor.usedToday === "number" &&
+      Number.isSafeInteger(cursor.usedToday) &&
+      cursor.usedToday >= 0 &&
+      (cursor.allowedToday === null ||
+        (typeof cursor.allowedToday === "number" &&
+          Number.isSafeInteger(cursor.allowedToday) &&
+          cursor.allowedToday >= 0))
+    ) {
+      return {
+        workspaceId,
+        view,
+        skillId: cursor.skillId,
+        name: cursor.name,
+        usedToday: cursor.usedToday,
+        allowedToday: cursor.allowedToday,
+      };
+    }
+  } catch {
+    // Invalid encodings use the same fault as invalid cursor fields.
+  }
+  throw new DomainError("CURSOR_INVALID", "Publishing rule cursor is invalid", 400);
+}
+
+function encodeUsageCursor(cursor: UsageCursor): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(cursor));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/u, "");
+}
+
 const UPDATE_OPERATION = "workspace.publishing_rule.update";
 
 export class WorkspacePublishingRuleService {
@@ -198,6 +281,122 @@ export class WorkspacePublishingRuleService {
   async get({ principal }: { readonly principal: Principal }) {
     authorize(principal, "skills:read");
     return readRule(this.pool, principal.workspaceId);
+  }
+
+  async listSkills(options: {
+    readonly principal: Principal;
+    readonly view?: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+  }) {
+    const { principal, view = "use", limit = 20 } = options;
+    authorize(principal, "skills:read");
+    if (view !== "use" && view !== "above") {
+      throw new DomainError("VALIDATION_FAILED", "view must be use or above", 400, {
+        field: "view",
+      });
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new DomainError("VALIDATION_FAILED", "limit must be 1 to 100", 400, {
+        field: "limit",
+      });
+    }
+    const { workspaceId } = principal;
+    const cursor =
+      options.cursor === undefined
+        ? null
+        : decodeUsageCursor(options.cursor, workspaceId, view);
+    return withDomainTransaction(
+      this.pool,
+      "workspace.publishing_rule.list_skills",
+      async ({ client }) => {
+        const rule = await readRule(client, workspaceId);
+        const { rows } = await client.query<{
+          id: string;
+          slug: string;
+          name: string;
+          amendment_policy: unknown;
+        }>(
+          `SELECT id, slug, name, amendment_policy FROM skills
+          WHERE workspace_id = $1 AND archived_at IS NULL`,
+          [workspaceId],
+        );
+        const countsFor = await listDailyAutoPublicationCounts(
+          client,
+          workspaceId,
+          rows.map((row) => row.id),
+        );
+        const allSkills = rows.map((row) => {
+          const policy = parseAmendmentPolicy(row.amendment_policy);
+          const effectivePolicy = effectiveAmendmentPolicy(policy, rule);
+          const writtenRules =
+            policy.mode === "trusted_auto_publish" ? policy.rules : [];
+          const { usedToday, ruleCounts } = countsFor(
+            row.id,
+            rule ? writtenRules : undefined,
+          );
+          const survivingPositions = writtenRules.flatMap((entry, index) =>
+            !rule || rule.credentialIds.includes(entry.credentialId) ? [index] : [],
+          );
+          const effectiveRules =
+            effectivePolicy.mode === "trusted_auto_publish"
+              ? effectivePolicy.rules
+              : [];
+          const rules = survivingPositions.flatMap((index, position) => {
+            const entry = effectiveRules[position];
+            if (!entry) return [];
+            return [
+              {
+                index,
+                credentialId: entry.credentialId,
+                maxBump: entry.maxBump,
+                used: ruleCounts.get(index) ?? 0,
+                allowed: entry.dailyLimit,
+              },
+            ];
+          });
+          const skillLimit = rules.reduce(
+            (sum, entry) => sum + (entry.allowed ?? Infinity),
+            0,
+          );
+          const allowedToday = Math.min(skillLimit, rule?.dailyLimit ?? Infinity);
+          return {
+            skillId: row.id,
+            slug: row.slug,
+            name: row.name,
+            policy,
+            effectivePolicy,
+            above: effectivePolicy !== policy,
+            usedToday,
+            allowedToday: Number.isFinite(allowedToday) ? allowedToday : null,
+            rules,
+          };
+        });
+        const above = allSkills.filter((skill) => skill.above);
+        const selected = view === "above" ? above : allSkills;
+        const page = selected
+          .filter((skill) => !cursor || compareUsage(skill, cursor) > 0)
+          .sort(compareUsage)
+          .slice(0, limit + 1);
+        const skills = page.slice(0, limit);
+        const boundary = page.length > limit ? skills.at(-1) : undefined;
+        return {
+          skills,
+          total: selected.length,
+          aboveTotal: above.length,
+          nextCursor: boundary
+            ? encodeUsageCursor({
+                workspaceId,
+                view,
+                skillId: boundary.skillId,
+                name: boundary.name,
+                usedToday: boundary.usedToday,
+                allowedToday: boundary.allowedToday,
+              })
+            : null,
+        };
+      },
+    );
   }
 
   async put(options: {
