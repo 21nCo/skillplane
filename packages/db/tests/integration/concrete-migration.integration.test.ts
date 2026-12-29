@@ -865,11 +865,16 @@ describe("concrete workspace migration rollback", () => {
       [placedWorkspace],
     );
 
-    await migrateDatabase(targetUrl, {
+    const control = {
       role: "control",
       initialWorkspaceRegion: "in-south",
       workspaceRegions: ["in-south"],
-    });
+    } as const;
+    // The regional tables of this database hold rows, so pruning is refused.
+    await expect(migrateDatabase(targetUrl, control)).rejects.toThrow(
+      "CONTROL_REGIONAL_TABLE_HAS_ROWS",
+    );
+    await migrateDatabase(targetUrl, { ...control, finalizePhysicalOwnership: false });
 
     await expect(
       target.query<{ region_id: string }>(
