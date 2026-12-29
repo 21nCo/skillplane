@@ -217,10 +217,8 @@ export class Publishing {
     return { ...frame, newSkillPolicy };
   }
 
-  setLimit(
-    field: "dailyLimit" | "newSkillLimit",
-    input: Pick<HTMLInputElement, "value" | "validity">,
-  ) {
+  setLimit(field: "dailyLimit" | "newSkillLimit", event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
     if (!input.validity.badInput) this.draft[field] = input.value;
     this.draft[`${field}BadInput`] = input.validity.badInput;
   }

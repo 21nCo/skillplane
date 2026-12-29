@@ -23,7 +23,8 @@
       {page.rule.dailyLimit === 1 ? "time" : "times"} a day</strong
     > per skill.
   {/if}
-  Everything else waits for a person. A skill whose own rule asks for a review still waits for one.
+  Everything else waits for a person. A skill whose own rule asks for a review still waits
+  for one.
 {:else if page.noKeys}
   Nothing publishes by itself. Every change waits for a person.
 {:else}

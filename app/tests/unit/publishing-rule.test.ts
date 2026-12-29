@@ -139,13 +139,16 @@ it.each(["dailyLimit", "newSkillLimit"] as const)(
     page.draft.newSkill = "own";
     const previousLimit = page.draft[field];
     const input = { value: "", validity: { badInput: true } as ValidityState };
-    page.setLimit(field, input);
+    const event = new Event("input");
+    Object.defineProperty(event, "currentTarget", { value: input });
+    page.setLimit(field, event);
     expect(page.draft[field]).toBe(previousLimit);
     expect(page.canSave).toBe(false);
     await page.save();
     expect(api.putRule).not.toHaveBeenCalled();
 
-    page.setLimit(field, { ...input, validity: { badInput: false } as ValidityState });
+    input.validity = { badInput: false } as ValidityState;
+    page.setLimit(field, event);
     expect(page.draft[field]).toBe("");
     expect(page.canSave).toBe(true);
     await page.save();
@@ -794,8 +797,8 @@ it("excludes expired keys even when a key previously had unlimited capacity", ()
     allowed: null,
     active: false,
   };
-  expect(
-    allowedNow({ ...row, allowedToday: null, rules: [active, ended] }, null),
-  ).toBe(5);
+  expect(allowedNow({ ...row, allowedToday: null, rules: [active, ended] }, null)).toBe(
+    5,
+  );
   expect(allowedNow({ ...row, allowedToday: null, rules: [ended] }, null)).toBe(0);
 });
