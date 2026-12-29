@@ -31,6 +31,7 @@ import { registerOAuthConnectionRoutes } from "./routes/oauth-connections.js";
 import { registerPublicStatsRoutes } from "./routes/public-stats.js";
 import { registerAnalyticsRoutes } from "./routes/analytics.js";
 import { registerAuditRoutes } from "./routes/audit.js";
+import { registerPublishingRuleRoutes } from "./routes/publishing-rule.js";
 import { versionPaths } from "./version.js";
 
 export const MIDDLEWARE_ORDER = [
@@ -144,6 +145,7 @@ export function createApiApp(options: ApiOptions = {}) {
   registerAnalyticsRoutes(app);
   registerAuditRoutes(app);
   registerWorkspaceRoutes(app, options.createPostHog);
+  registerPublishingRuleRoutes(app);
   registerInvitationRoutes(app);
   registerServicePrincipalRoutes(app);
   registerSkillSearchRoutes(app);

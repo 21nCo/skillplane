@@ -1,0 +1,71 @@
+import {
+  DomainError,
+  WorkspacePublishingRuleService,
+  authorize,
+} from "@skillplane/domain";
+import type { Context, Hono } from "hono";
+import type { ApiEnvironment } from "../context.js";
+import { success } from "../envelopes.js";
+import {
+  readJsonObject,
+  requireIdempotencyKey,
+  routingEpoch,
+  workspaceUser,
+} from "./shared.js";
+
+function ruleService(context: Context<ApiEnvironment>) {
+  const services = context.get("services");
+  if (!services) {
+    throw new DomainError("AUTHENTICATION_REQUIRED", "Authentication is required", 401);
+  }
+  return new WorkspacePublishingRuleService(
+    services.database.pool,
+    services.skillService.idempotency,
+    services.controlDatabase.pool,
+  );
+}
+
+export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
+  const path = "/api/v1/workspaces/:workspaceId/publishing-rule";
+  app.get(path, async (context) => {
+    const principal = await workspaceUser(context);
+    const rule = await ruleService(context).get({ principal });
+    context.header("Cache-Control", "private, no-store");
+    return context.json(success(context, { rule }));
+  });
+  app.put(path, async (context) => {
+    const principal = await workspaceUser(context);
+    authorize(principal, "skills:publish");
+    const body = await readJsonObject(context);
+    if (
+      Object.keys(body).some((key) => key !== "rule" && key !== "expectedUpdatedAt")
+    ) {
+      throw new DomainError(
+        "PUBLISHING_RULE_INVALID",
+        "The request contains an unsupported field",
+        400,
+      );
+    }
+    const { rule, expectedUpdatedAt } = body;
+    if (expectedUpdatedAt !== null && typeof expectedUpdatedAt !== "string") {
+      throw new DomainError(
+        "PUBLISHING_RULE_INVALID",
+        "expectedUpdatedAt must be a timestamp or null",
+        400,
+        {
+          field: "expectedUpdatedAt",
+        },
+      );
+    }
+    const stored = await ruleService(context).put({
+      principal,
+      rule,
+      expectedUpdatedAt,
+      idempotencyKey: requireIdempotencyKey(context),
+      requestId: context.get("requestId"),
+      fencingEpoch: routingEpoch(context),
+    });
+    context.header("Cache-Control", "private, no-store");
+    return context.json(success(context, { rule: stored }));
+  });
+}

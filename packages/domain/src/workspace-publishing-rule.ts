@@ -1,7 +1,12 @@
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { parseAmendmentPolicy, type AmendmentPolicy } from "./amendment-policy.js";
-import { DomainError } from "./errors.js";
+import { authorize } from "./authorization.js";
+import { AuthorizationError, DomainError } from "./errors.js";
+import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
+import { insertPrincipalAudit, type MutationAuditContext } from "./mutation-audit.js";
+import type { Principal } from "./principal.js";
 import { SEMANTIC_BUMPS, type SemanticBump } from "./skill-versions.js";
+import { withDomainTransaction } from "./transactions.js";
 
 export interface WorkspacePublishingRule {
   readonly credentialIds: readonly string[];
@@ -112,6 +117,14 @@ export async function readWorkspacePublishingRule(
   if (options.lock === "share") {
     await lockWorkspacePublishingRule(client, workspaceId, "share");
   }
+  return readRule(client, workspaceId, options.lock === "share");
+}
+
+async function readRule(
+  client: Pick<PoolClient, "query">,
+  workspaceId: string,
+  lockRow = false,
+): Promise<StoredWorkspacePublishingRule | null> {
   const result = await client.query<{
     credential_ids: string[];
     max_bump: SemanticBump;
@@ -122,7 +135,7 @@ export async function readWorkspacePublishingRule(
   }>(
     `SELECT credential_ids, max_bump, daily_limit, new_skill_policy, updated_at, updated_by
        FROM workspace_publishing_rules
-      WHERE workspace_id = $1${options.lock === "share" ? " FOR SHARE" : ""}`,
+      WHERE workspace_id = $1${lockRow ? " FOR SHARE" : ""}`,
     [workspaceId],
   );
   const row = result.rows[0];
@@ -171,4 +184,164 @@ export function isPolicyAboveRule(
   rule: WorkspacePublishingRule | null,
 ): boolean {
   return effectiveAmendmentPolicy(policy, rule) !== policy;
+}
+
+const UPDATE_OPERATION = "workspace.publishing_rule.update";
+
+export class WorkspacePublishingRuleService {
+  constructor(
+    private readonly pool: Pool,
+    private readonly idempotency: IdempotencyStore,
+    private readonly controlPool: Pool = pool,
+  ) {}
+
+  async get({ principal }: { readonly principal: Principal }) {
+    authorize(principal, "skills:read");
+    return readRule(this.pool, principal.workspaceId);
+  }
+
+  async put(options: {
+    readonly principal: Principal;
+    readonly rule: unknown;
+    readonly expectedUpdatedAt: string | null;
+    readonly idempotencyKey: string;
+    readonly requestId: string;
+    readonly fencingEpoch?: number;
+    readonly auditContext?: MutationAuditContext;
+  }): Promise<StoredWorkspacePublishingRule | null> {
+    const { principal, requestId, fencingEpoch } = options;
+    authorize(principal, "skills:publish");
+    if (
+      principal.kind !== "user" ||
+      (principal.role !== "owner" && principal.role !== "admin")
+    ) {
+      throw new AuthorizationError();
+    }
+    const rule =
+      options.rule === null ? null : parseWorkspacePublishingRule(options.rule);
+    const expected = options.expectedUpdatedAt;
+    const timestamp = typeof expected === "string" ? Date.parse(expected) : NaN;
+    if (expected !== null && !Number.isFinite(timestamp)) {
+      return invalid(
+        "expectedUpdatedAt",
+        "expectedUpdatedAt must be a timestamp or null",
+      );
+    }
+    const expectedUpdatedAt =
+      expected === null ? null : new Date(timestamp).toISOString();
+    const { workspaceId } = principal;
+    const requestHash = await hashIdempotentRequest({
+      operation: UPDATE_OPERATION,
+      rule,
+      expectedUpdatedAt,
+    });
+    const claim = await this.idempotency.claim<{
+      rule: StoredWorkspacePublishingRule | null;
+    }>({
+      workspaceId,
+      principal,
+      operation: UPDATE_OPERATION,
+      key: options.idempotencyKey,
+      requestHash,
+      fencingEpoch,
+    });
+    if (claim.state === "replay") return claim.responseBody.rule;
+
+    try {
+      return await withDomainTransaction(
+        this.pool,
+        requestId,
+        async ({ client }) => {
+          await lockWorkspacePublishingRule(client, workspaceId, "exclusive");
+          const previousRule = await readRule(client, workspaceId, true);
+          const knownIds = new Set(previousRule?.credentialIds);
+          const newIds = [...new Set(rule?.credentialIds)].filter(
+            (id) => !knownIds.has(id),
+          );
+          if (newIds.length) {
+            const control = this.controlPool === this.pool ? client : this.controlPool;
+            const { rowCount } = await control.query(
+              `SELECT id FROM service_principals
+                WHERE workspace_id = $1 AND id = ANY($2::text[]) AND revoked_at IS NULL
+                  AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
+              [workspaceId, newIds],
+            );
+            if (rowCount !== newIds.length) {
+              invalid(
+                "rule.credentialIds",
+                "Each new credential must be an active workspace key",
+              );
+            }
+          }
+          const currentUpdatedAt = previousRule?.updatedAt ?? null;
+          if (currentUpdatedAt !== expectedUpdatedAt) {
+            throw new DomainError(
+              "PUBLISHING_RULE_CONFLICT",
+              "The publishing rule changed after it was read",
+              409,
+              { currentUpdatedAt },
+            );
+          }
+
+          let stored: StoredWorkspacePublishingRule | null = null;
+          if (rule) {
+            const {
+              rows: [row],
+            } = await client.query<{ updated_at: Date }>(
+              `INSERT INTO workspace_publishing_rules
+                 (workspace_id, credential_ids, max_bump, daily_limit, new_skill_policy, updated_at, updated_by)
+               VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6)
+               ON CONFLICT (workspace_id) DO UPDATE SET
+                 credential_ids = EXCLUDED.credential_ids, max_bump = EXCLUDED.max_bump,
+                 daily_limit = EXCLUDED.daily_limit, new_skill_policy = EXCLUDED.new_skill_policy,
+                 updated_at = GREATEST(clock_timestamp(), workspace_publishing_rules.updated_at + interval '1 millisecond'),
+                 updated_by = EXCLUDED.updated_by
+               RETURNING updated_at`,
+              [
+                workspaceId,
+                rule.credentialIds,
+                rule.maxBump,
+                rule.dailyLimit,
+                rule.newSkillPolicy,
+                principal.userId,
+              ],
+            );
+            if (!row)
+              throw new Error("Publishing rule write did not return a timestamp");
+            stored = {
+              ...rule,
+              updatedAt: row.updated_at.toISOString(),
+              updatedBy: principal.userId,
+            };
+          } else {
+            await client.query(
+              "DELETE FROM workspace_publishing_rules WHERE workspace_id = $1",
+              [workspaceId],
+            );
+          }
+          await insertPrincipalAudit(client, principal, {
+            ...(options.auditContext ? { auditContext: options.auditContext } : {}),
+            eventType: stored
+              ? "workspace.publishing_rule.updated"
+              : "workspace.publishing_rule.removed",
+            action: "skills:publish",
+            requestId,
+            resourceType: "workspace",
+            resourceId: workspaceId,
+            metadata: { previousRule, rule: stored },
+          });
+          await this.idempotency.complete(client, claim.identity, 200, {
+            rule: stored,
+          });
+          return stored;
+        },
+        { fencingEpoch },
+      );
+    } catch (error) {
+      await this.idempotency
+        .release(claim.identity, fencingEpoch)
+        .catch(() => undefined);
+      throw error;
+    }
+  }
 }

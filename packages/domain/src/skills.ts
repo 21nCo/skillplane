@@ -34,6 +34,7 @@ import {
   enqueueSkillCountProjection,
 } from "./projection-events.js";
 import { withDomainTransaction as withTransaction } from "./transactions.js";
+import { readWorkspacePublishingRule } from "./workspace-publishing-rule.js";
 import {
   insertMutationAudit,
   mutationAttribution,
@@ -462,13 +463,16 @@ export class SkillService {
         this.pool,
         options.requestId,
         async ({ client }) => {
+          const rule = await readWorkspacePublishingRule(client, options.workspaceId, {
+            lock: "share",
+          });
           if (options.gitLease)
             await assertGitSourceLease(client, options.workspaceId, options.gitLease);
           await client.query(
             `INSERT INTO skills
                (id, workspace_id, slug, name, description, tags, visibility,
-                next_revision, created_by_user_id, kind)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 2, $8, $9)`,
+                next_revision, created_by_user_id, kind, amendment_policy)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 2, $8, $9, $10)`,
             [
               skillId,
               options.workspaceId,
@@ -481,6 +485,7 @@ export class SkillService {
                 ? options.principal.userId
                 : (options.principal.delegatedUserId ?? null),
               kind,
+              rule?.newSkillPolicy ?? { mode: "review_required" },
             ],
           );
           await client.query(
