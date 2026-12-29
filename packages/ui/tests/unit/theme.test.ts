@@ -44,14 +44,27 @@ function declarations(source: string): Map<string, string> {
   return tokens;
 }
 
+// Both generated stylesheets use the same three root rules, in cascade order.
+const paletteRules = new RegExp(
+  [
+    String.raw`^\s*:root,\s*:root\[data-theme="dark"\]\s*\{([^{}]*)\}`,
+    String.raw`@media\s+\(prefers-color-scheme:\s*light\)\s*\{`,
+    String.raw`:root:not\(\[data-theme="dark"\]\)\s*\{([^{}]*)\}\s*\}`,
+    String.raw`:root\[data-theme="light"\]\s*\{([^{}]*)\}\s*$`,
+  ].join(String.raw`\s*`),
+  "u",
+);
+
 function themeDeclarations(source: string) {
-  const css = withoutComments(source);
-  const media = css.indexOf("@media");
-  const explicitLight = css.lastIndexOf(':root[data-theme="light"]');
+  const rules = paletteRules.exec(withoutComments(source));
+  if (!rules) {
+    throw new Error("Expected dark, system-light and chosen-light root palette rules");
+  }
+  const [, dark = "", systemLight = "", chosenLight = ""] = rules;
   return {
-    dark: declarations(css.slice(0, media)),
-    systemLight: declarations(css.slice(media, explicitLight)),
-    chosenLight: declarations(css.slice(explicitLight)),
+    dark: declarations(dark),
+    systemLight: declarations(systemLight),
+    chosenLight: declarations(chosenLight),
   };
 }
 
