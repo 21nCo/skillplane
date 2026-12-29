@@ -39,6 +39,7 @@ export interface SkillUse {
   readonly rules: readonly {
     readonly index: number;
     readonly credentialId: string;
+    readonly active?: boolean;
     readonly maxBump: SemanticBump;
     readonly used: number;
     readonly allowed: number | null;
@@ -195,14 +196,16 @@ export const limitReached = (used: number, allowed: number | null) =>
  */
 export function allowedNow(row: SkillUse, workspaceLimit: number | null) {
   const { usedToday, allowedToday, rules } = row;
-  if (!allowedToday || !rules.length) return allowedToday;
-  const left = rules.reduce(
+  if (!rules.length) return allowedToday;
+  const active = rules.filter((rule) => rule.active !== false);
+  if (!active.length) return 0;
+  const left = active.reduce(
     (sum, rule) => sum + Math.max(0, (rule.allowed ?? Infinity) - rule.used),
     0,
   );
   const room = Math.min(left, (workspaceLimit ?? Infinity) - usedToday);
-  if (room <= 0) return Math.min(allowedToday, usedToday);
-  return usedToday + room;
+  if (room <= 0) return Math.min(allowedToday ?? Infinity, usedToday);
+  return Number.isFinite(room) ? usedToday + room : null;
 }
 
 export function useText(

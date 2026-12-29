@@ -287,6 +287,13 @@ export class WorkspacePublishingRuleService {
       async ({ client }) => {
         const rule = await readRule(client, workspaceId);
         const rows = await readActiveSkills(client, workspaceId);
+        const control = this.controlPool === this.pool ? client : this.controlPool;
+        const keys = await control.query<{ id: string }>(
+          `SELECT id FROM service_principals WHERE workspace_id = $1 AND revoked_at IS NULL
+            AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
+          [workspaceId],
+        );
+        const activeKeys = new Set(keys.rows.map(({ id }) => id));
         const countsFor = await listDailyAutoPublicationCounts(
           client,
           workspaceId,
@@ -312,6 +319,7 @@ export class WorkspacePublishingRuleService {
               {
                 index,
                 credentialId: entry.credentialId,
+                active: activeKeys.has(entry.credentialId),
                 maxBump: entry.maxBump,
                 used: ruleCounts.get(index) ?? 0,
                 allowed: entry.dailyLimit,

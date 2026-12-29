@@ -772,3 +772,19 @@ it("shows no reached limit while another key of the skill still has room", async
   expect(html).not.toContain("Limit reached");
   expect(html).toContain("3 of 6 today");
 });
+
+it("excludes expired keys even when a key previously had unlimited capacity", () => {
+  const row = skill("test-expired-capacity", 5, 5, 1);
+  const ended = {
+    index: 1,
+    credentialId: "test-ended",
+    maxBump: "patch" as const,
+    used: 0,
+    allowed: null,
+    active: false,
+  };
+  expect(
+    allowedNow({ ...row, allowedToday: null, rules: [ended, ...row.rules] }, null),
+  ).toBe(5);
+  expect(allowedNow({ ...row, allowedToday: null, rules: [ended] }, null)).toBe(0);
+});
