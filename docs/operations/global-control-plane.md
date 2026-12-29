@@ -206,7 +206,8 @@ kept tables.
   `TRUNCATE` with SQLSTATE `55000` for every role, including the table owner
   and sessions with `session_replication_role = replica`. The table owner or a
   superuser can still disable or drop that trigger, or alter or drop a table.
-  The ownership check reports a missing table or a disabled trigger.
+  The ownership check reports a missing table, a disabled trigger, or a kept
+  table that inherits from or is a parent of a table outside the kept ones.
 - Running the command again, or a later release, copies nothing and keeps the
   tables. The ownership check of a release accepts exactly the recorded tables
   and refuses every other regional table (`CONTROL_TABLE_PRESENT`).
@@ -259,10 +260,10 @@ milliseconds, exactly as shown. Write each field once and the numbers as `1`
 and `0`.
 
 The command removes nothing when the file is missing, has an unknown, missing,
-or repeated field, reports a difference, or names another commit, cutover, or database. It
-also refuses when a workspace is not active in a declared cell, when a cell
-lacks a regional table, or when the kept tables are not exactly the recorded,
-closed ones. Otherwise one transaction drops exactly the recorded tables,
+or repeated field, reports a difference, or names another commit, cutover, or
+database. It also refuses when a workspace is not active in a declared cell,
+when a cell lacks a regional table, or when the kept tables are not exactly the
+recorded, closed ones. Otherwise one transaction drops exactly the recorded tables,
 without `CASCADE`, and records the removal and the checksums of the comparison.
 From then on the control database may hold no regional table at all. Running the
 command again reports `alreadyRemoved` and changes nothing.

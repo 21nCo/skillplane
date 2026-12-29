@@ -27,6 +27,10 @@ function argument(name) {
   return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
+function publicTables(tables) {
+  return tables.map((table) => `public."${table.replaceAll('"', '""')}"`).join(", ");
+}
+
 // Drops exactly the tables the move recorded. There is no CASCADE: anything else
 // that depends on them stops the removal. Not exported, so that nothing can
 // reach it without the checks in removeOldTopologyTables.
@@ -34,8 +38,7 @@ async function dropKeptTables(client, tables, evidence) {
   const control = new Set([...GLOBAL_CONTROL_TABLES, "skillplane_schema_migrations"]);
   const owned = tables.find((table) => control.has(table));
   if (owned) throw new Error(`TOPOLOGY_KEPT_TABLE_IS_CONTROL:${owned}`);
-  const names = tables.map((table) => `public."${table.replaceAll('"', '""')}"`);
-  await client.query(`DROP TABLE ${names.join(", ")}`);
+  await client.query(`DROP TABLE ${publicTables(tables)}`);
   await client.query(
     `UPDATE topology_cutover_state
         SET kept_tables_removed_at = now(), kept_tables_comparison = $1::jsonb,
@@ -89,6 +92,11 @@ export async function removeOldTopologyTables(options = {}) {
           manifest.cells.map((cell) => cell.regionId),
         );
         await assertTopologyRollbackProof(client);
+        // Locked before the check, so that nothing can be attached to them or
+        // changed about them between the check and the drop.
+        await client.query(
+          `LOCK TABLE ${publicTables(move.keptTables)} IN ACCESS EXCLUSIVE MODE`,
+        );
         await assertOnlyKeptRegionalTables(client, move);
         await dropKeptTables(client, move.keptTables, {
           sha256,

@@ -122,8 +122,9 @@ export async function listRegionalTablesInControl(
 
 /**
  * Refuses a control database that lost a kept table or where one can be
- * written to. A partition or child table counts as part of its parent, because
- * it takes writes of its own and goes when the parent is dropped.
+ * written to. Inheritance and partitions may not reach outside the kept tables:
+ * a child takes writes of its own and a partition goes with its parent, and a
+ * write to a parent changes rows of its children without firing their guard.
  */
 export async function assertKeptTablesClosed(
   client: Queryable,
@@ -149,21 +150,25 @@ export async function assertKeptTablesClosed(
   const names = new Set(guarded.rows.map((row) => row.table_name));
   const writable = kept.find((table) => !names.has(table));
   if (writable) throw new Error(`CONTROL_KEPT_TABLE_WRITABLE:${writable}`);
-  const children = await client.query<{ table_name: string }>(
-    `SELECT parent.relname AS table_name
+  const linked = await client.query<{ table_name: string }>(
+    `WITH relations AS (
+       SELECT oid, relname,
+              relnamespace = 'public'::regnamespace AND relname = ANY($1::text[])
+                AS kept
+         FROM pg_class
+     )
+     SELECT CASE WHEN parent.kept THEN parent.relname ELSE child.relname END
+              AS table_name
        FROM pg_inherits AS inheritance
-       JOIN pg_class AS parent ON parent.oid = inheritance.inhparent
-       JOIN pg_class AS child ON child.oid = inheritance.inhrelid
-      WHERE parent.relnamespace = 'public'::regnamespace
-        AND parent.relname = ANY($1::text[])
-        AND NOT (child.relnamespace = 'public'::regnamespace
-                 AND child.relname = ANY($1::text[]))
-      ORDER BY parent.relname
+       JOIN relations AS parent ON parent.oid = inheritance.inhparent
+       JOIN relations AS child ON child.oid = inheritance.inhrelid
+      WHERE parent.kept <> child.kept
+      ORDER BY table_name
       LIMIT 1`,
     [kept],
   );
-  const parent = children.rows[0]?.table_name;
-  if (parent) throw new Error(`CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:${parent}`);
+  const table = linked.rows[0]?.table_name;
+  if (table) throw new Error(`CONTROL_KEPT_TABLE_INHERITANCE:${table}`);
 }
 
 /**

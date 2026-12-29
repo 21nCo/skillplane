@@ -471,6 +471,10 @@ describe("old tables after the move to regional cells", () => {
       /CONTROL_TABLE_PRESENT:datafn_other_records/u,
     );
     await assert.rejects(
+      verifyDevelopmentTopologyDatabaseOwnership(databases),
+      /CONTROL_TABLE_PRESENT:datafn_other_records/u,
+    );
+    await assert.rejects(
       removeWith(passingComparison(safety)),
       /CONTROL_TABLE_PRESENT:datafn_other_records/u,
     );
@@ -512,20 +516,31 @@ describe("old tables after the move to regional cells", () => {
       false,
     );
 
-    // A child table in another schema takes writes of its own and would go with
-    // its parent.
-    await control.query(`CREATE SCHEMA elsewhere;
-      CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
-    for (const check of [
-      verifyOwnership,
-      () => removeWith(passingComparison(safety)),
+    // A child elsewhere takes writes of its own, and a write to a parent
+    // elsewhere reaches the kept table.
+    for (const [link, unlink] of [
+      [
+        "CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records)",
+        "DROP TABLE elsewhere.records",
+      ],
+      [
+        `CREATE TABLE elsewhere.records (__ns text NOT NULL);
+         ALTER TABLE public.datafn_fixture_records INHERIT elsewhere.records`,
+        "ALTER TABLE public.datafn_fixture_records NO INHERIT elsewhere.records",
+      ],
     ]) {
-      await assert.rejects(
-        check(),
-        /CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:datafn_fixture_records/u,
-      );
+      await control.query(`CREATE SCHEMA elsewhere; ${link};`);
+      for (const check of [
+        verifyOwnership,
+        () => removeWith(passingComparison(safety)),
+      ]) {
+        await assert.rejects(
+          check(),
+          /CONTROL_KEPT_TABLE_INHERITANCE:datafn_fixture_records/u,
+        );
+      }
+      await control.query(`${unlink}; DROP SCHEMA elsewhere CASCADE;`);
     }
-    await control.query("DROP SCHEMA elsewhere CASCADE");
 
     // A record changed by hand to name a control table is refused too.
     await control.query(
@@ -565,12 +580,68 @@ describe("old tables after the move to regional cells", () => {
     assert.equal((await verifyOwnership()).control.keptTableCount, 0);
   }, 180_000);
 
+  it("sees a table that is attached while the removal waits for its locks", async () => {
+    const { safety } = await move();
+    const kept = await oldTables();
+    const other = await control.connect();
+    try {
+      await other.query(`BEGIN;
+        CREATE SCHEMA elsewhere;
+        CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
+      const removal = assert.rejects(
+        removeWith(passingComparison(safety)),
+        /CONTROL_KEPT_TABLE_INHERITANCE:datafn_fixture_records/u,
+      );
+      for (let waiting = 0; waiting === 0;) {
+        const locks = await other.query(
+          `SELECT count(*)::integer AS waiting FROM pg_locks
+            WHERE NOT granted AND relation = 'datafn_fixture_records'::regclass`,
+        );
+        waiting = locks.rows[0].waiting;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await other.query("COMMIT");
+      await removal;
+    } finally {
+      other.release();
+    }
+    assert.deepEqual(await oldTables(), kept);
+  }, 60_000);
+
+  it("does not prune a table whose rows a policy hides", async () => {
+    await move();
+    const role = `old_tables_migrator_${crypto.randomUUID().slice(0, 8)}`;
+    await control.query(`CREATE ROLE "${role}";
+      GRANT ALL ON SCHEMA public TO "${role}";
+      GRANT ALL ON ALL TABLES IN SCHEMA public TO "${role}";
+      CREATE TABLE datafn_hidden (__ns text);
+      INSERT INTO datafn_hidden VALUES ('n');
+      ALTER TABLE datafn_hidden ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+      ALTER TABLE datafn_hidden OWNER TO "${role}";`);
+    try {
+      const url = new URL(databases.control.url);
+      url.searchParams.set("options", `-c role=${role}`);
+      await assert.rejects(
+        migrateDatabase(url.href, {
+          role: "control",
+          initialWorkspaceRegion: "in-south",
+          workspaceRegions: ["in-south", "us-east"],
+        }),
+        /row-level security policy for table "datafn_hidden"/u,
+      );
+      const rows = await control.query("SELECT * FROM datafn_hidden");
+      assert.equal(rows.rows.length, 1);
+    } finally {
+      await control.query(`DROP OWNED BY "${role}"; DROP ROLE "${role}"`);
+    }
+  }, 60_000);
+
   it("completes no move with a child table outside the recorded ones", async () => {
     await control.query(`CREATE SCHEMA elsewhere;
       CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
     await assert.rejects(
       move(),
-      /CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:datafn_fixture_records/u,
+      /CONTROL_KEPT_TABLE_INHERITANCE:datafn_fixture_records/u,
     );
     const stopped = await readTopologyMove(control);
     assert.equal(stopped.state, "copying");

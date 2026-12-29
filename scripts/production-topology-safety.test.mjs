@@ -108,6 +108,21 @@ describe("production topology safety evidence", () => {
     }
   });
 
+  it("refuses a control character that could name a second database", () => {
+    assert.throws(
+      () =>
+        productionTopologyDatabases(
+          { cells: [] },
+          {
+            controlDatabaseUrl:
+              "postgresql://skillplane:test-password@control.db.example/skillplane?application_name=x%00database%00other",
+            productionDatabase: { fingerprint: "unused" },
+          },
+        ),
+      /SKILLPLANE_CONTROL_DATABASE_URL must not contain a control character/u,
+    );
+  });
+
   it("names the completed move beside the commit of this release", () => {
     const cutover = {
       id: "legacy-to-cells",

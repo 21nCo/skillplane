@@ -132,6 +132,9 @@ async function pruneRegionalTables(
     throw new Error("TOPOLOGY_CUTOVER_IN_PROGRESS");
   }
   const kept = move?.keptTables ?? [];
+  // Rows that a row security policy hides must fail the check below, not make
+  // the table look empty.
+  await client.query("SET LOCAL row_security = off");
   const empty: string[] = [];
   for (const table of unowned) {
     if (kept.includes(table)) continue;

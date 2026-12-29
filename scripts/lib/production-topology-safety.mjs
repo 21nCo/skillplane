@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { Pool } from "pg";
 import {
   GLOBAL_CONTROL_TABLES,
   REGIONAL_WORKSPACE_TABLES,
@@ -9,7 +8,12 @@ import {
   readTopologyMove,
   TOPOLOGY_CUTOVER_ID,
 } from "../../packages/db/dist/src/topology-kept-tables.js";
-import { destinationKey, driverDestination } from "./driver-destination.mjs";
+import { readDatabaseSnapshot } from "./database-snapshot.mjs";
+import {
+  controlCharacterRefusal,
+  destinationKey,
+  driverDestination,
+} from "./driver-destination.mjs";
 import {
   parseDirectPostgresUrl,
   postgresTlsEvidence,
@@ -59,9 +63,12 @@ export function topologyFingerprints(databases) {
 }
 
 // A fingerprint is made from the address, so it only identifies the database
-// when the driver connects there. Its parameters and PGPORT can move it.
+// when the driver connects there. Its parameters and PGPORT can move it, and a
+// control character can add a second database to the startup packet.
 function topologyDatabase(url, name) {
   const database = parseDirectPostgresUrl(url, name);
+  const refusal = controlCharacterRefusal(database.url);
+  if (refusal) throw new Error(`${name} must not contain ${refusal}`);
   if (
     destinationKey(driverDestination(database.url)) !==
     destinationKey(database.identity)
@@ -232,40 +239,18 @@ export function assertRecentTopologyMigrationState(input) {
   return state;
 }
 
-// Reads one database in a single snapshot, so that a removal of the old tables
-// that commits meanwhile is seen completely or not at all.
-async function inspectDatabase(database, applicationName, tlsEvidence, inspect) {
-  const pool = new Pool({
-    connectionString: database.url,
-    application_name: applicationName,
-    max: 1,
-    connectionTimeoutMillis: 10_000,
-  });
-  try {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+function inspectDatabase(database, applicationName, tlsEvidence, inspect) {
+  return readDatabaseSnapshot(
+    database,
+    { application_name: applicationName, connectionTimeoutMillis: 10_000 },
+    async (client, tables) => {
       const ssl = await client.query(
         "SELECT ssl, version, cipher, bits FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
       );
-      const result = await client.query(
-        `SELECT table_name
-           FROM information_schema.tables
-          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-          ORDER BY table_name`,
-      );
-      const tables = new Set(result.rows.map((row) => row.table_name));
       const tls = await tlsEvidence(client, ssl.rows[0]);
-      const details = await inspect(client, tables);
-      await client.query("COMMIT");
-      return { tableCount: tables.size, ...details, tls };
-    } finally {
-      // Closes the connection, and with it a transaction that an error left open.
-      client.release(true);
-    }
-  } finally {
-    await pool.end();
-  }
+      return { tableCount: tables.size, ...(await inspect(client, tables)), tls };
+    },
+  );
 }
 
 function requireTables(tables, required, label) {
