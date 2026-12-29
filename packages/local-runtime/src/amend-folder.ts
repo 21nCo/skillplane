@@ -116,12 +116,21 @@ const definiteRefusals = new Set([
   "SKILL_BUNDLE_INVALID",
   "SKILL_BUNDLE_TOO_LARGE",
   "SKILL_PATH_INVALID",
+  "SKILL_DEPENDENCY_CONFLICT",
   "LEARNING_METADATA_INVALID",
   "AMENDMENT_POLICY_DENIED",
   "IDEMPOTENCY_KEY_REQUIRED",
   "IDEMPOTENCY_KEY_REUSED",
 ]);
 const optionText = z.string().trim().min(1);
+/** The saved file: the exact request and a mark for the access key that sent it. */
+const pendingSchema = z
+  .object({
+    sender: z.string().regex(/^[a-f0-9]{16}$/u),
+    request: folderAmendRequestSchema,
+  })
+  .strict();
+type PendingAmend = z.infer<typeof pendingSchema>;
 const learningOptions = z.object({
   summary: optionText.max(2_000),
   why: optionText.max(10_000),
@@ -252,7 +261,10 @@ interface LocalFile {
   bytes: Buffer;
   sha256: string;
 }
-function folderFiles(dir: string): Map<string, LocalFile> {
+function folderFiles(
+  dir: string,
+  base: ReadonlyMap<string, string>,
+): Map<string, LocalFile> {
   const files = new Map<string, LocalFile>();
   let total = 0;
   function walk(prefix: string) {
@@ -268,6 +280,8 @@ function folderFiles(dir: string): Map<string, LocalFile> {
       if (path === FETCH_NOTE || path === PENDING_AMEND || tempName.test(path)) {
         if (entry.isFile()) continue;
       }
+      // Finder leaves this file in every folder that it opens.
+      if (entry.name === ".DS_Store" && entry.isFile() && !base.has(path)) continue;
       validPath(path, entry.isDirectory());
       if (entry.isDirectory()) {
         walk(path + "/");
@@ -311,13 +325,13 @@ function changedPaths(
     });
 }
 
-function readPending(path: string): FolderAmendRequest | undefined {
+function readPending(path: string): PendingAmend | undefined {
   try {
     const data: unknown = JSON.parse(
       readSafe(path, 2 * BUNDLE_LIMITS.expandedBytes).toString(),
     );
-    const parsed = folderAmendRequestSchema.parse(data);
-    for (const change of parseAmendmentOperations(parsed.changes))
+    const parsed = pendingSchema.parse(data);
+    for (const change of parseAmendmentOperations(parsed.request.changes))
       validPath(change.path);
     return parsed;
   } catch (error) {
@@ -329,10 +343,10 @@ function readPending(path: string): FolderAmendRequest | undefined {
   }
 }
 
-function persistPending(dir: string, path: string, request: FolderAmendRequest) {
+function persistPending(dir: string, path: string, pending: PendingAmend) {
   const stage = join(dir, `.skillplane-write-${randomUUID()}`);
   try {
-    writeAtomic(stage, JSON.stringify(request) + "\n");
+    writeAtomic(stage, JSON.stringify(pending) + "\n");
     linkSync(stage, path);
     syncDirectory(dir);
   } catch (error) {
@@ -435,7 +449,7 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
     const note = readNote(notePath, workspace);
     const base = inventory(note.files);
     const pending = readPending(pendingPath);
-    if (pending && pending.skillId !== note.skillId)
+    if (pending && pending.request.skillId !== note.skillId)
       throw new AmendFolderError(
         "AMEND_PENDING_INVALID",
         "The saved amendment request belongs to another skill.",
@@ -463,8 +477,19 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
         "Fetch the whole skill from this workspace before amending the folder.",
       );
 
-    const submit = async (request: FolderAmendRequest, replayed: boolean) => {
-      let saved = request;
+    const sender = await provider.senderMark();
+    if (pending && pending.sender !== sender)
+      throw new AmendFolderError(
+        "AMEND_PENDING_SENDER",
+        `An earlier amendment from this folder was sent with another access key, and its answer is missing. Run amend with that key. If you no longer have it, check the skill's waiting changes first and then delete ${PENDING_AMEND}.`,
+      );
+
+    /** Returns the review's ID when an earlier, rejected change answered this new one. */
+    const submit = async (
+      request: FolderAmendRequest,
+      replayed: boolean,
+    ): Promise<string | undefined> => {
+      let saved: PendingAmend = { sender, request };
       const pendingBody = () => {
         checkDirectory();
         return stableJson(readPending(pendingPath) ?? null);
@@ -487,7 +512,7 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
               hash(Buffer.from(change.contentBase64, "base64")),
             );
         }
-        const further = changedPaths(requested, folderFiles(dir));
+        const further = changedPaths(requested, folderFiles(dir, base));
         return further.length
           ? `The folder has further changes: ${further.map((path) => JSON.stringify(path)).join(", ")}.`
           : "The folder has no further changes.";
@@ -496,8 +521,9 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
       try {
         answer = await provider.amend(request, {
           signal,
-          beforeFallback: (fallback) => {
+          beforeFallback: (request) => {
             const body = pendingBody();
+            const fallback = { sender, request };
             if (body === stableJson(saved))
               writeAtomic(pendingPath, JSON.stringify(fallback) + "\n");
             else if (body !== stableJson(fallback))
@@ -528,7 +554,22 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
         }
         throw error;
       }
+      // The server repeats its first answer, also when the change was decided since.
+      const status =
+        answer.candidate.state === "candidate"
+          ? await provider
+              .reviewStatus(note.skillId, answer.review.id, signal)
+              .catch(() => undefined)
+          : "approved";
+      if (answer.candidate.state === "candidate" && status && status !== "pending") {
+        clear();
+        if (status === "rejected" && !replayed) return answer.review.id;
+        report(`This change no longer waits for review: ${status}.`);
+        report(furtherChanges());
+        return;
+      }
       const published = reportAnswer(answer, report);
+      if (!status) report("Could not check whether this change still waits.");
       if (
         note.versionId !== request.baseVersionId &&
         note.versionId !== answer.candidate.id
@@ -562,14 +603,15 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
       }
       clear();
       if (replayed) report(furtherChanges());
+      return;
     };
 
     if (pending) {
-      await submit(pending, true);
+      await submit(pending.request, true);
       return;
     }
 
-    const local = folderFiles(dir);
+    const local = folderFiles(dir, base);
     const touched = changedPaths(base, local);
     if (touched.length === 0) {
       report("No changes in the folder.");
@@ -650,13 +692,16 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
       modelName: model ?? provider.caller.modelName,
     };
     const identityFields = { ...caller, runId: "", sessionId: "", conversationId: "" };
-    const key = `folder-amend:${hash(stableJson({ workspace, ...body, caller: identityFields }))}`;
-    const parsed = folderAmendRequestSchema.safeParse({
-      ...body,
-      idempotencyKey: key,
-      caller: { ...caller, runId: key, sessionId: key, conversationId: key },
-      includeResult: true,
-    });
+    const requestWith = (identity: unknown) => {
+      const key = `folder-amend:${hash(stableJson(identity))}`;
+      return folderAmendRequestSchema.safeParse({
+        ...body,
+        idempotencyKey: key,
+        caller: { ...caller, runId: key, sessionId: key, conversationId: key },
+        includeResult: true,
+      });
+    };
+    const parsed = requestWith({ workspace, ...body, caller: identityFields });
     if (!parsed.success) {
       const fields = [
         ...new Set(parsed.error.issues.map((issue) => issue.path.join("."))),
@@ -682,10 +727,18 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
           `The latest version changed again to ${latest.version.semanticVersion ?? latest.version.id} (${latest.version.id}).`,
         );
     }
-    signal.throwIfAborted();
-    checkDirectory();
-    persistPending(dir, pendingPath, parsed.data);
-    await submit(parsed.data, false);
+    let request: FolderAmendRequest | undefined = parsed.data;
+    while (request) {
+      signal.throwIfAborted();
+      checkDirectory();
+      persistPending(dir, pendingPath, { sender, request });
+      const rejected = await submit(request, false);
+      // The same key would bring the rejected change back; the next one follows from it, so a
+      // repeat of this command still finds the change that waits now.
+      request = rejected
+        ? requestWith({ after: request.idempotencyKey, rejected }).data
+        : undefined;
+    }
   } catch (error) {
     throw folderError(error);
   }

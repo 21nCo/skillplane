@@ -91,6 +91,9 @@ function makeVersion(revision: number, contents: Contents) {
 type Mode =
   | "published"
   | "waiting"
+  | "waiting-lost"
+  | "waiting-unchecked"
+  | "dependency"
   | "lost"
   | "legacy"
   | "legacy-published"
@@ -121,7 +124,39 @@ function fixture(mode: Mode = "published") {
   const saved: string[] = [];
   const outputs: string[] = [];
   const answers = new Map<string, unknown>();
+  const decided = new Map<string, string>();
+  let accessKey = key;
   let currentReads = 0;
+  interface Answer {
+    candidate: { id: string; digest: string; revision: number };
+    review: { id: string; status: string };
+    policyDecision: unknown;
+  }
+  const candidateOf = ({ candidate, review, policyDecision }: Answer) => ({
+    review: {
+      id: review.id,
+      status: decided.get(review.id) ?? review.status,
+      decisionReason: null,
+      requestedBy: { actorType: "service_principal", agent: null, model: null },
+      policyDecision,
+      reviewedAt: null,
+      createdAt: time,
+      updatedAt: time,
+    },
+    candidate: {
+      id: candidate.id,
+      revision: candidate.revision,
+      semanticVersion: null,
+      state: "pending_review",
+      source: "agent_amendment",
+      digest: candidate.digest,
+      baseVersionId: first.version.id,
+      proposedBump: "patch",
+      changeSummary: "Test summary",
+      createdAt: time,
+      publishedAt: null,
+    },
+  });
   const note: FetchFolderNote = {
     workspace,
     dir,
@@ -148,7 +183,7 @@ function fixture(mode: Mode = "published") {
   };
 
   vi.stubGlobal("fetch", async (_url: URL, init?: RequestInit) => {
-    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${key}`);
+    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessKey}`);
     if (mode === "signed-out") return new Response(null, { status: 401 });
     if (init?.method === "GET") return new Response(null, { status: 405 });
     const { id, method, params } = JSON.parse(String(init?.body));
@@ -209,14 +244,25 @@ function fixture(mode: Mode = "published") {
         ).toString("base64"),
       });
     }
+    if (params.name === "skill_candidates_list") {
+      if (mode === "waiting-unchecked") return refuse("NOT_FOUND", "Unknown tool");
+      return ok({
+        requestId: "test-candidates",
+        skillId: skill.id,
+        candidates: [...answers.values()].map((answer) =>
+          candidateOf(answer as Answer),
+        ),
+        nextCursor: null,
+      });
+    }
     expect(params.name).toBe("skill_amend");
     const request = args as FolderAmendRequest;
     requests.push(request);
     const disk = readFileSync(pending, "utf8");
     saved.push(disk);
-    expect(JSON.parse(disk)).toEqual(request);
+    expect(JSON.parse(disk).request).toEqual(request);
     expect(statSync(pending).mode & 0o777).toBe(0o600);
-    expect(disk).not.toContain(key);
+    expect(disk).not.toContain(accessKey);
     const unknown = (rejectedProperty: string, instancePath = "/") => ({
       rejectedProperty,
       keyword: "additionalProperties",
@@ -297,6 +343,8 @@ function fixture(mode: Mode = "published") {
             : "[{damaged",
       });
     }
+    if (mode === "dependency")
+      return refuse("SKILL_DEPENDENCY_CONFLICT", "Dependency is unavailable");
     if (mode === "timeout") {
       await new Promise((_, reject) => {
         const signal = init?.signal;
@@ -320,7 +368,7 @@ function fixture(mode: Mode = "published") {
           change.content ?? Buffer.from(change.contentBase64 ?? "", "base64"),
         );
     }
-    const waiting = mode === "waiting" || mode === "legacy";
+    const waiting = mode.startsWith("waiting") || mode === "legacy";
     const contents = Object.fromEntries(body);
     const resultVersion = waiting ? makeVersion(2, contents) : publish(contents);
     const { version } = resultVersion;
@@ -354,7 +402,10 @@ function fixture(mode: Mode = "published") {
         createdAt: time,
         publishedAt: waiting ? null : time,
       },
-      review: { id: "test-review", status: waiting ? "pending" : "approved" },
+      review: {
+        id: `test-review-${String(answers.size + 1)}`,
+        status: waiting ? "pending" : "approved",
+      },
       policyDecision: {
         outcome: waiting ? "review_required" : "auto_publish",
         reason,
@@ -369,8 +420,8 @@ function fixture(mode: Mode = "published") {
         : {}),
     };
     answers.set(request.idempotencyKey, answer);
-    if (mode === "lost" || mode === "legacy-lost")
-      throw new Error(`Lost answer with ${key}`);
+    if (["lost", "waiting-lost", "legacy-lost"].includes(mode))
+      throw new Error(`Lost answer with ${accessKey}`);
     if (mode === "unreadable")
       return response({ content: [{ type: "text", text: "unreadable response" }] });
     return ok(answer);
@@ -378,7 +429,7 @@ function fixture(mode: Mode = "published") {
   const provider = (oauth = false) =>
     new CloudWorkspaceProvider(
       workspace,
-      new McpTransport(workspace.endpoint, () => Promise.resolve(key)),
+      new McpTransport(workspace.endpoint, () => Promise.resolve(accessKey)),
       declaredCaller("test-agent"),
       oauth,
     );
@@ -403,7 +454,11 @@ function fixture(mode: Mode = "published") {
     calls,
     saved,
     answers,
+    decided,
     provider,
+    useKey: (next: string) => {
+      accessKey = next;
+    },
     publish,
     readNote: () => JSON.parse(readFileSync(file(FETCH_NOTE), "utf8")),
     run: (overrides?: Partial<typeof options>) =>
@@ -508,6 +563,79 @@ it("keeps its note while waiting and the same command makes only one candidate",
     "https://app.example.test/test-workspace/skills/test-folder/candidates/test-review",
   );
   expect(existsSync(f.pending)).toBe(false);
+});
+
+it("sends a withdrawn or rejected change as a new one, and the repeat finds that one", async () => {
+  const f = fixture("waiting");
+  f.write("references/change.txt", "test-edit");
+  await f.run();
+  f.decided.set("test-review-1", "rejected");
+  await f.run();
+  expect(f.answers.size).toBe(2);
+  expect(f.requests.at(-1)).toMatchObject({ changes: f.requests[0]?.changes });
+  await f.run();
+  expect(f.answers.size).toBe(2);
+  f.decided.set("test-review-2", "rejected");
+  await f.run();
+  expect(f.answers.size).toBe(3);
+  expect(existsSync(f.pending)).toBe(false);
+  expect(
+    f.outputs.filter((line) => line.startsWith("Waiting for review")),
+  ).toHaveLength(4);
+});
+
+it("says that a change was decided when its lost answer comes late, and sends nothing new", async () => {
+  const f = fixture("waiting-lost");
+  f.write("references/change.txt", "test-edit");
+  await expect(f.run()).rejects.toMatchObject({ exitCode: 5 });
+  f.decided.set("test-review-1", "rejected");
+  await f.run();
+  expect(f.answers.size).toBe(1);
+  expect(f.outputs).toEqual([
+    "This change no longer waits for review: rejected.",
+    "The folder has no further changes.",
+  ]);
+  expect(existsSync(f.pending)).toBe(false);
+});
+
+it("reports the answer and says so when it cannot check the change", async () => {
+  const f = fixture("waiting-unchecked");
+  f.write("references/change.txt", "test-edit");
+  await f.run();
+  expect(f.outputs).toContain("Waiting for review: daily_limit_reached");
+  expect(f.outputs.at(-1)).toBe("Could not check whether this change still waits.");
+  expect(existsSync(f.pending)).toBe(false);
+});
+
+it("does not send a saved request with another access key", async () => {
+  const f = fixture("lost");
+  f.write("references/change.txt", "test-edit");
+  await expect(f.run()).rejects.toMatchObject({ exitCode: 5 });
+  f.useKey("test-other-api-token");
+  await expect(f.run()).rejects.toMatchObject({ code: "AMEND_PENDING_SENDER" });
+  expect(f.requests).toHaveLength(1);
+  expect(readFileSync(f.pending, "utf8")).toBe(f.saved[0]);
+  f.useKey(key);
+  await f.run();
+  expect(f.requests[1]).toEqual(f.requests[0]);
+});
+
+it("clears a request refused for its dependencies, so that the corrected files are sent", async () => {
+  const f = fixture("dependency");
+  f.write("references/change.txt", "test-edit");
+  await expect(f.run()).rejects.toMatchObject({ code: "SKILL_DEPENDENCY_CONFLICT" });
+  expect(existsSync(f.pending)).toBe(false);
+});
+
+it("leaves the files out that Finder writes, but not one that belongs to the skill", async () => {
+  const f = fixture();
+  f.write(".DS_Store", "test-finder");
+  f.write("references/.DS_Store", "test-finder");
+  await f.run();
+  expect(f.outputs).toEqual(["No changes in the folder."]);
+  const own = { path: "references/.DS_Store", sha256: hash("test-own") };
+  f.writeNote({ ...f.note, files: [...f.note.files, own] });
+  await expect(f.run()).rejects.toMatchObject({ code: "DIGEST_MISMATCH" });
 });
 
 it("replays the recorded request before checking versions and only reports later local edits", async () => {

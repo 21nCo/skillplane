@@ -872,26 +872,43 @@ export class CloudWorkspaceProvider implements WorkspaceProvider {
       ? output
       : { skillId: output.skillId, versionId: output.candidate.id };
   }
+  /** A mark for the access key in use. It tells two keys apart and cannot be turned back. */
+  async senderMark(): Promise<string> {
+    if (!(this.transport instanceof McpTransport))
+      throw new RuntimeError("CREDENTIAL_UNAVAILABLE");
+    return hash(`skillplane-amend-sender:${await this.transport.token()}`).slice(0, 16);
+  }
   async candidates(skillId: string): Promise<unknown> {
     await this.requireMember(skillId);
-    let cursor: string | null = null;
     const items = [];
+    for await (const page of this.candidatePages(skillId)) items.push(...page);
+    return items;
+  }
+  /** What became of one change, or undefined when the server does not list it. */
+  async reviewStatus(skillId: string, reviewId: string, signal: AbortSignal) {
+    for await (const page of this.candidatePages(skillId, signal)) {
+      const found = page.find(({ review }) => review.id === reviewId);
+      if (found) return found.review.status;
+    }
+    return undefined;
+  }
+  private async *candidatePages(skillId: string, signal?: AbortSignal) {
+    let cursor: string | null = null;
     const seen = new Set<string>();
     do {
       const page = skillCandidatesListOutputSchema.parse(
-        await this.call("skill_candidates_list", {
-          skill: { id: skillId },
-          limit: 100,
-          cursor,
-        }),
+        await this.call(
+          "skill_candidates_list",
+          { skill: { id: skillId }, limit: 100, cursor },
+          signal,
+        ),
       );
       if (page.skillId !== skillId) throw new RuntimeError("SKILL_MISMATCH");
-      items.push(...page.candidates);
+      yield page.candidates;
       cursor = page.nextCursor;
       if (cursor && seen.has(cursor)) throw new RuntimeError("PAGINATION_INVALID");
       if (cursor) seen.add(cursor);
     } while (cursor);
-    return items;
   }
   async decide(
     skillId: string,
