@@ -55,7 +55,7 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
     const principal = await workspaceUser(context);
     authorize(principal, "skills:publish");
     const body = await readJsonObject(context);
-    const fields = ["rule", "expectedUpdatedAt", "expectedAffectedSkillIds"];
+    const fields = ["rule", "expectedUpdatedAt", "expectedSkillRevision"];
     if (Object.keys(body).some((key) => !fields.includes(key))) {
       throw new DomainError(
         "PUBLISHING_RULE_INVALID",
@@ -63,15 +63,15 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
         400,
       );
     }
-    const { rule, expectedUpdatedAt, expectedAffectedSkillIds } = body;
+    const { rule, expectedUpdatedAt, expectedSkillRevision } = body;
     if (
-      expectedAffectedSkillIds !== undefined &&
-      (!Array.isArray(expectedAffectedSkillIds) ||
-        !expectedAffectedSkillIds.every((id): id is string => typeof id === "string"))
+      expectedSkillRevision !== undefined &&
+      (typeof expectedSkillRevision !== "string" ||
+        !/^[0-9a-f]{64}$/u.test(expectedSkillRevision))
     ) {
       throw new DomainError(
         "PUBLISHING_RULE_INVALID",
-        "expectedAffectedSkillIds must be an array of skill IDs",
+        "The skill list revision is invalid",
         400,
       );
     }
@@ -89,7 +89,7 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
       principal,
       rule,
       expectedUpdatedAt,
-      ...(expectedAffectedSkillIds !== undefined ? { expectedAffectedSkillIds } : {}),
+      ...(expectedSkillRevision !== undefined ? { expectedSkillRevision } : {}),
       idempotencyKey: requireIdempotencyKey(context),
       requestId: context.get("requestId"),
       fencingEpoch: routingEpoch(context),

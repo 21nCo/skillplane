@@ -60,6 +60,7 @@ const skillPage = (
   nextCursor: string | null = null,
 ): SkillPage => ({
   skills,
+  skillRevision: "test-skill-revision",
   total,
   aboveTotal: skills.filter((skill) => skill.above).length,
   nextCursor,
@@ -295,6 +296,33 @@ it("asks before raising and lists skills that gain a higher limit or an added ke
   expect(api.putRule).not.toHaveBeenCalled();
   await page.confirmRule();
   expect(page.rule?.dailyLimit).toBe(50);
+});
+
+it("restarts a confirmation when its pages describe different skill revisions", async () => {
+  const api = mockApi();
+  const first = {
+    ...skillPage([skill("first", 40, 20)], 2, "test-next"),
+    skillRevision: "first",
+  };
+  const second = {
+    ...skillPage([skill("second", 40, 20)], 2),
+    skillRevision: "changed",
+  };
+  api.getSkills.mockImplementation(async (_view, cursor) => (cursor ? second : first));
+  const page = new Publishing(api, "owner");
+  await page.load();
+  api.getSkills.mockClear();
+  await page.ask("remove");
+  await page.confirmRule();
+  expect(api.getSkills.mock.calls.map(([, cursor]) => cursor)).toEqual([
+    null,
+    "test-next",
+    null,
+    "test-next",
+  ]);
+  expect(page.questionReady).toBe(false);
+  expect(page.error).toContain("list of skills changed");
+  expect(api.putRule).not.toHaveBeenCalled();
 });
 
 it("shows the next UTC day boundary in +05:30 and behind UTC, with UTC beside the limit", () => {

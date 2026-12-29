@@ -52,6 +52,7 @@ const FIRST_RULE: WorkspaceLimit = {
 };
 const EMPTY_SKILLS: SkillPage = {
   skills: [],
+  skillRevision: "",
   total: 0,
   aboveTotal: 0,
   nextCursor: null,
@@ -129,6 +130,7 @@ export class Publishing {
   lowered = $state.raw<readonly string[]>([]);
   failed = $state.raw<readonly string[]>([]);
   private pendingRule: { body: RuleWrite; key: string } | null = null;
+  private questionRevision: string | undefined;
   private pendingLower: readonly LowerAttempt[] = [];
 
   constructor(
@@ -323,15 +325,27 @@ export class Publishing {
     }
   }
 
-  private async allSkills(view: SkillView) {
+  private async allSkills(
+    view: SkillView,
+    retry = true,
+  ): Promise<{
+    skills: readonly SkillUse[];
+    revision: string | undefined;
+  }> {
     let skills: readonly SkillUse[] = [];
     let cursor: string | null = null;
+    let revision: string | undefined;
     do {
       const page = await this.api.getSkills(view, cursor, 100);
+      if (view === "use" && revision !== undefined && page.skillRevision !== revision) {
+        if (retry) return this.allSkills(view, false);
+        throw new Error("The list of skills changed. Load it again before confirming.");
+      }
+      revision = page.skillRevision;
       skills = mergeRows(skills, page.skills, (row) => row.skillId);
       cursor = page.nextCursor;
     } while (cursor);
-    return skills;
+    return { skills, revision };
   }
 
   async save() {
@@ -354,16 +368,15 @@ export class Publishing {
     this.busy = true;
     this.error = null;
     try {
-      const rows = await this.allSkills(question === "lower" ? "above" : "use");
+      const { skills: rows, revision } = await this.allSkills(
+        question === "lower" ? "above" : "use",
+      );
+      this.questionRevision = revision;
       this.questionRows =
         question === "lower"
           ? rows
           : rows.filter((row) =>
-              skillGains(
-                row.policy,
-                this.rule,
-                question === "remove" ? null : this.next,
-              ),
+              skillGains(row, question === "remove" ? null : this.next),
             );
       if (question === "lower") {
         this.pendingLower = rows.map((row) => ({ row, key: crypto.randomUUID() }));
@@ -382,6 +395,7 @@ export class Publishing {
   private clearQuestion() {
     this.question = null;
     this.questionRows = [];
+    this.questionRevision = undefined;
     this.questionReady = false;
     this.pendingLower = [];
   }
@@ -393,19 +407,18 @@ export class Publishing {
   }
 
   async confirmRule() {
-    if (!this.questionReady) return;
+    if (!this.questionReady || !this.questionRevision) return;
     if (this.question === "remove") await this.write(null);
     if (this.question === "raise" && this.canSave) await this.write(this.next);
   }
 
   private async write(rule: WorkspaceRule | null) {
     if (!this.canManage || this.busy || this.ruleConflict) return;
-    const confirmed = this.question === "remove" || this.question === "raise";
     const body = {
       rule,
       expectedUpdatedAt: this.rule?.updatedAt ?? null,
-      ...(confirmed
-        ? { expectedAffectedSkillIds: this.questionRows.map((row) => row.skillId) }
+      ...(this.questionRevision
+        ? { expectedSkillRevision: this.questionRevision }
         : {}),
     };
     const pending = this.pendingRule;

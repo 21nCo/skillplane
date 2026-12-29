@@ -13,6 +13,7 @@ export type SkillView = "use" | "above";
 
 export interface SkillPage {
   readonly skills: readonly SkillUse[];
+  readonly skillRevision: string;
   readonly total: number;
   readonly aboveTotal: number;
   readonly nextCursor: string | null;
@@ -27,7 +28,7 @@ export interface WaitingPage {
 export interface RuleWrite {
   readonly rule: WorkspaceRule | null;
   readonly expectedUpdatedAt: string | null;
-  readonly expectedAffectedSkillIds?: readonly string[];
+  readonly expectedSkillRevision?: string;
 }
 
 export interface PublishingApi {

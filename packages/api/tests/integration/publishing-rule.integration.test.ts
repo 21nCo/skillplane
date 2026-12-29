@@ -592,41 +592,55 @@ it("uses the starting policy for new skills and leaves their initial publication
   expect(first.result.limit).toMatchObject({ used: 1, allowed: 1 });
 });
 
-it("rejects removing a rule if a skill gained permissions since the confirmation was shown", async () => {
-  const { skill } = await createSkill("test-rule-confirmation");
+it("rejects a confirmation if a skill was created or its policy changed since the list was read", async () => {
   const current = await writeRule("test-preview-rule", frame());
-  const body = {
-    rule: null,
-    expectedUpdatedAt: current.updatedAt,
-    expectedAffectedSkillIds: [],
-  };
-  const preview = await answer<{ skills: { skillId: string; above: boolean }[] }>(
-    await request(
-      "GET",
-      workspacePath("publishing-rule/skills?view=above"),
-      "test-preview",
-    ),
+  async function loadRevision() {
+    const page = await answer<{ skillRevision: string }>(
+      await request("GET", workspacePath("publishing-rule/skills"), "test-preview"),
+    );
+    return page.skillRevision;
+  }
+  const body = { rule: null, expectedUpdatedAt: current.updatedAt };
+  const beforeCreate = await loadRevision();
+  const { skill, version } = await createSkill("test-rule-confirmation");
+  await answer(
+    await putRule("test-preview-created", {
+      ...body,
+      expectedSkillRevision: beforeCreate,
+    }),
+    409,
+    "PUBLISHING_CONFIRMATION_CONFLICT",
   );
-  expect(preview.skills).toEqual([]);
+  expect(await answer(await getRule())).toEqual({ rule: current });
+
+  const beforePolicy = await loadRevision();
   await setSkillPolicy(
     skill.id,
     trustedPolicy("minor", 20),
     "test-policy-after-preview",
   );
   await answer(
-    await putRule("test-stale-preview", body),
+    await putRule("test-preview-policy", {
+      ...body,
+      expectedSkillRevision: beforePolicy,
+    }),
     409,
     "PUBLISHING_CONFIRMATION_CONFLICT",
   );
   expect(await answer(await getRule())).toEqual({ rule: current });
+
+  const expectedSkillRevision = await loadRevision();
   expect(
-    await answer(
-      await putRule("test-fresh-preview", {
-        ...body,
-        expectedAffectedSkillIds: [skill.id],
-      }),
-    ),
-  ).toEqual({ rule: null });
+    (await amend(skill.id, version.id, "patch", "test-publish-after-preview"))
+      .autoPublished,
+  ).toBe(true);
+  const confirmed = { ...body, expectedSkillRevision };
+  expect(await answer(await putRule("test-preview-fresh", confirmed))).toEqual({
+    rule: null,
+  });
+  expect(await answer(await putRule("test-preview-fresh", confirmed))).toEqual({
+    rule: null,
+  });
 });
 
 it("caps bump and the sixth patch and uses a lowered frame on the next amend", async () => {

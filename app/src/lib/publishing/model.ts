@@ -91,7 +91,6 @@ export function canChangeRule(role: string): boolean {
 }
 
 export { capPolicy };
-export { skillGains, totalLimit } from "@skillplane/shared-domain/publishing-rule";
 
 /** Compares by content: the database returns the fields of a policy in its own order. */
 export function sameContent(left: unknown, right: unknown): boolean {
@@ -145,6 +144,39 @@ export function startingMode(rule: WorkspaceRule): NewSkillStart {
   return first.maxBump === rule.maxBump && first.dailyLimit === rule.dailyLimit
     ? "workspace"
     : "own";
+}
+
+export function totalLimit(policy: AmendmentPolicy, frame: WorkspaceLimit | null) {
+  const sum = policyRules(policy).reduce(
+    (sum, rule) => sum + (rule.dailyLimit ?? Infinity),
+    0,
+  );
+  const limit = Math.min(sum, frame?.dailyLimit ?? Infinity);
+  return Number.isFinite(limit) ? limit : null;
+}
+
+export function skillGains(skill: SkillUse, next: WorkspaceLimit | null): boolean {
+  const written = policyRules(skill.policy);
+  const effective = policyRules(skill.effectivePolicy);
+  const remaining = [...effective];
+  // The service preserves written order and only removes rules for disallowed keys.
+  const gains = written.some((entry) => {
+    const before =
+      remaining[0]?.credentialId === entry.credentialId ? remaining.shift() : undefined;
+    const after = policyRules(
+      capPolicy({ mode: "trusted_auto_publish", rules: [entry] }, next),
+    ).at(0);
+    return (
+      after &&
+      (!before ||
+        higherBump(after.maxBump, before.maxBump) ||
+        higherLimit(after.dailyLimit, before.dailyLimit))
+    );
+  });
+  return (
+    gains ||
+    higherLimit(totalLimit(capPolicy(skill.policy, next), next), skill.allowedToday)
+  );
 }
 
 export const perDay = (limit: number | null) =>

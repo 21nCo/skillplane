@@ -1,7 +1,4 @@
-import {
-  effectiveAmendmentPolicy,
-  skillGains,
-} from "@skillplane/shared-domain/publishing-rule";
+import { effectiveAmendmentPolicy } from "@skillplane/shared-domain/publishing-rule";
 import type { Pool, PoolClient } from "pg";
 import {
   listDailyAutoPublicationCounts,
@@ -222,6 +219,23 @@ function usageBoundary(boundary: SignedCursorBoundary): UsageSortKey {
   return { skillId, name, usedToday, allowedToday };
 }
 
+async function readActiveSkills(client: PoolClient, workspaceId: string) {
+  const { rows } = await client.query<{
+    id: string;
+    slug: string;
+    name: string;
+    amendment_policy: unknown;
+  }>(
+    `SELECT id, slug, name, amendment_policy FROM skills
+      WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY id COLLATE "C"`,
+    [workspaceId],
+  );
+  return rows;
+}
+
+const skillRevision = (rows: Awaited<ReturnType<typeof readActiveSkills>>) =>
+  hashIdempotentRequest(rows);
+
 const UPDATE_OPERATION = "workspace.publishing_rule.update";
 
 export class WorkspacePublishingRuleService {
@@ -272,16 +286,7 @@ export class WorkspacePublishingRuleService {
       "workspace.publishing_rule.list_skills",
       async ({ client }) => {
         const rule = await readRule(client, workspaceId);
-        const { rows } = await client.query<{
-          id: string;
-          slug: string;
-          name: string;
-          amendment_policy: unknown;
-        }>(
-          `SELECT id, slug, name, amendment_policy FROM skills
-          WHERE workspace_id = $1 AND archived_at IS NULL`,
-          [workspaceId],
-        );
+        const rows = await readActiveSkills(client, workspaceId);
         const countsFor = await listDailyAutoPublicationCounts(
           client,
           workspaceId,
@@ -340,6 +345,7 @@ export class WorkspacePublishingRuleService {
         const boundary = page.length > limit ? skills.at(-1) : undefined;
         return {
           skills,
+          skillRevision: await skillRevision(rows),
           total: selected.length,
           aboveTotal: above.length,
           nextCursor: boundary
@@ -359,13 +365,13 @@ export class WorkspacePublishingRuleService {
     readonly principal: Principal;
     readonly rule: unknown;
     readonly expectedUpdatedAt: string | null;
-    readonly expectedAffectedSkillIds?: readonly string[];
+    readonly expectedSkillRevision?: string;
     readonly idempotencyKey: string;
     readonly requestId: string;
     readonly fencingEpoch?: number;
     readonly auditContext?: MutationAuditContext;
   }): Promise<StoredWorkspacePublishingRule | null> {
-    const { principal, requestId, fencingEpoch, expectedAffectedSkillIds } = options;
+    const { principal, requestId, fencingEpoch, expectedSkillRevision } = options;
     authorize(principal, "skills:publish");
     if (
       principal.kind !== "user" ||
@@ -390,7 +396,7 @@ export class WorkspacePublishingRuleService {
       operation: UPDATE_OPERATION,
       rule,
       expectedUpdatedAt,
-      ...(expectedAffectedSkillIds ? { expectedAffectedSkillIds } : {}),
+      ...(expectedSkillRevision ? { expectedSkillRevision } : {}),
     });
     const claim = await this.idempotency.claim<{
       rule: StoredWorkspacePublishingRule | null;
@@ -440,34 +446,16 @@ export class WorkspacePublishingRuleService {
             );
           }
 
-          if (expectedAffectedSkillIds) {
-            // The exclusive fence lock also blocks skill writes. Read the committed
-            // policies after taking that lock so the preview is checked at the write.
-            const { rows } = await client.query<{
-              id: string;
-              amendment_policy: unknown;
-            }>(
-              "SELECT id, amendment_policy FROM skills WHERE workspace_id = $1 AND archived_at IS NULL",
-              [workspaceId],
+          if (
+            expectedSkillRevision &&
+            expectedSkillRevision !==
+              (await skillRevision(await readActiveSkills(client, workspaceId)))
+          ) {
+            throw new DomainError(
+              "PUBLISHING_CONFIRMATION_CONFLICT",
+              "The list of skills changed. Load it again before confirming.",
+              409,
             );
-            const shown = new Set(expectedAffectedSkillIds);
-            const affected = rows.filter((row) =>
-              skillGains(
-                parseAmendmentPolicy(row.amendment_policy),
-                previousRule,
-                rule,
-              ),
-            );
-            if (
-              affected.length !== shown.size ||
-              affected.some((row) => !shown.has(row.id))
-            ) {
-              throw new DomainError(
-                "PUBLISHING_CONFIRMATION_CONFLICT",
-                "The affected skills changed. Load the list again before confirming.",
-                409,
-              );
-            }
           }
 
           let stored: StoredWorkspacePublishingRule | null = null;
@@ -522,9 +510,10 @@ export class WorkspacePublishingRuleService {
           });
           return stored;
         },
+        // Take a fresh snapshot of the skills after locking the workspace fence.
         {
           fencingEpoch,
-          ...(expectedAffectedSkillIds ? { isolation: "read committed" } : {}),
+          ...(expectedSkillRevision ? { isolation: "read committed" } : {}),
         },
       );
     } catch (error) {
