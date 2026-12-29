@@ -732,7 +732,7 @@ it("paginates by utilization, counts both views and excludes archived and other-
         "test-list-other-view",
       ),
       400,
-      "CURSOR_INVALID",
+      "CURSOR_FILTER_MISMATCH",
     );
     await fault(
       await request(
@@ -744,7 +744,7 @@ it("paginates by utilization, counts both views and excludes archived and other-
         outsider,
       ),
       400,
-      "CURSOR_INVALID",
+      "CURSOR_FILTER_MISMATCH",
     );
   } finally {
     querySpy.mockRestore();
