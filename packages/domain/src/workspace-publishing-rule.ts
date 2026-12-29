@@ -111,6 +111,17 @@ export async function lockWorkspacePublishingRule(
   await client.query(`SELECT ${lock}(hashtextextended($1, 0))`, [
     `publishing-rule:${workspaceId}`,
   ]);
+  // The advisory lock comes after the snapshot, and a first rule is a row that an older snapshot
+  // cannot see. The workspace's fence row is there before any rule: a save writes it with its own
+  // values, so a transaction with an older snapshot fails here with 40001 and is tried again.
+  await client.query(
+    mode === "share"
+      ? `SELECT 1 FROM regional_workspace_migration_fences WHERE workspace_id = $1 FOR SHARE`
+      : `INSERT INTO regional_workspace_migration_fences (workspace_id, source_epoch, active_epoch)
+         VALUES ($1, 0, 1)
+         ON CONFLICT (workspace_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id`,
+    [workspaceId],
+  );
 }
 
 export async function readWorkspacePublishingRule(

@@ -1,6 +1,6 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { R2BundleRepository } from "@skillplane/storage";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateDatabase, resolveTestDatabaseUrl } from "../../../db/src/index.js";
 import {
   createSkillBundleFixture,
@@ -11,19 +11,25 @@ import {
 } from "../../../testing/src/index.js";
 import { AmendmentService } from "../../src/amendments.js";
 import {
+  AmendmentPolicyService,
   countRuleAutoPublications,
   countSkillAutoPublications,
   type TrustedAutoPublishRule,
 } from "../../src/amendment-policy.js";
+import { IdempotencyStore } from "../../src/idempotency.js";
 import type { ServicePrincipal, UserPrincipal } from "../../src/principal.js";
 import { SkillService } from "../../src/skills.js";
-import { lockWorkspacePublishingRule } from "../../src/workspace-publishing-rule.js";
+import {
+  WorkspacePublishingRuleService,
+  lockWorkspacePublishingRule,
+} from "../../src/workspace-publishing-rule.js";
 
 const suffix = `test-workspace-rule-${crypto.randomUUID().slice(0, 8)}`;
 let databaseUrl: string;
 let pool: Pool;
 let tenant: TenantFixture;
 let owner: UserPrincipal;
+let storage: R2BundleRepository;
 let services: { skills: SkillService; amend: AmendmentService };
 
 beforeAll(async () => {
@@ -42,7 +48,7 @@ beforeAll(async () => {
     workspaceId: tenant.workspaceId,
     role: "owner",
   };
-  const storage = new R2BundleRepository(new TestObjectStorage());
+  storage = new R2BundleRepository(new TestObjectStorage());
   const skills = new SkillService(pool, storage);
   services = { skills, amend: new AmendmentService(pool, storage, skills.idempotency) };
 });
@@ -78,7 +84,7 @@ function rule(
   };
 }
 
-async function skill(slug: string, rules: readonly TrustedAutoPublishRule[]) {
+async function create(slug: string) {
   const archiveBytes = await createSkillBundleFixture({
     name: slug,
     slug,
@@ -86,7 +92,7 @@ async function skill(slug: string, rules: readonly TrustedAutoPublishRule[]) {
     tags: [],
     skillMarkdown: "# Test skill\n\nStart with the recorded source.\n",
   });
-  const created = await services.skills.create({
+  return services.skills.create({
     workspaceId: tenant.workspaceId,
     principal: owner,
     archiveBytes,
@@ -94,6 +100,10 @@ async function skill(slug: string, rules: readonly TrustedAutoPublishRule[]) {
     requestId: `test-create-${slug}`,
     idempotencyKey: `test-create-${slug}`,
   });
+}
+
+async function skill(slug: string, rules: readonly TrustedAutoPublishRule[]) {
+  const created = await create(slug);
   await pool.query("UPDATE skills SET amendment_policy = $2 WHERE id = $1", [
     created.skill.id,
     { mode: "trusted_auto_publish", rules },
@@ -367,7 +377,7 @@ it("reads the committed workspace rule after waiting on its advisory lock", asyn
   let receipt: ReturnType<typeof amend> | undefined;
   try {
     await writer.query("BEGIN");
-    await lockWorkspacePublishingRule(writer, tenant.workspaceId, "exclusive");
+    await holdAdvisoryLock(writer);
     await writer.query(
       "UPDATE workspace_publishing_rules SET max_bump = 'patch' WHERE workspace_id = $1",
       [tenant.workspaceId],
@@ -386,6 +396,241 @@ it("reads the committed workspace rule after waiting on its advisory lock", asyn
     writer.release();
     await receipt?.catch(() => undefined);
   }
+});
+
+const holdAdvisoryLock = (client: PoolClient) =>
+  client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `publishing-rule:${tenant.workspaceId}`,
+  ]);
+
+/** Saves or removes the rule while the other side has begun already and waits behind it for the lock. */
+async function saveWhile<T>(
+  key: string,
+  expectedUpdatedAt: string | null,
+  next: unknown,
+  other: () => Promise<T>,
+): Promise<T> {
+  const first = await pool.connect();
+  let saving: Promise<unknown> | undefined;
+  let pending: Promise<T> | undefined;
+  try {
+    await first.query("BEGIN");
+    await holdAdvisoryLock(first);
+    saving = new WorkspacePublishingRuleService(pool, new IdempotencyStore(pool)).put({
+      principal: owner,
+      rule: next,
+      expectedUpdatedAt,
+      idempotencyKey: `${key}-rule`,
+      requestId: `${key}-rule`,
+    });
+    expect(await waitForWorkspaceLock(`${key}-rule`)).toBe(true);
+    pending = other();
+    expect(await waitForWorkspaceLock(key)).toBe(true);
+    await first.query("COMMIT");
+    await saving;
+    return await pending;
+  } finally {
+    await first.query("ROLLBACK");
+    first.release();
+    await Promise.allSettled([saving, pending]);
+  }
+}
+
+const fenceOf = async () =>
+  (
+    await pool.query(
+      `SELECT source_epoch, active_epoch, fenced_at
+         FROM regional_workspace_migration_fences WHERE workspace_id = $1`,
+      [tenant.workspaceId],
+    )
+  ).rows;
+
+async function activeKey(credentialId: string) {
+  await pool.query(
+    `INSERT INTO service_principals
+       (id, workspace_id, name, role, scopes, created_by_user_id)
+     VALUES ($1, $2, $1, 'editor', '{skills:amend,skills:policy}', $3)`,
+    [credentialId, tenant.workspaceId, tenant.userId],
+  );
+}
+
+describe("a rule that is saved while something else has already begun", () => {
+  beforeEach(async () => {
+    await pool.query("DELETE FROM workspace_publishing_rules WHERE workspace_id = $1", [
+      tenant.workspaceId,
+    ]);
+  });
+  const frame = (credentialId: string) => ({
+    credentialIds: [credentialId],
+    maxBump: "patch",
+    dailyLimit: 5,
+    newSkillPolicy: { mode: "review_required" },
+  });
+
+  it("judges an agent's change by the first rule, and by the skill's own again once it is removed", async () => {
+    const credential = `${suffix}-first-amend`;
+    await activeKey(credential);
+    const { skill: created, version } = await skill("test-first-rule-amend", [
+      rule(credential, null),
+    ]);
+    const before = await fenceOf();
+    const first = await saveWhile(`${suffix}-first`, null, frame(credential), () =>
+      amend(created.id, version.id, sender(credential), `${suffix}-first`, "minor"),
+    );
+    expect(first.policyDecision).toMatchObject({
+      outcome: "review_required",
+      reason: "bump_exceeds_limit",
+    });
+    expect(first.detail?.rule).toEqual({ source: "workspace", index: null });
+    const stored = await new WorkspacePublishingRuleService(
+      pool,
+      new IdempotencyStore(pool),
+    ).get({ principal: owner });
+    const second = await saveWhile(
+      `${suffix}-removed`,
+      stored?.updatedAt ?? null,
+      null,
+      () =>
+        amend(created.id, version.id, sender(credential), `${suffix}-removed`, "minor"),
+    );
+    expect(second.autoPublished).toBe(true);
+    expect(second.detail?.rule).toEqual({ source: "skill", index: 0 });
+    expect(await fenceOf()).toEqual(before);
+  });
+
+  it("gives a new skill the starting policy of the first rule", async () => {
+    const credential = `${suffix}-first-create`;
+    await activeKey(credential);
+    const newSkillPolicy = {
+      mode: "trusted_auto_publish",
+      rules: [rule(credential, 3, "patch")],
+    };
+    const key = "test-create-test-first-rule-create";
+    const created = await saveWhile(
+      key,
+      null,
+      { ...frame(credential), newSkillPolicy },
+      () => create("test-first-rule-create"),
+    );
+    const { rows } = await pool.query(
+      "SELECT amendment_policy FROM skills WHERE id = $1",
+      [created.skill.id],
+    );
+    expect(rows[0]?.amendment_policy).toEqual(newSkillPolicy);
+  });
+
+  it("lets a key set its own rule inside the first rule and refuses it once that is removed", async () => {
+    const credential = `${suffix}-first-policy`;
+    await activeKey(credential);
+    const { skill: created } = await skill("test-first-rule-policy", [
+      rule("test-other-key", 1),
+    ]);
+    const policies = new AmendmentPolicyService(pool, new IdempotencyStore(pool));
+    const change = (key: string) => () =>
+      policies.update({
+        skillId: created.id,
+        principal: { ...sender(credential), scopes: ["skills:amend", "skills:policy"] },
+        policy: {
+          mode: "trusted_auto_publish",
+          rules: [rule(credential, 2, "patch")],
+        },
+        idempotencyKey: key,
+        requestId: key,
+      });
+    const first = `${suffix}-p1`;
+    expect(
+      (await saveWhile(first, null, frame(credential), change(first))).policy.mode,
+    ).toBe("trusted_auto_publish");
+    const stored = await new WorkspacePublishingRuleService(
+      pool,
+      new IdempotencyStore(pool),
+    ).get({ principal: owner });
+    const removed = `${suffix}-p2`;
+    await expect(
+      saveWhile(removed, stored?.updatedAt ?? null, null, change(removed)),
+    ).rejects.toMatchObject({ code: "AMENDMENT_POLICY_DENIED" });
+  });
+});
+
+it("lets changes to two skills pass each other", async () => {
+  const credential = "test-parallel-key";
+  await setWorkspaceRule([credential], 20);
+  const { skill: created, version } = await skill("test-parallel", [
+    rule(credential, 20),
+  ]);
+  const other = await pool.connect();
+  try {
+    await other.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+    await lockWorkspacePublishingRule(other, tenant.workspaceId, "share");
+    const key = `${suffix}-parallel`;
+    expect(
+      (await amend(created.id, version.id, sender(credential), key)).autoPublished,
+    ).toBe(true);
+    await other.query("COMMIT");
+  } finally {
+    await other.query("ROLLBACK");
+    other.release();
+  }
+});
+
+it("publishes nothing and frees the request when every try meets a conflict", async () => {
+  const credential = "test-exhausted-key";
+  await setWorkspaceRule([credential], 20);
+  const { skill: created, version } = await skill("test-exhausted", [
+    rule(credential, 20),
+  ]);
+  const key = `${suffix}-exhausted`;
+  let tries = 0;
+  const conflicting = new Proxy(pool, {
+    get(target, property, receiver) {
+      if (property !== "connect") return Reflect.get(target, property, receiver);
+      return async (...callback: Parameters<Pool["connect"]> | []) => {
+        // Pool.query takes its client through a callback; only transactions get a conflict.
+        if (callback.length) return target.connect(...callback);
+        const client = await target.connect();
+        const query = client.query.bind(client);
+        const spy = vi.spyOn(client, "query").mockImplementation((async (
+          ...options: Parameters<typeof query>
+        ) => {
+          if (/regional_workspace_migration_fences/u.test(String(options[0]))) {
+            tries += 1;
+            throw Object.assign(new Error("test conflict"), { code: "40001" });
+          }
+          return query(...options);
+        }) as never);
+        const release = client.release.bind(client);
+        client.release = (error) => {
+          spy.mockRestore();
+          client.release = release;
+          release(error);
+        };
+        return client;
+      };
+    },
+  });
+  const amending = new AmendmentService(
+    conflicting,
+    storage,
+    new IdempotencyStore(pool),
+  );
+  const good = services.amend;
+  services.amend = amending;
+  try {
+    await expect(
+      amend(created.id, version.id, sender(credential), key),
+    ).rejects.toMatchObject({ code: "40001" });
+  } finally {
+    services.amend = good;
+  }
+  expect(tries).toBe(6);
+  const { rows } = await pool.query(
+    "SELECT id FROM skill_versions WHERE skill_id = $1",
+    [created.id],
+  );
+  expect(rows).toHaveLength(1);
+  expect(
+    (await amend(created.id, version.id, sender(credential), key)).autoPublished,
+  ).toBe(true);
 });
 
 async function waitForWorkspaceLock(key: string): Promise<boolean> {

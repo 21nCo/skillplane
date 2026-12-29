@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { migrateDatabase, resolveTestDatabaseUrl } from "@skillplane/db";
 import {
   SERVICE_PRINCIPAL_SCOPES,
-  lockWorkspacePublishingRule,
   type AmendmentPolicy,
   type SemanticBump,
   type StoredWorkspacePublishingRule,
@@ -512,7 +511,9 @@ it.each(["first", "existing"] as const)(
     let pending: Promise<Response>[] = [];
     try {
       await lock.query("BEGIN");
-      await lockWorkspacePublishingRule(lock, owner.workspaceId, "exclusive");
+      await lock.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `publishing-rule:${owner.workspaceId}`,
+      ]);
       pending = [
         putRule(first, { rule: frame("minor"), expectedUpdatedAt }),
         putRule(second, { rule: frame("major"), expectedUpdatedAt }),

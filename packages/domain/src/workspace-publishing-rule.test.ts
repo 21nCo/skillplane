@@ -109,6 +109,7 @@ it("reads a stored rule with its editor and takes the requested locks in order",
   const query = vi
     .fn()
     .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [] })
     .mockResolvedValueOnce({
       rows: [
         {
@@ -134,9 +135,16 @@ it("reads a stored rule with its editor and takes the requested locks in order",
     expect.stringContaining("pg_advisory_xact_lock_shared"),
     ["publishing-rule:test-workspace"],
   );
-  expect(query).toHaveBeenNthCalledWith(2, expect.stringContaining("FOR SHARE"), [
-    "test-workspace",
-  ]);
+  expect(query).toHaveBeenNthCalledWith(
+    2,
+    expect.stringMatching(/regional_workspace_migration_fences.*FOR SHARE/su),
+    ["test-workspace"],
+  );
+  expect(query).toHaveBeenNthCalledWith(
+    3,
+    expect.stringMatching(/workspace_publishing_rules.*FOR SHARE/su),
+    ["test-workspace"],
+  );
 });
 
 it("returns null for a missing rule, with no lock by default", async () => {
