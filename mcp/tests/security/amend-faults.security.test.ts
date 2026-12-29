@@ -136,7 +136,7 @@ it("collects faults when a whitespace-only summary passes the wire schema", asyn
       ...base,
       learning: { ...base.learning, summary: "   ", observation: "   " },
     },
-    "VALIDATION_FAILED",
+    "LEARNING_METADATA_INVALID",
   );
   expect(JSON.parse(error.details.faults)).toEqual([
     expect.objectContaining({ field: "learning.summary" }),
