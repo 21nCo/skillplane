@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Input, Select, Textarea } from "@skillplane/ui";
-  import { WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { updateContext } from "./api.js";
   import { parseJsonObject } from "./metadata.js";
   import type { ContextType, SkillContext } from "./types.js";
@@ -97,7 +97,7 @@
   />
   {#if error}
     <p class="error" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
+      <Icon name="ph-warning-circle-fill" aria-hidden="true" />
       {error}
     </p>
   {/if}

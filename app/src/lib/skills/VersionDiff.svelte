@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, Button, Select } from "@skillplane/ui";
-  import { ArrowsOutLineVerticalIcon, ColumnsIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { SkillFileDiff } from "./types.js";
 
   let { files }: { files: readonly SkillFileDiff[] } = $props();
@@ -59,7 +59,7 @@
           onclick={() => (mode = "unified")}
         >
           {#snippet leading()}
-            <ArrowsOutLineVerticalIcon weight="bold" />
+            <Icon name="ph-arrows-out-line-vertical-bold" />
           {/snippet}
           Unified
         </Button>
@@ -69,7 +69,7 @@
           aria-pressed={mode === "side-by-side"}
           onclick={() => (mode = "side-by-side")}
         >
-          {#snippet leading()}<ColumnsIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-columns-bold" />{/snippet}
           Side by side
         </Button>
       </div>

@@ -3,7 +3,7 @@
   import { SkillplaneApiError } from "$lib/api/client.js";
   import { Button, Input, Textarea } from "@skillplane/ui";
   import MarkdownEditor from "$lib/markdown/MarkdownEditor.svelte";
-  import { ArrowsClockwiseIcon, WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { updateContextKnowledge } from "./api.js";
   import {
     extraLearningMetadata,
@@ -142,7 +142,7 @@
 
   {#if conflict}
     <section class="conflict" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
+      <Icon name="ph-warning-circle-fill" aria-hidden="true" />
       <div>
         <strong>Knowledge changed while you were editing</strong>
         <p>
@@ -151,7 +151,7 @@
         </p>
       </div>
       <Button type="button" variant="secondary" onclick={onReload}>
-        {#snippet leading()}<ArrowsClockwiseIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-arrows-clockwise-bold" />{/snippet}
         Load current revision
       </Button>
     </section>
@@ -159,7 +159,7 @@
 
   {#if error}
     <p class="error" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
+      <Icon name="ph-warning-circle-fill" aria-hidden="true" />
       {error}
     </p>
   {/if}

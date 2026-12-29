@@ -13,12 +13,6 @@
     type CommandItem,
     type Theme,
   } from "@skillplane/ui";
-  import {
-    PlugsConnectedIcon,
-    RobotIcon,
-    SquaresFourIcon,
-    UsersThreeIcon,
-  } from "phosphor-svelte";
   import { onMount, type Snippet } from "svelte";
   import { signOut, type BrowserSession } from "$lib/auth/client.js";
   import { identifyPostHog, resetPostHog } from "$lib/analytics/posthog.client.js";
@@ -50,7 +44,7 @@
       label: "Open workspaces",
       group: "Navigate",
       keywords: ["organization", "workspace"],
-      icon: SquaresFourIcon,
+      icon: "ph-squares-four",
       run: () => goto(resolve("/workspaces")),
     },
     {
@@ -58,7 +52,7 @@
       label: "Manage members",
       group: "Navigate",
       keywords: ["invitations", "roles"],
-      icon: UsersThreeIcon,
+      icon: "ph-users-three",
       run: () => goto(resolve("/settings/members")),
     },
     {
@@ -66,7 +60,7 @@
       label: "Manage agent credentials",
       group: "Navigate",
       keywords: ["service principal", "tokens"],
-      icon: RobotIcon,
+      icon: "ph-robot",
       run: () => goto(resolve("/settings/agents")),
     },
     {
@@ -74,7 +68,7 @@
       label: "Manage connected apps",
       group: "Navigate",
       keywords: ["oauth", "mcp", "revoke", "account"],
-      icon: PlugsConnectedIcon,
+      icon: "ph-plugs-connected",
       run: () => goto(resolve("/account/connected-apps")),
     },
   ];

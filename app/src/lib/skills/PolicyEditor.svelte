@@ -2,9 +2,9 @@
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
   import { apiRequest, SkillplaneApiError } from "$lib/api/client.js";
   import { listContexts } from "$lib/contexts/api.js";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { SkillContext } from "$lib/contexts/types.js";
   import { Badge, Button, Checkbox, Input, OptionCard, Select } from "@skillplane/ui";
-  import { Icon } from "@skillplane/ui/icons";
   import { capPolicy, type AccessKey } from "$lib/publishing/model.js";
   import WorkspaceLine from "$lib/publishing/WorkspaceLine.svelte";
   import {

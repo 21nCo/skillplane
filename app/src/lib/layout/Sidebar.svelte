@@ -1,25 +1,15 @@
 <script lang="ts">
-  import {
-    BookOpenTextIcon,
-    ChartLineUpIcon,
-    GithubLogoIcon,
-    RobotIcon,
-    ScrollIcon,
-    ShieldCheckIcon,
-    SquaresFourIcon,
-    UsersThreeIcon,
-    XIcon,
-  } from "phosphor-svelte";
+  import type { IconName } from "@skillplane/ui/icons";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { resolve } from "$app/paths";
   import { BrandMark, IconButton } from "@skillplane/ui";
-  import { Icon } from "@skillplane/ui/icons";
   import type { WorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import WorkspaceSwitcher from "./WorkspaceSwitcher.svelte";
 
   interface NavigationItem {
     readonly href: string;
     readonly label: string;
-    readonly icon: typeof SquaresFourIcon;
+    readonly icon: IconName;
   }
 
   let {
@@ -34,14 +24,13 @@
     onClose: () => void;
   } = $props();
 
-  const publishing = { href: "/settings/publishing", label: "Publishing" } as const;
   const navigation = [
-    { href: "/workspaces", label: "Workspaces", icon: SquaresFourIcon },
-    { href: "/settings/members", label: "Members", icon: UsersThreeIcon },
-    { href: "/settings/agents", label: "Agent credentials", icon: RobotIcon },
-    publishing,
-    { href: "/settings/github", label: "GitHub", icon: GithubLogoIcon },
-  ] as const satisfies readonly (NavigationItem | typeof publishing)[];
+    { href: "/workspaces", label: "Workspaces", icon: "ph-squares-four-duotone" },
+    { href: "/settings/members", label: "Members", icon: "ph-users-three-duotone" },
+    { href: "/settings/agents", label: "Agent credentials", icon: "ph-robot-duotone" },
+    { href: "/settings/publishing", label: "Publishing", icon: "ph-gauge-duotone" },
+    { href: "/settings/github", label: "GitHub", icon: "ph-github-logo-duotone" },
+  ] as const satisfies readonly NavigationItem[];
 </script>
 
 <svelte:window
@@ -58,7 +47,7 @@
     </a>
     <span class="mobile-close">
       <IconButton label="Close navigation" onclick={onClose}>
-        <XIcon weight="bold" />
+        <Icon name="ph-x-bold" />
       </IconButton>
     </span>
   </div>
@@ -77,7 +66,7 @@
         aria-current={pathname === skillsHref ? "page" : undefined}
         onclick={onClose}
       >
-        <BookOpenTextIcon weight="duotone" aria-hidden="true" />
+        <Icon name="ph-book-open-text-duotone" aria-hidden="true" />
         Skills
       </a>
       {@const instructionsHref = resolve("/(app)/[workspaceSlug]/instructions", {
@@ -90,7 +79,7 @@
         aria-current={pathname === instructionsHref ? "page" : undefined}
         onclick={onClose}
       >
-        <ScrollIcon weight="duotone" aria-hidden="true" />
+        <Icon name="ph-scroll-duotone" aria-hidden="true" />
         Instructions
       </a>
       <a
@@ -100,7 +89,7 @@
         class:active={pathname === `/${store.active.slug}/groups`}
         aria-current={pathname === `/${store.active.slug}/groups` ? "page" : undefined}
         onclick={onClose}
-        ><UsersThreeIcon weight="duotone" aria-hidden="true" />Skill groups</a
+        ><Icon name="ph-users-three-duotone" aria-hidden="true" />Skill groups</a
       >
       <a
         href={resolve("/(app)/[workspaceSlug]/sources", {
@@ -109,7 +98,7 @@
         class:active={pathname === `/${store.active.slug}/sources`}
         aria-current={pathname === `/${store.active.slug}/sources` ? "page" : undefined}
         onclick={onClose}
-        ><BookOpenTextIcon weight="duotone" aria-hidden="true" />Git sources</a
+        ><Icon name="ph-book-open-text-duotone" aria-hidden="true" />Git sources</a
       >
       {@const analyticsHref = resolve("/(app)/[workspaceSlug]/analytics", {
         workspaceSlug: store.active.slug,
@@ -120,7 +109,7 @@
         aria-current={pathname === analyticsHref ? "page" : undefined}
         onclick={onClose}
       >
-        <ChartLineUpIcon weight="duotone" aria-hidden="true" />
+        <Icon name="ph-chart-line-up-duotone" aria-hidden="true" />
         Analytics
       </a>
       {#if store.active.role === "admin" || store.active.role === "owner"}
@@ -133,7 +122,7 @@
           aria-current={pathname === auditHref ? "page" : undefined}
           onclick={onClose}
         >
-          <ShieldCheckIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-shield-check-duotone" aria-hidden="true" />
           Audit
         </a>
       {/if}
@@ -145,11 +134,7 @@
         aria-current={pathname === item.href ? "page" : undefined}
         onclick={onClose}
       >
-        {#if "icon" in item}
-          <item.icon weight="duotone" aria-hidden="true" />
-        {:else}
-          <Icon name="ph-gauge-duotone" aria-hidden="true" />
-        {/if}
+        <Icon name={item.icon} aria-hidden="true" />
         {item.label}
       </a>
     {/each}
