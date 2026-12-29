@@ -170,9 +170,11 @@ describe("amendment validation faults", () => {
     changes: unknown,
     learningInput: unknown,
     callerInput: unknown = caller,
+    baseVersionId: unknown = "skill-version:test",
   ) {
     try {
       collectAmendmentInput({
+        baseVersionId,
         proposedBump: "patch",
         changes,
         learning: learningInput,
@@ -185,6 +187,22 @@ describe("amendment validation faults", () => {
     }
     throw new Error("Expected an amendment validation fault");
   }
+
+  it("reports a missing base version together with the other amendment faults", () => {
+    const error = faultOf(
+      [{ operation: "add", path: "../test-path" }],
+      learning,
+      caller,
+      "",
+    );
+    expect(JSON.parse(String(error.details?.faults))).toEqual([
+      expect.objectContaining({ field: "baseVersionId" }),
+      expect.objectContaining({ field: "changes[0].path" }),
+      expect.objectContaining({ field: "changes[0]" }),
+      expect.objectContaining({ field: "learning.evidence" }),
+      expect.objectContaining({ field: "learning.validation" }),
+    ]);
+  });
 
   it("reports the bad path, missing content, evidence, and validation together", () => {
     const error = faultOf([{ operation: "add", path: "../test-path" }], learning);

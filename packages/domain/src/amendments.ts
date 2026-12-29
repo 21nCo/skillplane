@@ -198,6 +198,7 @@ function collectCallerDeclaration(
 }
 
 export function collectAmendmentInput(options: {
+  readonly baseVersionId: unknown;
   readonly proposedBump: unknown;
   readonly changes: unknown;
   readonly learning: unknown;
@@ -206,6 +207,9 @@ export function collectAmendmentInput(options: {
   readonly includeResult?: unknown;
 }) {
   const faults = new ValidationFaults();
+  faults.check("baseVersionId", "The current skill version ID", () =>
+    requiredDeclaredText(options.baseVersionId, "baseVersionId"),
+  );
   const proposedBump = faults.check("proposedBump", "patch, minor, or major", () =>
     parseSemanticBump(options.proposedBump),
   );
