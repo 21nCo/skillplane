@@ -9,6 +9,7 @@ import {
   readTopologyMove,
   TOPOLOGY_CUTOVER_ID,
 } from "../../packages/db/dist/src/topology-kept-tables.js";
+import { destinationKey, driverDestination } from "./driver-destination.mjs";
 import {
   parseDirectPostgresUrl,
   postgresTlsEvidence,
@@ -57,8 +58,23 @@ export function topologyFingerprints(databases) {
   };
 }
 
+// A fingerprint is made from the address, so it only identifies the database
+// when the driver connects there. Its parameters and PGPORT can move it.
+function topologyDatabase(url, name) {
+  const database = parseDirectPostgresUrl(url, name);
+  if (
+    destinationKey(driverDestination(database.url)) !==
+    destinationKey(database.identity)
+  ) {
+    throw new Error(
+      `${name} connects somewhere other than its URL host, port, and database`,
+    );
+  }
+  return database;
+}
+
 export function productionTopologyDatabases(manifest, options = {}) {
-  const control = parseDirectPostgresUrl(
+  const control = topologyDatabase(
     options.controlDatabaseUrl ?? requireEnvironment("SKILLPLANE_CONTROL_DATABASE_URL"),
     "SKILLPLANE_CONTROL_DATABASE_URL",
   );
@@ -73,7 +89,7 @@ export function productionTopologyDatabases(manifest, options = {}) {
       const environment = topologyCellEnvironment(cell.regionId, "DATABASE_URL");
       return [
         cell.regionId,
-        parseDirectPostgresUrl(
+        topologyDatabase(
           options.cells?.[cell.regionId] ?? requireEnvironment(environment),
           environment,
         ),
@@ -177,6 +193,7 @@ export function createTopologyMigrationSafetyState(input) {
             id: TOPOLOGY_CUTOVER_ID,
             completedAt: input.move.completedAt,
             sourceCommit: input.move.sourceCommit,
+            databaseFingerprints: input.move.databaseFingerprints,
           },
         }
       : {}),
@@ -215,7 +232,9 @@ export function assertRecentTopologyMigrationState(input) {
   return state;
 }
 
-async function databaseRelations(database, applicationName, tlsEvidence) {
+// Reads one database in a single snapshot, so that a removal of the old tables
+// that commits meanwhile is seen completely or not at all.
+async function inspectDatabase(database, applicationName, tlsEvidence, inspect) {
   const pool = new Pool({
     connectionString: database.url,
     application_name: applicationName,
@@ -225,28 +244,27 @@ async function databaseRelations(database, applicationName, tlsEvidence) {
   try {
     const client = await pool.connect();
     try {
-      const [ssl, tables] = await Promise.all([
-        client.query(
-          "SELECT ssl, version, cipher, bits FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
-        ),
-        client.query(
-          `SELECT table_name
-             FROM information_schema.tables
-            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-            ORDER BY table_name`,
-        ),
-      ]);
-      return {
-        pool,
-        tables: new Set(tables.rows.map((row) => row.table_name)),
-        tls: tlsEvidence(client, ssl.rows[0]),
-      };
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const ssl = await client.query(
+        "SELECT ssl, version, cipher, bits FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
+      );
+      const result = await client.query(
+        `SELECT table_name
+           FROM information_schema.tables
+          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+          ORDER BY table_name`,
+      );
+      const tables = new Set(result.rows.map((row) => row.table_name));
+      const tls = await tlsEvidence(client, ssl.rows[0]);
+      const details = await inspect(client, tables);
+      await client.query("COMMIT");
+      return { tableCount: tables.size, ...details, tls };
     } finally {
-      client.release();
+      // Closes the connection, and with it a transaction that an error left open.
+      client.release(true);
     }
-  } catch (error) {
+  } finally {
     await pool.end();
-    throw error;
   }
 }
 
@@ -287,64 +305,44 @@ export async function verifyProductionTopologyDatabaseOwnership(
   options = {},
 ) {
   const tlsEvidence = options.tlsEvidence ?? postgresTlsEvidence;
-  let keptTableCount;
-  const control = await databaseRelations(
+  const allowedRegions = manifest.cells.map((cell) => cell.regionId);
+  const control = await inspectDatabase(
     databases.control,
     "skillplane-production-topology-control-preflight",
     tlsEvidence,
+    async (client, tables) => {
+      requireTables(tables, GLOBAL_CONTROL_TABLES, "CONTROL");
+      const move = await readTopologyMove(client);
+      await assertOnlyKeptRegionalTables(client, move);
+      const cutover = await client.query(
+        `SELECT state, target_region_id
+           FROM topology_cutover_state
+          WHERE id = 'legacy-to-cells'`,
+      );
+      if (
+        cutover.rows[0]?.state !== "complete" ||
+        !allowedRegions.includes(cutover.rows[0]?.target_region_id)
+      ) {
+        throw new Error("TOPOLOGY_CUTOVER_INCOMPLETE");
+      }
+      await assertWorkspacesPlaced(client, allowedRegions);
+      return { keptTableCount: move?.keptTables.length ?? 0 };
+    },
   );
-  try {
-    requireTables(control.tables, GLOBAL_CONTROL_TABLES, "CONTROL");
-    const move = await readTopologyMove(control.pool);
-    await assertOnlyKeptRegionalTables(control.pool, move);
-    keptTableCount = move?.keptTables.length ?? 0;
-    const allowedRegions = manifest.cells.map((cell) => cell.regionId);
-    const cutover = await control.pool.query(
-      `SELECT state, target_region_id
-         FROM topology_cutover_state
-        WHERE id = 'legacy-to-cells'`,
-    );
-    if (
-      cutover.rows[0]?.state !== "complete" ||
-      !allowedRegions.includes(cutover.rows[0]?.target_region_id)
-    ) {
-      throw new Error("TOPOLOGY_CUTOVER_INCOMPLETE");
-    }
-    await assertWorkspacesPlaced(control.pool, allowedRegions);
-  } finally {
-    await control.pool.end();
-  }
 
   const cells = {};
-  for (const cell of manifest.cells) {
-    const regional = await databaseRelations(
-      databases.cells[cell.regionId],
-      `skillplane-production-topology-${cell.regionId}-preflight`,
+  for (const { regionId } of manifest.cells) {
+    cells[regionId] = await inspectDatabase(
+      databases.cells[regionId],
+      `skillplane-production-topology-${regionId}-preflight`,
       tlsEvidence,
+      (_client, tables) => {
+        requireTables(tables, REGIONAL_WORKSPACE_TABLES, `CELL_${regionId}`);
+        forbidTables(tables, GLOBAL_CONTROL_TABLES, `CELL_${regionId}`);
+      },
     );
-    try {
-      requireTables(
-        regional.tables,
-        REGIONAL_WORKSPACE_TABLES,
-        `CELL_${cell.regionId}`,
-      );
-      forbidTables(regional.tables, GLOBAL_CONTROL_TABLES, `CELL_${cell.regionId}`);
-      cells[cell.regionId] = {
-        tableCount: regional.tables.size,
-        tls: regional.tls,
-      };
-    } finally {
-      await regional.pool.end();
-    }
   }
-  return {
-    control: {
-      tableCount: control.tables.size,
-      keptTableCount,
-      tls: control.tls,
-    },
-    cells,
-  };
+  return { control, cells };
 }
 
 export async function readAndAssertTopologySafety(input) {

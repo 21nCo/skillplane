@@ -7,6 +7,7 @@ import {
   migrateLegacyWorkspaceBatch,
 } from "../packages/control-plane/dist/index.js";
 import {
+  assertOnlyKeptRegionalTables,
   closeRegionalTables,
   migrateDatabase,
   readTopologyMove,
@@ -171,6 +172,7 @@ export async function completeTopologyCutover(controlPool, targetRegionId, move)
       databaseFingerprints: move.databaseFingerprints,
       keptTables,
     });
+    await assertOnlyKeptRegionalTables(client, await readTopologyMove(client));
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

@@ -13,9 +13,18 @@ const move = {
 };
 
 // What the catalog queries of a control database with one old table return.
-function catalogRows(sql) {
+function catalogRows(sql, completed = false) {
   if (sql.includes("to_regclass")) return [{ relation: "topology_cutover_state" }];
-  if (sql.includes("to_jsonb")) return [{ record: { state: "copying" } }];
+  if (sql.includes("to_jsonb")) {
+    return [
+      {
+        record: completed
+          ? { state: "complete", kept_tables: ["skills"] }
+          : { state: "copying" },
+      },
+    ];
+  }
+  if (sql.includes("pg_trigger")) return [{ table_name: "skills" }];
   if (sql.includes("__datafn_")) return [];
   if (sql.includes("information_schema.tables")) return [{ table_name: "skills" }];
   return undefined;
@@ -101,7 +110,8 @@ describe("topology cutover completion", () => {
     const client = {
       async query(sql, values) {
         calls.push({ sql, values });
-        const rows = catalogRows(sql);
+        const completed = calls.some((call) => call.sql.includes("state = 'complete'"));
+        const rows = catalogRows(sql, completed);
         if (rows) return { rows };
         if (sql.includes("SELECT state")) return { rows: [{ state: "copying" }] };
         if (sql.includes("SELECT count")) return { rows: [{ count: "0" }] };
@@ -126,6 +136,7 @@ describe("topology cutover completion", () => {
       /LEFT JOIN workspace_placements/u,
       /rollbackTested/u,
       /state = 'complete'/u,
+      /FROM pg_trigger/u,
       /^COMMIT$/u,
       /^RELEASE$/u,
     ].map((pattern) => calls.findIndex(({ sql }) => pattern.test(sql)));

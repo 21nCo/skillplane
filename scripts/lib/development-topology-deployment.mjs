@@ -9,7 +9,11 @@ import {
   REGIONAL_WORKSPACE_TABLES,
 } from "../../packages/control-plane/dist/table-ownership.js";
 import { loadMigrations } from "../../packages/db/dist/src/migrate.js";
-import { readTopologyMove } from "../../packages/db/dist/src/topology-kept-tables.js";
+import {
+  assertKeptTablesClosed,
+  readTopologyMove,
+} from "../../packages/db/dist/src/topology-kept-tables.js";
+import { destinationKey, driverDestination } from "./driver-destination.mjs";
 import { renderDevelopmentTopologyConfigs } from "../render-development-topology-config.mjs";
 import {
   developmentDatabase,
@@ -48,16 +52,6 @@ export function productionDatabaseVariables(environment = process.env) {
       .filter((name) => /^SKILLPLANE_CELL_[A-Z0-9_]+_DATABASE_URL$/u.test(name))
       .sort(),
   ];
-}
-
-// Compares destinations as DNS does: case-insensitive, with or without the
-// root label's trailing dot.
-function destinationKey({ host, port, database }) {
-  return JSON.stringify([
-    String(host).toLowerCase().replace(/\.$/u, ""),
-    String(port),
-    database,
-  ]);
 }
 
 const destinationQueryParameters = new Set(["host", "hostaddr", "port"]);
@@ -184,18 +178,6 @@ export function assertProductionIsolationConfigured(environment = process.env) {
   }
 }
 
-// The destination node-postgres will connect to for a URL. Its parser lets
-// query `host` and `port` override the authority, decodes a percent-encoded
-// host, and falls back to PGPORT for a URL without a port.
-export function driverDestination(url) {
-  const parameters = new ConnectionParameters({ connectionString: url });
-  return {
-    host: parameters.host,
-    port: parameters.port,
-    database: parameters.database,
-  };
-}
-
 // The production comparison below is by URL authority, so a development URL
 // must connect exactly where its authority says. Refuses, before any
 // connection, a control character in any component (it can add a startup
@@ -303,6 +285,13 @@ export function developmentTopologyDatabases() {
   return { control, cells };
 }
 
+// The old tables that a move kept in this database, all present and closed.
+async function closedKeptTables(pool) {
+  const kept = (await readTopologyMove(pool))?.keptTables ?? [];
+  await assertKeptTablesClosed(pool, kept);
+  return kept;
+}
+
 async function relations(database) {
   const pool = new Pool({
     connectionString: database.url,
@@ -318,7 +307,7 @@ async function relations(database) {
     );
     return {
       tables: new Set(result.rows.map((row) => row.table_name)),
-      kept: (await readTopologyMove(pool))?.keptTables ?? [],
+      kept: await closedKeptTables(pool),
     };
   } finally {
     await pool.end();
@@ -443,7 +432,7 @@ async function migrationState(database) {
           ).rows[0].count,
         )
       : 0;
-    const kept = (await readTopologyMove(pool))?.keptTables ?? [];
+    const kept = await closedKeptTables(pool);
     return { tables, applied, kept };
   } finally {
     await pool.end();

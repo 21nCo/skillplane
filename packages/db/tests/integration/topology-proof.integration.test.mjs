@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
 import {
-  dropKeptTables,
   migrateDatabase,
   readTopologyMove,
   resolveTestDatabaseUrl,
@@ -11,7 +10,7 @@ import {
   completeTopologyCutover,
   prepareLegacyControlDatabase,
 } from "../../../../scripts/migrate-topology-databases.mjs";
-import { dropTestDatabase } from "./drop-database.test.support.mjs";
+import { dropTestDatabase } from "./drop-database.test.support.js";
 
 const move = {
   sourceCommit: "a".repeat(40),
@@ -88,12 +87,13 @@ it("applies only control migrations when refreshing a completed pruned cutover",
       "UPDATE topology_cutover_state SET state = 'copying', target_region_id = 'in-south' WHERE id = 'legacy-to-cells'",
     );
     await completeTopologyCutover(control, "in-south", move);
-    const removal = await control.connect();
-    try {
-      await dropKeptTables(removal, await readTopologyMove(removal), {});
-    } finally {
-      removal.release();
-    }
+    // The state after the separate removal command, which has its own tests.
+    const { keptTables } = await readTopologyMove(control);
+    await control.query(`BEGIN;
+      DROP TABLE ${keptTables.map((table) => `"${table}"`).join(", ")};
+      UPDATE topology_cutover_state
+         SET kept_tables_removed_at = now(), kept_tables_comparison = '{}'::jsonb;
+      COMMIT;`);
     await migrateDatabase(url.href, {
       role: "control",
       initialWorkspaceRegion: "in-south",

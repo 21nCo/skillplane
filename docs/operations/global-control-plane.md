@@ -242,22 +242,24 @@ comparison:
   "sourceCommit": "<cutover.sourceCommit>",
   "cutover": { "id": "legacy-to-cells", "completedAt": "<cutover.completedAt>" },
   "databaseFingerprints": {
-    "control": "<sha256>",
-    "cells": { "<region>": "<sha256>" }
+    "control": "<cutover.databaseFingerprints.control>",
+    "cells": { "<region>": "<cutover.databaseFingerprints.cells.<region>>" }
   },
   "before": { "sha256": "<sha256>" },
   "after": { "sha256": "<sha256>" }
 }
 ```
 
-Take `sourceCommit`, `cutover`, and `databaseFingerprints` from the safety
-record of the move, `.data/production/topology-migration.json`. Its `cutover`
-entry always names the move. Its `applicationCommit` names the release that
-wrote the record, so the two commits differ after a later release. Times are
-UTC with milliseconds, exactly as shown.
+Take `sourceCommit`, `cutover`, and `databaseFingerprints` from the `cutover`
+entry of the safety record, `.data/production/topology-migration.json`. That
+entry always describes the move. The `applicationCommit` and
+`databaseFingerprints` beside it describe the release that wrote the record, so
+they differ after a later release or a new cell. Times are UTC with
+milliseconds, exactly as shown. Write each field once and the numbers as `1`
+and `0`.
 
-The command removes nothing when the file is missing, has an unknown or missing
-field, reports a difference, or names another commit, cutover, or database. It
+The command removes nothing when the file is missing, has an unknown, missing,
+or repeated field, reports a difference, or names another commit, cutover, or database. It
 also refuses when a workspace is not active in a declared cell, when a cell
 lacks a regional table, or when the kept tables are not exactly the recorded,
 closed ones. Otherwise one transaction drops exactly the recorded tables,

@@ -12,7 +12,10 @@ import {
   verifyDatabase,
 } from "../../src/index.js";
 import { projectRoot } from "../../src/database-url.js";
-import { verifyDevelopmentTopologyDatabaseOwnership } from "../../../../scripts/lib/development-topology-deployment.mjs";
+import {
+  assertDevelopmentTopologyPrepared,
+  verifyDevelopmentTopologyDatabaseOwnership,
+} from "../../../../scripts/lib/development-topology-deployment.mjs";
 import { sha256 } from "../../../../scripts/lib/production-deployment.mjs";
 import {
   createTopologyMigrationSafetyState,
@@ -23,7 +26,7 @@ import {
   migrateTopologyDatabases,
 } from "../../../../scripts/migrate-topology-databases.mjs";
 import { removeOldTopologyTables } from "../../../../scripts/remove-old-topology-tables.mjs";
-import { dropTestDatabase } from "./drop-database.test.support.mjs";
+import { dropTestDatabase } from "./drop-database.test.support.js";
 
 const manifest = { cells: [{ regionId: "in-south" }, { regionId: "us-east" }] };
 const moveCommit = "a".repeat(40);
@@ -165,7 +168,7 @@ function passingComparison(safety) {
     comparedAt: new Date().toISOString(),
     sourceCommit: safety.cutover.sourceCommit,
     cutover: { id: safety.cutover.id, completedAt: safety.cutover.completedAt },
-    databaseFingerprints: safety.databaseFingerprints,
+    databaseFingerprints: safety.cutover.databaseFingerprints,
     before: { sha256: "d".repeat(64) },
     after: { sha256: "e".repeat(64) },
   };
@@ -251,6 +254,7 @@ describe("old tables after the move to regional cells", () => {
       id: "legacy-to-cells",
       completedAt: recorded.completedAt,
       sourceCommit: moveCommit,
+      databaseFingerprints: first.safety.databaseFingerprints,
     });
 
     const second = await move();
@@ -271,6 +275,7 @@ describe("old tables after the move to regional cells", () => {
     });
     await verifyDatabase(databases.control.url, { role: "control" });
     await verifyDevelopmentTopologyDatabaseOwnership(databases);
+    await assertDevelopmentTopologyPrepared(databases);
     for (const role of ["combined", "regional"]) {
       await assert.rejects(
         migrateDatabase(databases.control.url, { role }),
@@ -420,7 +425,11 @@ describe("old tables after the move to regional cells", () => {
   it("removes exactly the old tables, and then the strict check applies", async () => {
     const { safety, keptTables } = await move();
     // A later release in between does not change which comparison is needed.
-    await move({ sourceRevision: { commit: laterCommit } });
+    const release = await move({ sourceRevision: { commit: laterCommit } });
+    assert.deepEqual(passingComparison(release.safety), {
+      ...passingComparison(safety),
+      comparedAt: passingComparison(release.safety).comparedAt,
+    });
     const tablesBefore = await control.query(
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
     );
@@ -443,9 +452,9 @@ describe("old tables after the move to regional cells", () => {
 
     const repeated = await removeWith(comparison);
     assert.equal(repeated.alreadyRemoved, true);
-    const release = await move({ sourceRevision: { commit: laterCommit } });
-    assert.equal(release.alreadyComplete, true);
-    assert.deepEqual(release.keptTables, []);
+    const next = await move({ sourceRevision: { commit: laterCommit } });
+    assert.equal(next.alreadyComplete, true);
+    assert.deepEqual(next.keptTables, []);
 
     await control.query("CREATE TABLE skills (id text PRIMARY KEY)");
     await assert.rejects(verifyOwnership(), /CONTROL_TABLE_PRESENT:skills/u);
@@ -477,9 +486,46 @@ describe("old tables after the move to regional cells", () => {
       removeWith(passingComparison(safety)),
       /CONTROL_KEPT_TABLE_WRITABLE:skills/u,
     );
+    for (const check of [
+      verifyDevelopmentTopologyDatabaseOwnership,
+      assertDevelopmentTopologyPrepared,
+    ]) {
+      await assert.rejects(check(databases), /CONTROL_KEPT_TABLE_WRITABLE:skills/u);
+    }
     await control.query(
       "ALTER TABLE skills ENABLE ALWAYS TRIGGER refuse_kept_table_write",
     );
+
+    // An empty table that nothing recorded may be pruned, but not when a kept
+    // table refers to it: that would change the kept table.
+    await control.query(`CREATE TABLE datafn_empty (__ns text PRIMARY KEY);
+      ALTER TABLE datafn_fixture_records
+        ADD CONSTRAINT refers_to_empty FOREIGN KEY (__ns)
+        REFERENCES datafn_empty (__ns) NOT VALID;`);
+    await assert.rejects(move(), { code: "2BP01" });
+    await control.query(
+      "ALTER TABLE datafn_fixture_records DROP CONSTRAINT refers_to_empty",
+    );
+    await move();
+    assert.equal(
+      (await listRegionalTablesInControl(control)).includes("datafn_empty"),
+      false,
+    );
+
+    // A child table in another schema takes writes of its own and would go with
+    // its parent.
+    await control.query(`CREATE SCHEMA elsewhere;
+      CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
+    for (const check of [
+      verifyOwnership,
+      () => removeWith(passingComparison(safety)),
+    ]) {
+      await assert.rejects(
+        check(),
+        /CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:datafn_fixture_records/u,
+      );
+    }
+    await control.query("DROP SCHEMA elsewhere CASCADE");
 
     // A record changed by hand to name a control table is refused too.
     await control.query(
@@ -498,6 +544,39 @@ describe("old tables after the move to regional cells", () => {
       verifyOwnership(),
       /CONTROL_KEPT_TABLE_MISSING:skill_group_members/u,
     );
+  }, 180_000);
+
+  it("checks one snapshot while a removal commits, and removes once", async () => {
+    const { safety, keptTables } = await move();
+    const comparison = passingComparison(safety);
+    let removal;
+    const during = await verifyProductionTopologyDatabaseOwnership(
+      manifest,
+      databases,
+      {
+        tlsEvidence: async () => {
+          removal ??= await removeWith(comparison);
+          return { enabled: true };
+        },
+      },
+    );
+    assert.deepEqual(removal.removed, keptTables);
+    assert.equal(during.control.keptTableCount, keptTables.length);
+    assert.equal((await verifyOwnership()).control.keptTableCount, 0);
+  }, 180_000);
+
+  it("completes no move with a child table outside the recorded ones", async () => {
+    await control.query(`CREATE SCHEMA elsewhere;
+      CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
+    await assert.rejects(
+      move(),
+      /CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:datafn_fixture_records/u,
+    );
+    const stopped = await readTopologyMove(control);
+    assert.equal(stopped.state, "copying");
+    assert.equal(stopped.recordedTables, null);
+    await control.query("DROP SCHEMA elsewhere CASCADE");
+    assert.equal((await move()).alreadyComplete, false);
   }, 180_000);
 
   it("resumes a move and a removal that stopped in the middle", async () => {

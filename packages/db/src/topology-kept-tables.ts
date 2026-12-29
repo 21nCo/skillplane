@@ -1,8 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import {
-  GLOBAL_CONTROL_TABLES,
-  physicalOwnershipPlan,
-} from "@skillplane/control-plane/table-ownership";
+import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 
@@ -124,18 +121,14 @@ export async function listRegionalTablesInControl(
 }
 
 /**
- * Refuses a control database whose regional tables are not exactly the ones
- * the move kept, or where one of those can be written to. Without kept tables
- * this is the strict rule: no regional table at all.
+ * Refuses a control database that lost a kept table or where one can be
+ * written to. A partition or child table counts as part of its parent, because
+ * it takes writes of its own and goes when the parent is dropped.
  */
-export async function assertOnlyKeptRegionalTables(
+export async function assertKeptTablesClosed(
   client: Queryable,
-  move: TopologyMove | null,
+  kept: readonly string[],
 ): Promise<void> {
-  const kept = move?.keptTables ?? [];
-  const present = await listRegionalTablesInControl(client);
-  const other = present.find((table) => !kept.includes(table));
-  if (other) throw new Error(`CONTROL_TABLE_PRESENT:${other}`);
   if (kept.length === 0) return;
   const tables = await publicTables(client);
   const missing = kept.find((table) => !tables.includes(table));
@@ -156,6 +149,37 @@ export async function assertOnlyKeptRegionalTables(
   const names = new Set(guarded.rows.map((row) => row.table_name));
   const writable = kept.find((table) => !names.has(table));
   if (writable) throw new Error(`CONTROL_KEPT_TABLE_WRITABLE:${writable}`);
+  const children = await client.query<{ table_name: string }>(
+    `SELECT parent.relname AS table_name
+       FROM pg_inherits AS inheritance
+       JOIN pg_class AS parent ON parent.oid = inheritance.inhparent
+       JOIN pg_class AS child ON child.oid = inheritance.inhrelid
+      WHERE parent.relnamespace = 'public'::regnamespace
+        AND parent.relname = ANY($1::text[])
+        AND NOT (child.relnamespace = 'public'::regnamespace
+                 AND child.relname = ANY($1::text[]))
+      ORDER BY parent.relname
+      LIMIT 1`,
+    [kept],
+  );
+  const parent = children.rows[0]?.table_name;
+  if (parent) throw new Error(`CONTROL_KEPT_TABLE_HAS_OTHER_CHILD:${parent}`);
+}
+
+/**
+ * Refuses a control database whose regional tables are not exactly the ones
+ * the move kept, or where one of those can be written to. Without kept tables
+ * this is the strict rule: no regional table at all.
+ */
+export async function assertOnlyKeptRegionalTables(
+  client: Queryable,
+  move: TopologyMove | null,
+): Promise<void> {
+  const kept = move?.keptTables ?? [];
+  const present = await listRegionalTablesInControl(client);
+  const other = present.find((table) => !kept.includes(table));
+  if (other) throw new Error(`CONTROL_TABLE_PRESENT:${other}`);
+  await assertKeptTablesClosed(client, kept);
 }
 
 /**
@@ -217,34 +241,4 @@ export async function recordCompletedMove(
   if (completed.rowCount !== 1) {
     throw new Error("TOPOLOGY_CUTOVER_COMPLETION_CONFLICT");
   }
-}
-
-/**
- * Drops exactly the tables the move recorded, in the caller's transaction.
- * There is no CASCADE: anything else that depends on them stops the removal.
- */
-export async function dropKeptTables(
-  client: PoolClient,
-  move: TopologyMove,
-  comparison: Readonly<Record<string, string>>,
-): Promise<readonly string[]> {
-  const tables = move.keptTables;
-  const control = new Set<string>([
-    ...GLOBAL_CONTROL_TABLES,
-    "skillplane_schema_migrations",
-  ]);
-  const owned = tables.find((table) => control.has(table));
-  if (owned) throw new Error(`TOPOLOGY_KEPT_TABLE_IS_CONTROL:${owned}`);
-  if (tables.length === 0) throw new Error("TOPOLOGY_KEPT_TABLES_NOT_RECORDED");
-  await client.query(`DROP TABLE ${tables.map(publicTable).join(", ")}`);
-  const recorded = await client.query(
-    `UPDATE topology_cutover_state
-        SET kept_tables_removed_at = now(), kept_tables_comparison = $1::jsonb,
-            updated_at = now()
-      WHERE id = '${TOPOLOGY_CUTOVER_ID}' AND kept_tables_removed_at IS NULL
-      RETURNING id`,
-    [JSON.stringify(comparison)],
-  );
-  if (recorded.rowCount !== 1) throw new Error("TOPOLOGY_KEPT_TABLES_NOT_RECORDED");
-  return tables;
 }

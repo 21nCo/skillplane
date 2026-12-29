@@ -132,6 +132,7 @@ async function pruneRegionalTables(
     throw new Error("TOPOLOGY_CUTOVER_IN_PROGRESS");
   }
   const kept = move?.keptTables ?? [];
+  const empty: string[] = [];
   for (const table of unowned) {
     if (kept.includes(table)) continue;
     const relation = `public.${quoteIdentifier(table)}`;
@@ -145,8 +146,11 @@ async function pruneRegionalTables(
     if (rows.rows.length > 0) {
       throw new Error(`CONTROL_REGIONAL_TABLE_HAS_ROWS:${table}`);
     }
-    await client.query(`DROP TABLE ${relation} CASCADE`);
+    empty.push(relation);
   }
+  // Together and without CASCADE: they may refer to each other, but a table
+  // that stays and refers to one of them stops the migration unchanged.
+  if (empty.length > 0) await client.query(`DROP TABLE ${empty.join(", ")}`);
   await assertOnlyKeptRegionalTables(client, move);
   return kept;
 }

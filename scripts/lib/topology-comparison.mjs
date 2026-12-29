@@ -77,6 +77,11 @@ export function parseTopologyComparison(contents) {
     requireFields(value[side], side, ["sha256"]);
     if (!matches(value[side].sha256, sha256Pattern)) throw invalid(`${side}.sha256`);
   }
+  // JSON.parse keeps the last of two equal keys and rounds numbers. Neither may
+  // hide a failed result, so the text must say exactly what was read from it.
+  if (contents.replace(/\s+/gu, "") !== JSON.stringify(value)) {
+    throw invalid("ambiguous-json");
+  }
   return value;
 }
 

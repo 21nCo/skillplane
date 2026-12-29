@@ -62,6 +62,25 @@ it("accepts only the documented comparison format", () => {
     );
   }
   assert.throws(() => parseTopologyComparison("{"), /INVALID:json/u);
+  // Laid out differently it is the same file.
+  assert.deepEqual(
+    parseTopologyComparison(`${JSON.stringify(comparison, null, 2)}\n`),
+    comparison,
+  );
+  // A failed result must not hide behind a repeated key or a rounded number.
+  const text = JSON.stringify(comparison);
+  for (const [from, to] of [
+    ['"result":"pass"', '"result":"fail","result":"pass"'],
+    ['"id":"legacy-to-cells"', '"id":"other","id":"legacy-to-cells"'],
+    ['"differences":0', '"differences":1e-400'],
+    ['"differences":0', '"differences":-0'],
+  ]) {
+    assert.ok(text.includes(from));
+    assert.throws(
+      () => parseTopologyComparison(text.replace(from, to)),
+      /INVALID:ambiguous-json/u,
+    );
+  }
   assert.throws(() => parseTopologyComparison("[]"), /INVALID:result-file/u);
 });
 

@@ -2,9 +2,9 @@
 
 import { resolve } from "node:path";
 import { Pool } from "pg";
+import { GLOBAL_CONTROL_TABLES } from "../packages/control-plane/dist/table-ownership.js";
 import {
   assertOnlyKeptRegionalTables,
-  dropKeptTables,
   readTopologyMove,
   SCHEMA_MIGRATION_LOCK,
 } from "../packages/db/dist/src/index.js";
@@ -25,6 +25,24 @@ import { assertTopologyRollbackProof } from "./migrate-topology-databases.mjs";
 function argument(name) {
   const index = process.argv.indexOf(name);
   return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+// Drops exactly the tables the move recorded. There is no CASCADE: anything else
+// that depends on them stops the removal. Not exported, so that nothing can
+// reach it without the checks in removeOldTopologyTables.
+async function dropKeptTables(client, tables, evidence) {
+  const control = new Set([...GLOBAL_CONTROL_TABLES, "skillplane_schema_migrations"]);
+  const owned = tables.find((table) => control.has(table));
+  if (owned) throw new Error(`TOPOLOGY_KEPT_TABLE_IS_CONTROL:${owned}`);
+  const names = tables.map((table) => `public."${table.replaceAll('"', '""')}"`);
+  await client.query(`DROP TABLE ${names.join(", ")}`);
+  await client.query(
+    `UPDATE topology_cutover_state
+        SET kept_tables_removed_at = now(), kept_tables_comparison = $1::jsonb,
+            updated_at = now()
+      WHERE id = 'legacy-to-cells'`,
+    [JSON.stringify(evidence)],
+  );
 }
 
 // Removes the regional tables that `db:migrate:topology` kept in the control
@@ -72,12 +90,13 @@ export async function removeOldTopologyTables(options = {}) {
         );
         await assertTopologyRollbackProof(client);
         await assertOnlyKeptRegionalTables(client, move);
-        removed = await dropKeptTables(client, move, {
+        await dropKeptTables(client, move.keptTables, {
           sha256,
           comparedAt: comparison.comparedAt,
           before: comparison.before.sha256,
           after: comparison.after.sha256,
         });
+        removed = move.keptTables;
         await assertOnlyKeptRegionalTables(client, await readTopologyMove(client));
       }
       await client.query("COMMIT");
