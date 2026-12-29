@@ -278,7 +278,7 @@ function isPlainFieldName(name: string): boolean {
 
 export function redactAmendmentIssues(
   issues: McpFnSchemaIssue[],
-  allowPlainRootNames: boolean,
+  allowPlainRootNames = true,
 ): McpFnSchemaIssue[] {
   // A Workers false-schema issue can name the rejected key in its instance path.
   return issues
@@ -323,7 +323,7 @@ export function amendmentWireIssues(
       };
       return { ...issue, message: structuralMessage(issue) };
     });
-  return redactAmendmentIssues([...normalized, ...missingIssues], true);
+  return redactAmendmentIssues([...normalized, ...missingIssues]);
 }
 
 /** Reads the structural fields used for normalization and discards the validator's original message. */
