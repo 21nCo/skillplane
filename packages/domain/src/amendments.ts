@@ -43,6 +43,7 @@ import {
   type AmendmentReviewDetail,
   type AmendmentReviewRecord,
 } from "./reviews.js";
+import { lockWorkspaceReviewNotice, queueReviewNotice } from "./review-notice.js";
 import { parseSemanticBump } from "./skill-versions.js";
 import {
   mapSkillInfrastructureError,
@@ -419,6 +420,11 @@ export class AmendmentService {
             options.principal.workspaceId,
             "share",
           );
+          await lockWorkspaceReviewNotice(
+            client,
+            options.principal.workspaceId,
+            "share",
+          );
           const skill = await client.query<{
             readonly current_published_version_id: string | null;
             readonly current_semantic_version: string | null;
@@ -640,6 +646,8 @@ export class AmendmentService {
               publishedAt,
             ],
           );
+          if (!autoPublished)
+            await queueReviewNotice(client, { workspaceId, reviewId });
           if (autoPublished) {
             await client.query(
               `UPDATE skills

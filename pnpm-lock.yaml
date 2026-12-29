@@ -961,6 +961,9 @@ importers:
       '@skillplane/domain':
         specifier: workspace:*
         version: link:../packages/domain
+      '@skillplane/email':
+        specifier: workspace:*
+        version: link:../packages/email
       pg:
         specifier: 'catalog:'
         version: 8.22.0

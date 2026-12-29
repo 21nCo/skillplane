@@ -15,9 +15,16 @@ import {
 import {
   createBackgroundJobRegistry,
   drainBackgroundJobs,
+  runReviewNoticeJob,
   type BackgroundJobDrainResult,
   type BackgroundJobHandler,
+  type ReviewNoticeMessage,
 } from "@skillplane/domain";
+import {
+  createSkillplaneSendFn,
+  renderReviewNoticeEmail,
+  type CloudflareEmailBinding,
+} from "@skillplane/email";
 
 interface HyperdriveBinding {
   readonly connectionString: string;
@@ -29,10 +36,62 @@ interface ProjectionBindings {
   readonly CELL_BUNDLES: R2Bucket;
   readonly PUBLIC_BUNDLES: R2Bucket;
   readonly SKILLPLANE_REGION_ID: string;
+  readonly SEND_EMAIL?: CloudflareEmailBinding;
+  readonly SKILLPLANE_OTP_FROM?: string;
+  readonly RUNTIME_ENV?: "local" | "preview" | "production";
+  readonly OAUTH_ISSUER?: string;
+  readonly REVIEW_NOTICE_DEFAULT?: string;
+  readonly REVIEW_NOTICE_DEFAULT_SINCE?: string;
 }
 
-/** Handlers for this cell's background jobs, keyed by kind. */
-export const projectionJobHandlers: readonly BackgroundJobHandler[] = [];
+const DEFINITE_EMAIL_REFUSALS = new Set([
+  "E_BINDING_UNAVAILABLE",
+  "E_INTERNAL_SERVER_ERROR",
+  "E_RATE_LIMIT_EXCEEDED",
+  "E_RATE_LIMITED",
+  "E_SERVICE_UNAVAILABLE",
+  "E_TEMPORARY_FAILURE",
+]);
+
+export async function sendProjectionReviewNotice(
+  bindings: Pick<
+    ProjectionBindings,
+    "SEND_EMAIL" | "SKILLPLANE_OTP_FROM" | "RUNTIME_ENV" | "OAUTH_ISSUER"
+  >,
+  message: ReviewNoticeMessage,
+): Promise<"sent" | "refused"> {
+  if (
+    !bindings.SKILLPLANE_OTP_FROM ||
+    typeof bindings.SEND_EMAIL?.send !== "function"
+  ) {
+    return "refused";
+  }
+  const email = createSkillplaneSendFn({
+    binding: bindings.SEND_EMAIL,
+    from: bindings.SKILLPLANE_OTP_FROM,
+    environment: bindings.RUNTIME_ENV ?? "local",
+    signInUrl: bindings.OAUTH_ISSUER ?? "",
+  });
+  try {
+    await email.client.email({
+      userId: message.workspaceId,
+      to: [...message.recipients],
+      ...renderReviewNoticeEmail(message.changes),
+    });
+    return "sent";
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      DEFINITE_EMAIL_REFUSALS.has(error.code)
+    )
+      return "refused";
+    throw error;
+  } finally {
+    await email.close().catch(() => undefined);
+  }
+}
 
 // Each one-minute tick spends at most 45s starting projection events and 10s
 // retiring retained rows; background jobs then get their own 10s to start
@@ -54,9 +113,6 @@ export async function drainProjectionCell(
 }> {
   const regionId = bindings.SKILLPLANE_REGION_ID.trim();
   if (!regionId) throw new Error("SKILLPLANE_REGION_ID_UNAVAILABLE");
-  const registry = createBackgroundJobRegistry(
-    options.jobHandlers ?? projectionJobHandlers,
-  );
   const control = createControlDatabaseClient({
     connectionString: connectionString(bindings.CONTROL_DATABASE, "CONTROL_DATABASE"),
     applicationName: `skillplane-projection-control-${regionId}`,
@@ -68,6 +124,25 @@ export async function drainProjectionCell(
     maxConnections: 2,
   });
   try {
+    const registry = createBackgroundJobRegistry(
+      options.jobHandlers ?? [
+        {
+          kind: "review.notice",
+          run: (job) =>
+            runReviewNoticeJob(
+              {
+                regionalPool: regional.pool,
+                controlPool: control.pool,
+                appAuthority: bindings.OAUTH_ISSUER,
+                defaultRecipients: bindings.REVIEW_NOTICE_DEFAULT,
+                defaultSince: bindings.REVIEW_NOTICE_DEFAULT_SINCE,
+                send: (message) => sendProjectionReviewNotice(bindings, message),
+              },
+              job,
+            ),
+        },
+      ],
+    );
     const placements = createPostgresWorkspacePlacementDirectory(control.pool);
     const regionalStore = createImmutableObjectPublicationStore(bindings.CELL_BUNDLES);
     const publicStore = createImmutableObjectPublicationStore(bindings.PUBLIC_BUNDLES);

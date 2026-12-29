@@ -59,6 +59,7 @@ describe("multi-cell Cloudflare topology adapter", () => {
     assert.deepEqual(Object.keys(configs.cells).sort(), ["in-south", "us-east"]);
     for (const [regionId, pair] of Object.entries(configs.cells)) {
       for (const [kind, worker] of Object.entries(pair)) {
+        if (kind !== "projection") assert.equal(worker.send_email, undefined);
         if (kind === "datafn") {
           assert.equal(worker.routes[0].pattern, `datafn-${regionId}.skillplane.dev`);
           assert.deepEqual(worker.services, [
@@ -81,8 +82,14 @@ describe("multi-cell Cloudflare topology adapter", () => {
         );
         assert.equal(worker.hyperdrive.length, 2);
         assert.equal(worker.r2_buckets.length, kind === "projection" ? 2 : 1);
-        assert.equal(worker.send_email, undefined);
         if (kind === "projection") {
+          assert.deepEqual(worker.send_email, [
+            {
+              name: "SEND_EMAIL",
+              allowed_sender_addresses: ["no-reply@auth.skillplane.dev"],
+              remote: true,
+            },
+          ]);
           assert.deepEqual(worker.triggers.crons, ["* * * * *"]);
         }
       }
@@ -282,6 +289,36 @@ async function productionRenderOptions() {
     write: false,
   };
 }
+
+it("leaves both review notice defaults unset in development and production", async () => {
+  const { renderDevelopmentTopologyConfigs } =
+    await import("./render-development-topology-config.mjs");
+  const { readDevelopmentTopology } = await import("./lib/topology-deployment.mjs");
+  const development = await readDevelopmentTopology();
+  const options = await productionRenderOptions();
+  const production = await createCloudflareTopologyConfigs(options);
+  const preview = await renderDevelopmentTopologyConfigs({
+    ...options,
+    manifest: development,
+    cells: Object.fromEntries(
+      development.cells.map(({ regionId }, index) => [
+        regionId,
+        {
+          hyperdriveId: String(index + 2).repeat(32),
+          bucketName: `skillplane-${regionId}-test-bundles`,
+        },
+      ]),
+    ),
+  });
+  for (const worker of [
+    ...Object.values(production.gateway),
+    ...Object.values(production.cells).flatMap(Object.values),
+    ...preview.outputs.map(({ config }) => config),
+  ]) {
+    assert.equal(worker.vars.REVIEW_NOTICE_DEFAULT, undefined);
+    assert.equal(worker.vars.REVIEW_NOTICE_DEFAULT_SINCE, undefined);
+  }
+});
 
 it("reports bucket identities and build metadata on every generated Worker", async (t) => {
   const { renderTopologyDeploymentConfigs } =
