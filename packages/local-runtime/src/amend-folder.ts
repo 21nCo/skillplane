@@ -481,7 +481,7 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
     if (pending && pending.sender !== sender)
       throw new AmendFolderError(
         "AMEND_PENDING_SENDER",
-        `An earlier amendment from this folder was sent with another access key, and its answer is missing. Run amend with that key. If you no longer have it, check the skill's waiting changes first and then delete ${PENDING_AMEND}.`,
+        `An earlier amendment from this folder was sent with another access key, and its answer is missing. Run amend with that key. If you no longer have it, check whether the change waits or was published. If it did not arrive, delete ${PENDING_AMEND} and run amend again to send the change.`,
       );
 
     /** Returns the review's ID when an earlier, rejected change answered this new one. */

@@ -612,7 +612,14 @@ it("does not send a saved request with another access key", async () => {
   f.write("references/change.txt", "test-edit");
   await expect(f.run()).rejects.toMatchObject({ exitCode: 5 });
   f.useKey("test-other-api-token");
-  await expect(f.run()).rejects.toMatchObject({ code: "AMEND_PENDING_SENDER" });
+  const refusal = await f.run().catch((error: unknown) => error as Error);
+  expect(refusal).toMatchObject({
+    code: "AMEND_PENDING_SENDER",
+    message: expect.stringMatching(/run amend again to send the change\.$/u),
+  });
+  const { sender } = JSON.parse(f.saved[0] ?? "") as { sender: string };
+  for (const secret of [key, "test-other-api-token", sender])
+    expect(JSON.stringify([refusal, String(refusal), f.outputs])).not.toContain(secret);
   expect(f.requests).toHaveLength(1);
   expect(readFileSync(f.pending, "utf8")).toBe(f.saved[0]);
   f.useKey(key);
