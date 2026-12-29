@@ -76,10 +76,10 @@ catalog:
   svelte-check: 4.7.3
   tailwindcss: 4.3.3
   typescript: 6.0.3
-  vite: 8.1.5
+  vite: 8.1.7
   vitest: 4.1.10
   wrangler: 4.115.0
-  zod: 4.4.3
+  zod: 4.6.7
 
 minimumReleaseAgeStrict: true
 # 21n product scopes and packages published by the npm maintainer 21native.
