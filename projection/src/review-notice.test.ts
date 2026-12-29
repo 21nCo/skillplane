@@ -17,28 +17,59 @@ const message = {
   ] as const,
 };
 
-it("sends one mail for the whole batch and hides the recipients from each other", async () => {
-  const send = vi.fn().mockResolvedValue({ messageId: "test-message" });
-  await expect(
-    sendProjectionReviewNotice(
-      { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: sender },
-      message,
-    ),
-  ).resolves.toBe("sent");
-  expect(send).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      from: sender,
-      bcc: message.recipients,
-      text: expect.stringContaining(message.changes[0].reviewUrl),
-    }),
+const deliver = (send: ReturnType<typeof vi.fn>, to = message) =>
+  sendProjectionReviewNotice(
+    { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: sender } as Parameters<
+      typeof sendProjectionReviewNotice
+    >[0],
+    to,
   );
-  const sent = send.mock.calls[0]?.[0];
-  expect(sent).not.toHaveProperty("to");
-  expect(sent).not.toHaveProperty("cc");
-  expect(sent).not.toHaveProperty("idempotencyKey");
-  for (const recipient of message.recipients) {
-    expect(`${sent.subject}${sent.text}${sent.html}`).not.toContain(recipient);
+const addressees = (send: ReturnType<typeof vi.fn>) =>
+  send.mock.calls.map(([sent]) => (sent as { to: string }).to);
+
+it("sends each person one mail of their own for the whole batch", async () => {
+  const send = vi.fn().mockResolvedValue({ messageId: "test-message" });
+  await expect(deliver(send)).resolves.toBe("sent");
+  expect(addressees(send)).toEqual(message.recipients);
+  for (const [sent] of send.mock.calls) {
+    expect(sent).toMatchObject({
+      from: sender,
+      text: expect.stringContaining(message.changes[0].reviewUrl),
+    });
+    expect(sent).not.toHaveProperty("bcc");
+    expect(sent).not.toHaveProperty("cc");
+    expect(sent).not.toHaveProperty("idempotencyKey");
+    for (const recipient of message.recipients) {
+      expect(`${sent.subject}${sent.text}${sent.html}`).not.toContain(recipient);
+    }
   }
+});
+
+it.each([0, 1, 2])(
+  "still mails the other two when address %i is refused",
+  async (blocked) => {
+    const recipients = ["test-one", "test-two", "test-three"].map(testAddress);
+    const send = vi.fn((sent: { to: string }) =>
+      sent.to === recipients[blocked]
+        ? Promise.reject(
+            Object.assign(new Error("test refusal"), {
+              code: "E_RECIPIENT_SUPPRESSED",
+            }),
+          )
+        : Promise.resolve({ messageId: "test-message" }),
+    );
+    await expect(deliver(send, { ...message, recipients })).resolves.toBe("sent");
+    expect(addressees(send)).toEqual(recipients);
+  },
+);
+
+it("asks for a repeat only when every address was refused for certain", async () => {
+  const send = vi
+    .fn()
+    .mockRejectedValueOnce({ code: "E_RECIPIENT_SUPPRESSED" })
+    .mockRejectedValueOnce({ code: "E_RATE_LIMIT_EXCEEDED" });
+  await expect(deliver(send)).resolves.toBe("refused");
+  expect(addressees(send)).toEqual(message.recipients);
 });
 
 it.each([
@@ -46,6 +77,10 @@ it.each([
   "E_SERVICE_UNAVAILABLE",
   "E_TEMPORARY_FAILURE",
   "E_INTERNAL_SERVER_ERROR",
+  "E_DAILY_LIMIT_EXCEEDED",
+  "E_RECIPIENT_NOT_ALLOWED",
+  "E_RECIPIENT_PLAN_RESTRICTED",
+  "E_RECIPIENT_SUPPRESSED",
 ])("recognizes definite provider refusal %s", async (code) => {
   const send = vi.fn().mockRejectedValue({ code });
   await expect(
@@ -54,7 +89,7 @@ it.each([
       message,
     ),
   ).resolves.toBe("refused");
-  expect(send).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it("reports missing bindings as a definite refusal", async () => {
@@ -63,19 +98,15 @@ it("reports missing bindings as a definite refusal", async () => {
   ).resolves.toBe("refused");
 });
 
-it("treats upstream, unknown exceptions, and missing message ids as ambiguous", async () => {
+it.each([
+  ["an upstream error", () => Promise.reject({ code: "E_UPSTREAM" })],
+  ["an unknown exception", () => Promise.reject(new Error("test delivery error"))],
+  ["a missing message id", () => Promise.resolve({ messageId: "" })],
+])("never asks for a repeat after %s for one address", async (_, unknown) => {
   const send = vi
     .fn()
-    .mockRejectedValueOnce({ code: "E_UPSTREAM" })
-    .mockRejectedValueOnce(new Error("test delivery error"))
-    .mockResolvedValueOnce({ messageId: "" });
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await expect(
-      sendProjectionReviewNotice(
-        { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: sender },
-        message,
-      ),
-    ).rejects.toThrow();
-  }
-  expect(send).toHaveBeenCalledTimes(3);
+    .mockImplementationOnce(unknown)
+    .mockRejectedValueOnce({ code: "E_RATE_LIMITED" });
+  await expect(deliver(send)).resolves.toBe("sent");
+  expect(addressees(send)).toEqual(message.recipients);
 });

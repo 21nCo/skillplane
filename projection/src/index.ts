@@ -46,13 +46,23 @@ interface ProjectionBindings {
 
 const DEFINITE_EMAIL_REFUSALS = new Set([
   "E_BINDING_UNAVAILABLE",
+  "E_DAILY_LIMIT_EXCEEDED",
   "E_INTERNAL_SERVER_ERROR",
+  "E_INVALID_MESSAGE",
   "E_RATE_LIMIT_EXCEEDED",
   "E_RATE_LIMITED",
+  "E_RECIPIENT_NOT_ALLOWED",
+  "E_RECIPIENT_PLAN_RESTRICTED",
+  "E_RECIPIENT_SUPPRESSED",
   "E_SERVICE_UNAVAILABLE",
   "E_TEMPORARY_FAILURE",
 ]);
 
+/**
+ * Sends one mail for each person, so a blocked address stops nobody else.
+ * "refused" means that every address was refused for certain; only then may
+ * the notice be sent again.
+ */
 export async function sendProjectionReviewNotice(
   bindings: Pick<
     ProjectionBindings,
@@ -72,24 +82,28 @@ export async function sendProjectionReviewNotice(
     environment: bindings.RUNTIME_ENV ?? "local",
     signInUrl: bindings.OAUTH_ISSUER ?? "",
   });
+  const content = renderReviewNoticeEmail(message.changes);
+  let result: "sent" | "refused" = "refused";
   try {
-    await email.client.email({
-      userId: message.workspaceId,
-      // One blind copy each: recipients must not see each other's address.
-      to: [],
-      bcc: [...message.recipients],
-      ...renderReviewNoticeEmail(message.changes),
-    });
-    return "sent";
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      typeof error.code === "string" &&
-      DEFINITE_EMAIL_REFUSALS.has(error.code)
-    )
-      return "refused";
-    throw error;
+    for (const recipient of message.recipients) {
+      try {
+        await email.client.email({
+          userId: message.workspaceId,
+          to: [recipient],
+          ...content,
+        });
+        result = "sent";
+      } catch (error) {
+        const refused =
+          error instanceof Error &&
+          "code" in error &&
+          typeof error.code === "string" &&
+          DEFINITE_EMAIL_REFUSALS.has(error.code);
+        // The provider may have accepted the mail before an unknown error.
+        if (!refused) result = "sent";
+      }
+    }
+    return result;
   } finally {
     await email.close().catch(() => undefined);
   }
