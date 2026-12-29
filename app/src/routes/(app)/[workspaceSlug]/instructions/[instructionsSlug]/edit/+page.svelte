@@ -10,7 +10,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import type { SemanticBump, SkillVersion } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -200,7 +200,7 @@
       </div>
       {#if error}
         <p class="error" role="alert">
-          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-warning-circle-fill" aria-hidden="true" />
           {error}
         </p>
       {/if}

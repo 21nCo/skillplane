@@ -78,3 +78,5 @@ test("the import check covers scripts and template expressions", () => {
   {#await import(\`./unrelated\`)}{/await}`;
   assert.deepEqual(phosphorImports("Example.svelte", unrelated), []);
 });
+
+export { phosphorImports };

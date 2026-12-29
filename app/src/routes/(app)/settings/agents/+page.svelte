@@ -3,6 +3,7 @@
   import { CredentialIssuance } from "$lib/workspaces/credential-issuance.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import {
+    ICON_SIZES,
     Button,
     Dialog,
     EmptyState,
@@ -12,15 +13,7 @@
     Select,
     Skeleton,
   } from "@skillplane/ui";
-  import {
-    CheckIcon as Check,
-    CopyIcon as Copy,
-    KeyIcon as Key,
-    PlusIcon as Plus,
-    RobotIcon as Robot,
-    ShieldCheckIcon as ShieldCheck,
-    XIcon as X,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   type ServiceRole = "viewer" | "editor" | "admin";
   type Scope =
@@ -250,14 +243,14 @@
         title={issuance.blockedReason}
         onclick={openCreateForm}
       >
-        {#snippet leading()}<Plus size={16} weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-plus-bold" size={ICON_SIZES.md} />{/snippet}
         New credential
       </Button>
     {/if}
   </header>
 
   <section class="security-note">
-    <ShieldCheck size={19} weight="duotone" aria-hidden="true" />
+    <Icon name="ph-shield-check-duotone" size={19} aria-hidden="true" />
     <div>
       <strong>Least privilege by default</strong>
       <p>
@@ -275,7 +268,7 @@
           <h2 id="create-agent-title">Create an agent credential</h2>
         </div>
         <IconButton label="Close credential form" onclick={() => (createOpen = false)}>
-          <X size={16} weight="bold" />
+          <Icon name="ph-x-bold" size={ICON_SIZES.md} />
         </IconButton>
       </div>
       <form onsubmit={createAgent}>
@@ -348,7 +341,7 @@
       title="No agent credentials yet"
       description="Create a scoped identity when an agent needs API or MCP access without an interactive user session."
     >
-      {#snippet icon()}<Robot size={26} weight="duotone" />{/snippet}
+      {#snippet icon()}<Icon name="ph-robot-duotone" size={26} />{/snippet}
       {#snippet action()}
         {#if canManage}
           <Button
@@ -356,7 +349,7 @@
             title={issuance.blockedReason}
             onclick={openCreateForm}
           >
-            {#snippet leading()}<Plus size={15} weight="bold" />{/snippet}
+            {#snippet leading()}<Icon name="ph-plus-bold" size={15} />{/snippet}
             Create the first credential
           </Button>
         {/if}
@@ -369,12 +362,12 @@
           <h2>Service principals</h2>
           <p>{agents.length} configured for {store.active?.name}</p>
         </div>
-        <Key size={19} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-key-duotone" size={19} aria-hidden="true" />
       </div>
       {#each agents as agent (agent.id)}
         <article class:revoked={Boolean(agent.revokedAt)}>
           <div class="agent-icon">
-            <Robot size={18} weight="duotone" aria-hidden="true" />
+            <Icon name="ph-robot-duotone" size={18} aria-hidden="true" />
           </div>
           <div class="agent-copy">
             <div>
@@ -429,12 +422,12 @@
       <code>{issuance.credential}</code>
       {#if copied}
         <Button size="sm" variant="ghost" onclick={() => void copyCredential()}>
-          {#snippet leading()}<Check size={16} weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-check-bold" size={ICON_SIZES.md} />{/snippet}
           Copied
         </Button>
       {:else}
         <Button size="sm" variant="ghost" onclick={() => void copyCredential()}>
-          {#snippet leading()}<Copy size={16} weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-copy-bold" size={ICON_SIZES.md} />{/snippet}
           Copy
         </Button>
       {/if}

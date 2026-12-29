@@ -7,6 +7,7 @@
   } from "$lib/api/client.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import {
+    ICON_SIZES,
     Button,
     EmptyState,
     ErrorState,
@@ -15,13 +16,7 @@
     OptionCard,
     Skeleton,
   } from "@skillplane/ui";
-  import {
-    BuildingsIcon as Buildings,
-    CheckCircleIcon as CheckCircle,
-    PlusIcon as Plus,
-    UserCircleIcon as UserCircle,
-    XIcon as X,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const store = useWorkspaceStore();
   let createOpen = $state(false);
@@ -135,14 +130,14 @@
       <p>Separate personal skills from shared organization knowledge.</p>
     </div>
     <Button variant="primary" onclick={() => (createOpen = !createOpen)}>
-      {#snippet leading()}<Plus size={16} weight="bold" />{/snippet}
+      {#snippet leading()}<Icon name="ph-plus-bold" size={ICON_SIZES.md} />{/snippet}
       New workspace
     </Button>
   </header>
 
   {#if savedMessage}
     <div class="notice success" role="status">
-      <CheckCircle size={17} weight="fill" aria-hidden="true" />
+      <Icon name="ph-check-circle-fill" size={17} aria-hidden="true" />
       {savedMessage}
       <IconButton
         class="notice-dismiss"
@@ -150,7 +145,7 @@
         size="sm"
         onclick={() => (savedMessage = null)}
       >
-        <X weight="bold" />
+        <Icon name="ph-x-bold" />
       </IconButton>
     </div>
   {/if}
@@ -260,9 +255,9 @@
           {#snippet leading()}
             <span class="workspace-icon">
               {#if workspace.kind === "personal"}
-                <UserCircle weight="duotone" />
+                <Icon name="ph-user-circle-duotone" />
               {:else}
-                <Buildings weight="duotone" />
+                <Icon name="ph-buildings-duotone" />
               {/if}
             </span>
           {/snippet}

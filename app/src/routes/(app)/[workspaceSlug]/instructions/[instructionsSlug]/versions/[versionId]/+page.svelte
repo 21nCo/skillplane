@@ -9,7 +9,7 @@
   import VersionDiff from "$lib/skills/VersionDiff.svelte";
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowLeftIcon, CheckCircleIcon, GitDiffIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -64,7 +64,7 @@
       instructionsSlug: detail.skill.slug,
     })}
   >
-    <ArrowLeftIcon weight="bold" aria-hidden="true" /> Version history
+    <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Version history
   </a>
 
   {#if candidate.loading}
@@ -108,7 +108,7 @@
 
     {#if page.url.searchParams.get("candidate") === "true"}
       <div class="notice" role="status">
-        <CheckCircleIcon weight="fill" aria-hidden="true" />
+        <Icon name="ph-check-circle-fill" aria-hidden="true" />
         Candidate revision {version.revision} was created. Published content remains unchanged
         until approval.
       </div>
@@ -182,7 +182,7 @@
     <section class="panel">
       <h3>
         {#if candidate.diff}
-          <GitDiffIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-git-diff-duotone" aria-hidden="true" />
           Diff from base revision
         {:else}
           Initial version
