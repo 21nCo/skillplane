@@ -214,6 +214,10 @@ kept tables.
   (`CONTROL_REGIONAL_TABLE_HAS_ROWS`), and none prunes it while the state is
   `copying` (`TOPOLOGY_CUTOVER_IN_PROGRESS`). While the tables are kept, the
   control database accepts only control migrations.
+- Never run the command from a revision without migration
+  `0068_control_kept_topology_tables.sql` after the move: that code drops the
+  old tables without a comparison. The release workflow already rejects tags
+  older than the last accepted release.
 
 ### Step 2: compare, then remove the old tables
 
