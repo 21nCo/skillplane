@@ -10,12 +10,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import type { SkillManifestFile, SkillVersion } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    DownloadSimpleIcon,
-    FileCodeIcon,
-    FileIcon,
-    NotePencilIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -227,9 +222,9 @@
             >
               {#snippet leading()}
                 {#if isText(file)}
-                  <FileCodeIcon weight="duotone" />
+                  <Icon name="ph-file-code-duotone" />
                 {:else}
-                  <FileIcon weight="duotone" />
+                  <Icon name="ph-file-duotone" />
                 {/if}
               {/snippet}
               <strong>{file.path}</strong>
@@ -269,12 +264,12 @@
               {/if}
               {#if canEdit}
                 <Button size="sm" variant="secondary" onclick={() => (editing = true)}>
-                  {#snippet leading()}<NotePencilIcon weight="bold" />{/snippet}
+                  {#snippet leading()}<Icon name="ph-note-pencil-bold" />{/snippet}
                   Edit
                 </Button>
               {/if}
               <Button size="sm" variant="secondary" onclick={() => void download()}>
-                {#snippet leading()}<DownloadSimpleIcon weight="bold" />{/snippet}
+                {#snippet leading()}<Icon name="ph-download-simple-bold" />{/snippet}
                 Download
               </Button>
             </div>

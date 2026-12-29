@@ -23,15 +23,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import { Badge, Button, Dialog, Select, Toast } from "@skillplane/ui";
-  import {
-    ArchiveIcon,
-    ArrowLeftIcon,
-    ClockCounterClockwiseIcon,
-    NotePencilIcon,
-    PencilSimpleIcon,
-    PlusIcon,
-    StackIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -223,15 +215,15 @@
         skillSlug: detail.skill.slug,
       })}
     >
-      <ArrowLeftIcon weight="bold" aria-hidden="true" /> Contexts
+      <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Contexts
     </a>
 
     <header class="context-heading">
       <div class="context-mark" aria-hidden="true">
         {#if context.archivedAt}
-          <ArchiveIcon weight="duotone" />
+          <Icon name="ph-archive-duotone" />
         {:else}
-          <StackIcon weight="duotone" />
+          <Icon name="ph-stack-duotone" />
         {/if}
       </div>
       <div>
@@ -250,7 +242,7 @@
       {#if canWrite}
         <div class="heading-actions">
           <Button size="sm" variant="secondary" onclick={() => (editingProfile = true)}>
-            {#snippet leading()}<PencilSimpleIcon weight="bold" />{/snippet}
+            {#snippet leading()}<Icon name="ph-pencil-simple-bold" />{/snippet}
             Edit details
           </Button>
           <Button
@@ -320,12 +312,12 @@
               },
             )}
           >
-            {#snippet leading()}<ClockCounterClockwiseIcon weight="bold" />{/snippet}
+            {#snippet leading()}<Icon name="ph-clock-counter-clockwise-bold" />{/snippet}
             History
           </Button>
           {#if canWrite && !context.archivedAt}
             <Button size="sm" onclick={() => (editingKnowledge = true)}>
-              {#snippet leading()}<PencilSimpleIcon weight="bold" />{/snippet}
+              {#snippet leading()}<Icon name="ph-pencil-simple-bold" />{/snippet}
               Amend knowledge
             </Button>
           {/if}
@@ -367,7 +359,7 @@
           />
           {#if canWrite && !context.archivedAt}
             <Button size="sm" onclick={() => (editingNote = "new")}>
-              {#snippet leading()}<PlusIcon weight="bold" />{/snippet}
+              {#snippet leading()}<Icon name="ph-plus-bold" />{/snippet}
               New note
             </Button>
           {/if}
@@ -388,7 +380,7 @@
             <article class:archived={Boolean(note.archivedAt)}>
               <header>
                 <span class="note-mark" aria-hidden="true">
-                  <NotePencilIcon weight="duotone" />
+                  <Icon name="ph-note-pencil-duotone" />
                 </span>
                 <div>
                   <div class="title-row">

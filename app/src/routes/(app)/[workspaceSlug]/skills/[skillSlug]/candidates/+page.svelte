@@ -10,13 +10,7 @@
     AmendmentReviewStatus,
   } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArrowRightIcon,
-    CheckCircleIcon,
-    ClockIcon,
-    RobotIcon,
-    XCircleIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -101,21 +95,21 @@
 
     <div class="summary" aria-label="Candidate summary">
       <div>
-        <ClockIcon weight="duotone" />
+        <Icon name="ph-clock-duotone" />
         <strong
           >{reviews.filter((item) => item.review.status === "pending").length}</strong
         >
         <span>Pending</span>
       </div>
       <div>
-        <CheckCircleIcon weight="duotone" />
+        <Icon name="ph-check-circle-duotone" />
         <strong
           >{reviews.filter((item) => item.review.status === "approved").length}</strong
         >
         <span>Approved</span>
       </div>
       <div>
-        <XCircleIcon weight="duotone" />
+        <Icon name="ph-x-circle-duotone" />
         <strong
           >{reviews.filter((item) => item.review.status === "rejected").length}</strong
         >
@@ -156,7 +150,7 @@
             )}
           >
             <div class="agent-mark" aria-hidden="true">
-              <RobotIcon weight="duotone" />
+              <Icon name="ph-robot-duotone" />
             </div>
             <div class="review-copy">
               <div class="row">
@@ -189,7 +183,7 @@
                 </time>
               </div>
             </div>
-            <ArrowRightIcon weight="bold" aria-hidden="true" />
+            <Icon name="ph-arrow-right-bold" aria-hidden="true" />
           </a>
         {/each}
       </div>
