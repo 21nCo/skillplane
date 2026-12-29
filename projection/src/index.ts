@@ -75,7 +75,9 @@ export async function sendProjectionReviewNotice(
   try {
     await email.client.email({
       userId: message.workspaceId,
-      to: [...message.recipients],
+      // One blind copy each: recipients must not see each other's address.
+      to: [],
+      bcc: [...message.recipients],
       ...renderReviewNoticeEmail(message.changes),
     });
     return "sent";

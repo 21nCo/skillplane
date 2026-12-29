@@ -17,7 +17,7 @@ const message = {
   ] as const,
 };
 
-it("calls the fake binding once for the whole batch", async () => {
+it("sends one mail for the whole batch and hides the recipients from each other", async () => {
   const send = vi.fn().mockResolvedValue({ messageId: "test-message" });
   await expect(
     sendProjectionReviewNotice(
@@ -28,11 +28,17 @@ it("calls the fake binding once for the whole batch", async () => {
   expect(send).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       from: sender,
-      to: message.recipients,
+      bcc: message.recipients,
       text: expect.stringContaining(message.changes[0].reviewUrl),
     }),
   );
-  expect(send.mock.calls[0]?.[0]).not.toHaveProperty("idempotencyKey");
+  const sent = send.mock.calls[0]?.[0];
+  expect(sent).not.toHaveProperty("to");
+  expect(sent).not.toHaveProperty("cc");
+  expect(sent).not.toHaveProperty("idempotencyKey");
+  for (const recipient of message.recipients) {
+    expect(`${sent.subject}${sent.text}${sent.html}`).not.toContain(recipient);
+  }
 });
 
 it.each([

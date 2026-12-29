@@ -17,7 +17,7 @@ export interface CloudflareEmailAttachment {
 }
 
 export interface CloudflareEmailMessage {
-  readonly to: string | readonly string[];
+  readonly to?: string | readonly string[];
   readonly from: string | CloudflareEmailAddress;
   readonly cc?: readonly string[];
   readonly bcc?: readonly string[];
@@ -153,7 +153,7 @@ export class CloudflareEmailProvider implements EmailProvider {
     if (!this.#initialized) await this.initialize();
     const recipients = [...request.to, ...(request.cc ?? []), ...(request.bcc ?? [])];
     if (
-      request.to.length === 0 ||
+      recipients.length === 0 ||
       recipients.length > MAX_RECIPIENTS ||
       recipients.some((recipient) => !this.validateEmail(recipient)) ||
       /[\r\n]/.test(request.subject)
@@ -178,14 +178,9 @@ export class CloudflareEmailProvider implements EmailProvider {
     }
 
     const primaryRecipients = request.to.length === 1 ? request.to[0] : request.to;
-    if (!primaryRecipients) {
-      throw new EmailProviderError("Email delivery failed", {
-        code: "E_INVALID_MESSAGE",
-        retryable: false,
-      });
-    }
     const message: CloudflareEmailMessage = {
-      to: primaryRecipients,
+      // Cloudflare accepts a message that has only blind copies.
+      ...(primaryRecipients?.length ? { to: primaryRecipients } : {}),
       from: parseSender(request.from),
       ...(request.cc?.length ? { cc: request.cc } : {}),
       ...(request.bcc?.length ? { bcc: request.bcc } : {}),
