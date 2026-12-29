@@ -603,7 +603,7 @@ it("rejects a confirmation if a skill was created or its policy changed since th
   const body = { rule: null, expectedUpdatedAt: current.updatedAt };
   const beforeCreate = await loadRevision();
   const { skill, version } = await createSkill("test-rule-confirmation");
-  await answer(
+  await fault(
     await putRule("test-preview-created", {
       ...body,
       expectedSkillRevision: beforeCreate,
@@ -619,7 +619,7 @@ it("rejects a confirmation if a skill was created or its policy changed since th
     trustedPolicy("minor", 20),
     "test-policy-after-preview",
   );
-  await answer(
+  await fault(
     await putRule("test-preview-policy", {
       ...body,
       expectedSkillRevision: beforePolicy,
