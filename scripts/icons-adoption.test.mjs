@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parsers as htmlParsers } from "prettier/plugins/html";
 import { compile, parse } from "svelte/compiler";
 import ts from "typescript";
 import { walkModuleReferences } from "./icons-complete.test.mjs";
@@ -36,12 +37,49 @@ function* repositoryFiles(directory = "") {
   }
 }
 
+function* htmlModuleScripts(node) {
+  if (node.name === "script") {
+    const type = node.attrs.find(({ name }) => name === "type")?.value;
+    if (type?.trim().toLowerCase() === "module") yield node;
+    return;
+  }
+  for (const child of node.children ?? []) yield* htmlModuleScripts(child);
+}
+
+function scanJSDocImports(path, source, scriptKind, onReference) {
+  if (!source.includes("/**")) return;
+  const file = ts.createSourceFile(path, source, {
+    languageVersion: ts.ScriptTarget.Latest,
+    jsDocParsingMode: ts.JSDocParsingMode.ParseAll,
+  }, false, scriptKind);
+
+  function visitJSDoc(node) {
+    let specifier;
+    if (ts.isJSDocImportTag(node)) {
+      specifier = node.moduleSpecifier;
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      specifier = node.argument.literal;
+    }
+    if (specifier && ts.isStringLiteralLike(specifier)) onReference(specifier.text);
+    ts.forEachChild(node, visitJSDoc);
+  }
+
+  function visit(node) {
+    // TypeScript keeps JSDoc outside the children visited by forEachChild.
+    for (const doc of node.jsDoc ?? []) visitJSDoc(doc);
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+}
+
 async function phosphorImports(path, source) {
   const specifiers = new Set();
+  function addPhosphorSpecifier(specifier) {
+    if (phosphorModule.test(specifier)) specifiers.add(specifier);
+  }
   function scan(code, scriptKind) {
-    walkModuleReferences(path, code, (specifier) => {
-      if (phosphorModule.test(specifier)) specifiers.add(specifier);
-    }, { includeTypes: true, scriptKind });
+    walkModuleReferences(path, code, addPhosphorSpecifier, { includeTypes: true, scriptKind });
+    scanJSDocImports(path, code, scriptKind, addPhosphorSpecifier);
   }
 
   if (path.endsWith(".svelte")) {
@@ -53,6 +91,16 @@ async function phosphorImports(path, source) {
   } else if (path.endsWith(".mdx")) {
     const compiled = await compileMdx({ path, value: frontmatter(source).content });
     scan(String(compiled), ts.ScriptKind.JS);
+  } else if (path.endsWith(".html")) {
+    const document = await htmlParsers.html.parse(source, { parser: "html" });
+    for (const script of htmlModuleScripts(document)) {
+      const src = script.attrs.find(({ name }) => name === "src");
+      if (src) {
+        addPhosphorSpecifier(src.value?.trim());
+      } else {
+        scan(script.children.map(({ value }) => value).join(""), ts.ScriptKind.JS);
+      }
+    }
   } else {
     scan(source);
   }
@@ -62,7 +110,7 @@ async function phosphorImports(path, source) {
 test("no repository source imports phosphor-svelte", async () => {
   const imports = [];
   for (const path of repositoryFiles()) {
-    if (!/\.(?:mdx|svelte|[cm]?[jt]sx?)$/u.test(path)) continue;
+    if (!/\.(?:html|mdx|svelte|[cm]?[jt]sx?)$/u.test(path)) continue;
     const source = readFileSync(join(root, path), "utf8");
     imports.push(...await phosphorImports(path, source));
   }
@@ -87,6 +135,27 @@ test("the adoption check scans compiled MDX and ignores code examples", async ()
   const example = '~~~js\nimport Icon from "phosphor-svelte";\n~~~';
   const source = `---\ntitle: Example\n---\n\nimport Icon from "phosphor-svelte";\n\n${example}`;
   assert.deepEqual(await phosphorImports(path, source), [`${path}: phosphor-svelte`]);
+  assert.deepEqual(await phosphorImports(path, example), []);
+});
+
+test("the adoption check scans HTML module scripts and ignores comments and data scripts", async () => {
+  const path = "packages/ui/example.html";
+  const inline = '<SCRIPT TYPE=module>import Icon from "phosphor-svelte";</SCRIPT>';
+  const external = '<script type="module" src="phosphor-svelte"></script>';
+  const examples = `<!-- ${inline} -->
+    <script type="application/json">{"example":"import('phosphor-svelte')"}</script>`;
+  assert.deepEqual(await phosphorImports(path, inline), [`${path}: phosphor-svelte`]);
+  assert.deepEqual(await phosphorImports(path, external), [`${path}: phosphor-svelte`]);
+  assert.deepEqual(await phosphorImports(path, examples), []);
+});
+
+test("the adoption check scans JSDoc type imports and ignores prose examples", async () => {
+  const path = "scripts/example.mjs";
+  const annotation = '/** @type {typeof import("phosphor-svelte")} */\nlet icons;';
+  const importTag = '/** @import { HorseIcon } from "phosphor-svelte" */';
+  const example = '/** Example: import("phosphor-svelte") */\nlet icons;';
+  assert.deepEqual(await phosphorImports(path, annotation), [`${path}: phosphor-svelte`]);
+  assert.deepEqual(await phosphorImports(path, importTag), [`${path}: phosphor-svelte`]);
   assert.deepEqual(await phosphorImports(path, example), []);
 });
 
