@@ -1,22 +1,24 @@
 <script lang="ts">
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
-  import { apiRequest } from "$lib/api/client.js";
+  import { apiRequest, SkillplaneApiError } from "$lib/api/client.js";
   import { listContexts } from "$lib/contexts/api.js";
   import type { SkillContext } from "$lib/contexts/types.js";
   import { Badge, Button, Checkbox, Input, OptionCard, Select } from "@skillplane/ui";
-  import { getAmendmentPolicy, updateAmendmentPolicy } from "./api.js";
+  import { Icon } from "@skillplane/ui/icons";
+  import { capPolicy, type AccessKey } from "$lib/publishing/model.js";
+  import WorkspaceLine from "$lib/publishing/WorkspaceLine.svelte";
+  import {
+    getEffectiveAmendmentPolicy,
+    updateAmendmentPolicy,
+    type EffectiveAmendmentPolicy,
+  } from "./api.js";
   import type {
     AmendmentPolicy,
     SemanticBump,
     TrustedAutoPublishRule,
   } from "./types.js";
-  import { PlusIcon, ShieldCheckIcon, TrashIcon, WarningIcon } from "phosphor-svelte";
-
-  interface ServicePrincipal {
-    readonly id: string;
-    readonly name: string;
+  interface ServicePrincipal extends AccessKey {
     readonly scopes: readonly string[];
-    readonly revokedAt: string | null;
   }
 
   interface EditableRule {
@@ -25,6 +27,7 @@
     maxBump: SemanticBump;
     dailyLimit: string;
     allowedContextIds: string[];
+    requiredScopes: readonly string[];
   }
 
   let {
@@ -46,6 +49,10 @@
   let error = $state<string | null>(null);
   let saved = $state(false);
   let loadedKey = $state("");
+  let policyRead = $state.raw<EffectiveAmendmentPolicy | null>(null);
+  let keyNames = $state.raw<readonly ServicePrincipal[]>([]);
+  let policyConflict = $state(false);
+  let pendingSave: { fingerprint: string; key: string } | null = null;
 
   function editable(rule: TrustedAutoPublishRule): EditableRule {
     return {
@@ -54,7 +61,12 @@
       maxBump: rule.maxBump,
       dailyLimit: rule.dailyLimit === null ? "" : String(rule.dailyLimit),
       allowedContextIds: [...rule.allowedContextIds],
+      requiredScopes: rule.requiredScopes,
     };
+  }
+
+  function policyRulesForEditor(policy: AmendmentPolicy) {
+    return policy.mode === "trusted_auto_publish" ? policy.rules.map(editable) : [];
   }
 
   function addRule() {
@@ -66,6 +78,7 @@
         maxBump: "patch",
         dailyLimit: "10",
         allowedContextIds: [],
+        requiredScopes: ["skills:amend"],
       },
     ];
   }
@@ -90,34 +103,50 @@
   }
 
   async function load() {
+    const key = loadedKey;
+    const mayManage = canManage;
     loading = true;
     error = null;
+    saved = false;
+    policyRead = null;
+    policyConflict = false;
+    pendingSave = null;
     try {
-      const [policy, principalData, availableContexts] = await Promise.all([
-        getAmendmentPolicy({ workspaceId, skillId }),
+      const [current, principalData, availableContexts] = await Promise.all([
+        getEffectiveAmendmentPolicy({ workspaceId, skillId }),
         apiRequest<{ servicePrincipals: ServicePrincipal[] }>(
           `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/service-principals`,
           { headers: { "x-skillplane-workspace-id": workspaceId } },
-        ),
+        ).catch((cause) => {
+          if (mayManage) throw cause;
+          return { servicePrincipals: [] };
+        }),
         listContexts({ workspaceId, skillId }),
       ]);
+      if (key !== loadedKey) return;
+      const { policy } = current;
+      policyRead = current;
+      keyNames = principalData.servicePrincipals;
       credentials = principalData.servicePrincipals.filter(
         (principal) =>
           !principal.revokedAt && principal.scopes.includes("skills:amend"),
       );
       contexts = [...availableContexts];
       mode = policy.mode;
-      rules = policy.mode === "trusted_auto_publish" ? policy.rules.map(editable) : [];
+      rules = policyRulesForEditor(policy);
     } catch (cause) {
-      error =
-        cause instanceof Error ? cause.message : "Amendment policy could not load.";
+      if (key === loadedKey)
+        error =
+          cause instanceof Error ? cause.message : "Amendment policy could not load.";
     } finally {
-      loading = false;
+      if (key === loadedKey) loading = false;
     }
   }
 
   async function save() {
-    if (!canManage) return;
+    const current = policyRead;
+    const key = loadedKey;
+    if (!canManage || !current || saving || policyConflict) return;
     saving = true;
     saved = false;
     error = null;
@@ -129,31 +158,57 @@
               mode: "trusted_auto_publish",
               rules: rules.map((rule) => ({
                 credentialId: rule.credentialId,
-                requiredScopes: ["skills:amend"],
+                requiredScopes: rule.requiredScopes,
                 maxBump: rule.maxBump,
                 allowedContextIds: rule.allowedContextIds,
                 dailyLimit: rule.dailyLimit.trim() ? Number(rule.dailyLimit) : null,
               })),
             };
+      const fingerprint = JSON.stringify({ policy, expectedPolicy: current.policy });
+      if (pendingSave?.fingerprint !== fingerprint) {
+        pendingSave = { fingerprint, key: crypto.randomUUID() };
+      }
       const updated = await updateAmendmentPolicy({
         workspaceId,
         skillId,
         policy,
-        idempotencyKey: crypto.randomUUID(),
+        expectedPolicy: current.policy,
+        idempotencyKey: pendingSave.key,
       });
+      if (key !== loadedKey) return;
+      pendingSave = null;
+      policyRead = {
+        ...current,
+        policy: updated,
+        effectivePolicy: current.workspaceRule
+          ? capPolicy(updated, current.workspaceRule)
+          : updated,
+      };
       mode = updated.mode;
-      rules =
-        updated.mode === "trusted_auto_publish" ? updated.rules.map(editable) : [];
+      rules = policyRulesForEditor(updated);
       capturePostHog("amendment_policy_saved", {
         policy_mode: updated.mode,
         rule_count: updated.mode === "trusted_auto_publish" ? updated.rules.length : 0,
       });
       saved = true;
+      const latest = await getEffectiveAmendmentPolicy({ workspaceId, skillId }).catch(
+        () => null,
+      );
+      if (key === loadedKey && latest) {
+        policyRead = latest;
+        mode = latest.policy.mode;
+        rules = policyRulesForEditor(latest.policy);
+      }
     } catch (cause) {
+      if (key !== loadedKey) return;
+      policyConflict =
+        cause instanceof SkillplaneApiError &&
+        cause.status === 409 &&
+        cause.code === "AMENDMENT_POLICY_CONFLICT";
       error =
         cause instanceof Error ? cause.message : "Amendment policy could not save.";
     } finally {
-      saving = false;
+      if (key === loadedKey) saving = false;
     }
   }
 
@@ -161,6 +216,7 @@
     const key = `${workspaceId}:${skillId}`;
     if (key !== loadedKey) {
       loadedKey = key;
+      saving = false;
       void load();
     }
   });
@@ -169,17 +225,23 @@
 <div class="policy-editor" data-testid="policy-editor">
   {#if loading}
     <p class="muted">Loading the active amendment policy…</p>
-  {:else}
+  {:else if policyRead}
+    <WorkspaceLine
+      own={policyRead.policy}
+      effective={policyRead.effectivePolicy}
+      workspaceRule={policyRead.workspaceRule}
+      keys={keyNames}
+    />
     <div class="mode-grid">
       <OptionCard
         selected={mode === "review_required"}
-        disabled={!canManage}
+        disabled={!canManage || saving}
         onclick={() => {
           mode = "review_required";
           saved = false;
         }}
       >
-        {#snippet leading()}<ShieldCheckIcon weight="duotone" />{/snippet}
+        {#snippet leading()}<Icon name="ph-shield-check-duotone" />{/snippet}
         <strong>Review required</strong>
         <small>Every amendment waits for an admin or owner.</small>
         {#snippet trailing()}
@@ -190,14 +252,14 @@
       </OptionCard>
       <OptionCard
         selected={mode === "trusted_auto_publish"}
-        disabled={!canManage}
+        disabled={!canManage || saving}
         onclick={() => {
           mode = "trusted_auto_publish";
           if (rules.length === 0) addRule();
           saved = false;
         }}
       >
-        {#snippet leading()}<WarningIcon weight="duotone" />{/snippet}
+        {#snippet leading()}<Icon name="ph-warning-duotone" />{/snippet}
         <strong>Trusted auto-publish</strong>
         <small>Only matching credentials, scopes, bumps, contexts, and limits.</small>
         {#snippet trailing()}
@@ -216,9 +278,9 @@
             <p>Every condition in one row must match. Otherwise review is required.</p>
           </div>
           {#if canManage}
-            <Button size="sm" disabled={rules.length >= 50} onclick={addRule}>
+            <Button size="sm" disabled={saving || rules.length >= 50} onclick={addRule}>
               {#snippet leading()}
-                <PlusIcon weight="bold" aria-hidden="true" />
+                <Icon name="ph-plus-bold" aria-hidden="true" />
               {/snippet}
               Add rule
             </Button>
@@ -227,7 +289,7 @@
 
         {#if credentials.length === 0}
           <div class="warning">
-            <WarningIcon weight="fill" aria-hidden="true" />
+            <Icon name="ph-warning-fill" aria-hidden="true" />
             Create an active service credential with the <code>skills:amend</code>
             scope before enabling auto-publish.
           </div>
@@ -242,10 +304,11 @@
                   variant="ghost"
                   size="sm"
                   aria-label={`Remove rule ${String(index + 1)}`}
+                  disabled={saving}
                   onclick={() => (rules = rules.filter((_, i) => i !== index))}
                 >
                   {#snippet leading()}
-                    <TrashIcon weight="bold" aria-hidden="true" />
+                    <Icon name="ph-trash-bold" aria-hidden="true" />
                   {/snippet}
                   Remove
                 </Button>
@@ -261,7 +324,7 @@
                     label: credential.name,
                   }))}
                   value={rule.credentialId}
-                  disabled={!canManage}
+                  disabled={!canManage || saving}
                   onchange={(event) =>
                     setRule(index, {
                       credentialId: event.currentTarget.value,
@@ -277,7 +340,7 @@
                     { value: "major", label: "Up to major" },
                   ]}
                   value={rule.maxBump}
-                  disabled={!canManage}
+                  disabled={!canManage || saving}
                   onchange={(event) =>
                     setRule(index, {
                       maxBump: event.currentTarget.value as SemanticBump,
@@ -292,13 +355,13 @@
                   min="1"
                   max="10000"
                   value={rule.dailyLimit}
-                  disabled={!canManage}
+                  disabled={!canManage || saving}
                   oninput={(event) =>
                     setRule(index, { dailyLimit: event.currentTarget.value })}
                 />
               </div>
             </div>
-            <fieldset disabled={!canManage}>
+            <fieldset disabled={!canManage || saving}>
               <legend>Allowed source contexts</legend>
               <p>No selection allows amendments with or without any context.</p>
               <div class="context-options">
@@ -322,7 +385,6 @@
       </div>
     {/if}
 
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if saved}<p class="saved" role="status">Amendment policy saved.</p>{/if}
 
     <div class="footer">
@@ -332,7 +394,8 @@
         <Button
           variant="primary"
           loading={saving}
-          disabled={saving ||
+          disabled={policyConflict ||
+            saving ||
             (mode === "trusted_auto_publish" &&
               (rules.length === 0 ||
                 rules.some(
@@ -348,6 +411,12 @@
         </Button>
       {/if}
     </div>
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if policyConflict || (!policyRead && !loading)}
+    <Button size="sm" disabled={loading || saving} onclick={() => void load()}
+      >Reload amendment policy</Button
+    >
   {/if}
 </div>
 

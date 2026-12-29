@@ -12,6 +12,7 @@
   } from "phosphor-svelte";
   import { resolve } from "$app/paths";
   import { BrandMark, IconButton } from "@skillplane/ui";
+  import { Icon } from "@skillplane/ui/icons";
   import type { WorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import WorkspaceSwitcher from "./WorkspaceSwitcher.svelte";
 
@@ -33,12 +34,14 @@
     onClose: () => void;
   } = $props();
 
+  const publishing = { href: "/settings/publishing", label: "Publishing" } as const;
   const navigation = [
     { href: "/workspaces", label: "Workspaces", icon: SquaresFourIcon },
     { href: "/settings/members", label: "Members", icon: UsersThreeIcon },
     { href: "/settings/agents", label: "Agent credentials", icon: RobotIcon },
+    publishing,
     { href: "/settings/github", label: "GitHub", icon: GithubLogoIcon },
-  ] as const satisfies readonly NavigationItem[];
+  ] as const satisfies readonly (NavigationItem | typeof publishing)[];
 </script>
 
 <svelte:window
@@ -142,7 +145,11 @@
         aria-current={pathname === item.href ? "page" : undefined}
         onclick={onClose}
       >
-        <item.icon weight="duotone" aria-hidden="true" />
+        {#if "icon" in item}
+          <item.icon weight="duotone" aria-hidden="true" />
+        {:else}
+          <Icon name="ph-gauge-duotone" aria-hidden="true" />
+        {/if}
         {item.label}
       </a>
     {/each}
