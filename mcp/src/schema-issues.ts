@@ -1,4 +1,12 @@
 import type { McpFnJsonSchema, McpFnSchemaIssue } from "@mcpfn/core";
+import type { z } from "zod";
+import {
+  collectAmendmentOperations,
+  collectLearningMetadata,
+  DomainError,
+  encodeValidationFaults,
+  ValidationFaults,
+} from "@skillplane/domain";
 
 export const INVALID_ARGUMENTS_CODE = "MCPFN_INVALID_ARGUMENTS";
 
@@ -159,6 +167,165 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function amendmentField(path: readonly PropertyKey[]): string {
+  let field = "";
+  for (const part of path) {
+    field +=
+      typeof part === "number"
+        ? `[${String(part)}]`
+        : `${field ? "." : ""}${String(part)}`;
+  }
+  return field || "arguments";
+}
+
+function collectAmendmentSchemaIssues(
+  faults: ValidationFaults,
+  args: Record<string, unknown>,
+  issues: readonly z.core.$ZodIssue[],
+  prefix: readonly PropertyKey[] = [],
+): void {
+  for (const issue of issues) {
+    const path = [...prefix, ...issue.path];
+    const field = amendmentField(path);
+    if (
+      issue.code === "invalid_union" &&
+      path[0] === "changes" &&
+      typeof path[1] === "number"
+    ) {
+      const row: unknown = Array.isArray(args.changes)
+        ? args.changes[path[1]]
+        : undefined;
+      if (isJsonObject(row)) {
+        const branch =
+          typeof row.operation === "string"
+            ? ["add", "replace", "delete"].indexOf(row.operation)
+            : -1;
+        if (branch >= 0) {
+          collectAmendmentSchemaIssues(faults, args, issue.errors[branch] ?? [], path);
+          continue;
+        }
+        if (faults.has(`${field}.operation`)) continue;
+      }
+    }
+    if (issue.code === "unrecognized_keys") {
+      const unknown = `${field}.[unknown]`;
+      if (faults.has(unknown)) continue;
+      const error = new DomainError(
+        "VALIDATION_FAILED",
+        `${unknown} is not supported`,
+        400,
+      );
+      issue.keys.forEach(() => {
+        faults.add(error, unknown, "Remove the unknown field");
+      });
+      continue;
+    }
+    if (faults.has(field)) continue;
+    const expected =
+      issue.code === "invalid_type"
+        ? `A value of type ${issue.expected}`
+        : issue.code === "too_small"
+          ? `At least ${String(issue.minimum)}`
+          : issue.code === "too_big"
+            ? `At most ${String(issue.maximum)}`
+            : "A value matching the tool's input schema";
+    faults.add(
+      new DomainError("VALIDATION_FAILED", `${field} is invalid`, 400),
+      field,
+      expected,
+    );
+  }
+}
+
+export function collectMcpAmendmentFaults(
+  args: Record<string, unknown>,
+  issues: readonly z.core.$ZodIssue[],
+): DomainError {
+  const faults = new ValidationFaults();
+  const structural = (section: string) =>
+    issues.filter((issue) => issue.path[0] === section);
+  collectAmendmentSchemaIssues(
+    faults,
+    args,
+    issues.filter(
+      (issue) =>
+        !["changes", "learning", "caller"].some((section) => issue.path[0] === section),
+    ),
+  );
+  collectAmendmentOperations(args.changes, faults);
+  collectAmendmentSchemaIssues(faults, args, structural("changes"));
+  collectLearningMetadata(args.learning, faults);
+  collectAmendmentSchemaIssues(faults, args, structural("learning"));
+  collectAmendmentSchemaIssues(faults, args, structural("caller"));
+  const fallback = {
+    field: "arguments",
+    fault: "Amendment arguments are invalid",
+    expected: "Arguments matching the tool's input schema",
+  };
+  return (
+    faults.error() ??
+    new DomainError("VALIDATION_FAILED", fallback.fault, 400, {
+      field: fallback.field,
+      faults: encodeValidationFaults([fallback]),
+      faultCount: 1,
+    })
+  );
+}
+
+function isPlainFieldName(name: string): boolean {
+  return /^[a-z][A-Za-z0-9]{0,31}$/u.test(name);
+}
+
+export function redactAmendmentIssues(
+  issues: McpFnSchemaIssue[],
+  allowPlainRootNames = true,
+): McpFnSchemaIssue[] {
+  // A Workers false-schema issue can name the rejected key in its instance path.
+  return issues
+    .filter((issue) => issue.keyword !== "false")
+    .map((issue) => {
+      if (
+        issue.rejectedProperty === undefined ||
+        (allowPlainRootNames &&
+          issue.instancePath === "/" &&
+          isPlainFieldName(issue.rejectedProperty))
+      ) {
+        return issue;
+      }
+      const redacted = { ...issue, rejectedProperty: "[unknown]" };
+      return { ...redacted, message: structuralMessage(redacted) };
+    });
+}
+
+export function amendmentWireIssues(
+  args: Record<string, unknown>,
+  reported: readonly McpFnSchemaIssue[],
+  schema: McpFnJsonSchema,
+): McpFnSchemaIssue[] {
+  const normalized = normalizeMcpSchemaIssues(reported, schema);
+  const reportedRootKeys = new Set(
+    normalized
+      .filter((issue) => issue.instancePath === "/")
+      .map((issue) => issue.rejectedProperty),
+  );
+  // Ajv can stop before checking unknown properties when a required field is absent.
+  const missingIssues = Object.keys(args)
+    .filter((key) => !declaresProperty(schema, key) && !reportedRootKeys.has(key))
+    .slice(0, 50)
+    .map((rejectedProperty) => {
+      const issue = {
+        path: "/",
+        instancePath: "/",
+        schemaPath: "#/additionalProperties",
+        keyword: "additionalProperties",
+        rejectedProperty,
+        message: "",
+      };
+      return { ...issue, message: structuralMessage(issue) };
+    });
+  return redactAmendmentIssues([...normalized, ...missingIssues]);
+}
+
 /** Reads the structural fields used for normalization and discards the validator's original message. */
 function schemaIssue(value: unknown): McpFnSchemaIssue | null {
   if (
@@ -200,10 +367,23 @@ function normalizeInvalidArgumentsPayload(
     return false;
   }
   const issues = payload.error.details.issues.map(schemaIssue);
-  payload.error.details.issues = normalizeMcpSchemaIssues(
+  const normalized = normalizeMcpSchemaIssues(
     issues.filter((issue): issue is McpFnSchemaIssue => issue !== null),
     schema,
   );
+  const amendment =
+    declaresProperty(schema, "includeResult") &&
+    declaresProperty(schema, "changes") &&
+    declaresProperty(schema, "learning");
+  payload.error.details.issues = amendment
+    ? redactAmendmentIssues(normalized)
+    : normalized;
+  if (
+    amendment &&
+    payload.error.details.lifecycleStage === "invalid-arguments-handler"
+  ) {
+    payload.error.details.lifecycleStage = "input-validation";
+  }
   return true;
 }
 

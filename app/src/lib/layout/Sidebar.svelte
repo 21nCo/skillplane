@@ -28,6 +28,7 @@
     { href: "/workspaces", label: "Workspaces", icon: "ph-squares-four-duotone" },
     { href: "/settings/members", label: "Members", icon: "ph-users-three-duotone" },
     { href: "/settings/agents", label: "Agent credentials", icon: "ph-robot-duotone" },
+    { href: "/settings/publishing", label: "Publishing", icon: "ph-gauge-duotone" },
     { href: "/settings/github", label: "GitHub", icon: "ph-github-logo-duotone" },
   ] as const satisfies readonly NavigationItem[];
 </script>

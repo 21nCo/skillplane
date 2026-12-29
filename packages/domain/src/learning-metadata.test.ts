@@ -110,3 +110,31 @@ describe("structured learning metadata", () => {
     );
   });
 });
+
+it("returns faults for independent fields in each nested learning entry", () => {
+  try {
+    parseLearningMetadata({
+      ...validLearning(),
+      evidence: [{ kind: null, reference: false, description: null }],
+      validation: [{ kind: null, status: false, description: null }],
+    });
+  } catch (error) {
+    expect(error).toBeInstanceOf(DomainError);
+    const details = (error as DomainError).details;
+    expect(details?.faultCount).toBe(6);
+    expect(
+      JSON.parse(String(details?.faults)).map(
+        (issue: { field: string }) => issue.field,
+      ),
+    ).toEqual([
+      "learning.evidence[0].kind",
+      "learning.evidence[0].reference",
+      "learning.evidence[0].description",
+      "learning.validation[0].status",
+      "learning.validation[0].kind",
+      "learning.validation[0].description",
+    ]);
+    return;
+  }
+  throw new Error("Expected learning faults");
+});

@@ -39,6 +39,13 @@ export type DomainErrorCode =
   | "SKILL_PUBLISH_CONFLICT"
   | "LEARNING_METADATA_INVALID"
   | "AMENDMENT_POLICY_INVALID"
+  | "AMENDMENT_POLICY_CONFLICT"
+  | "AMENDMENT_POLICY_DENIED"
+  | "PUBLISHING_RULE_INVALID"
+  | "PUBLISHING_RULE_CONFLICT"
+  | "PUBLISHING_CONFIRMATION_CONFLICT"
+  | "REVIEW_NOTICE_INVALID"
+  | "REVIEW_NOTICE_CONFLICT"
   | "AMENDMENT_NOT_FOUND"
   | "REVIEW_NOT_FOUND"
   | "SKILL_ARCHIVED"
@@ -86,5 +93,87 @@ export class DomainError extends Error {
     this.code = code;
     this.status = status;
     this.details = details;
+  }
+}
+
+export interface ValidationFault {
+  readonly field: string;
+  readonly fault: string;
+  readonly expected: string;
+}
+
+export const MAX_FAULTS = 50;
+export const MAX_FAULT_TEXT_LENGTH = 16_384;
+
+export function encodeValidationFaults(faults: readonly ValidationFault[]): string {
+  const entries: string[] = [];
+  let length = 2;
+  for (const fault of faults.slice(0, MAX_FAULTS)) {
+    const entry = JSON.stringify(fault);
+    length += entry.length + (entries.length > 0 ? 1 : 0);
+    if (length > MAX_FAULT_TEXT_LENGTH) break;
+    entries.push(entry);
+  }
+  return `[${entries.join(",")}]`;
+}
+
+export class ValidationFaults {
+  private first: DomainError | undefined;
+  private readonly entries: ValidationFault[] = [];
+  private count = 0;
+  private readonly fields = new Set<string>();
+
+  has(field: string): boolean {
+    return this.fields.has(field);
+  }
+
+  add(error: DomainError, field: string, expected: string): void {
+    this.first ??= error;
+    this.fields.add(field);
+    this.count += 1;
+    if (this.entries.length < MAX_FAULTS) {
+      this.entries.push({ field, fault: error.message, expected });
+    }
+  }
+
+  check<T>(field: string, expected: string, validate: () => T): T | undefined {
+    try {
+      return validate();
+    } catch (error) {
+      if (!(error instanceof DomainError)) throw error;
+      this.add(error, field, expected);
+      return undefined;
+    }
+  }
+
+  keys(
+    row: Record<string, unknown>,
+    allowed: ReadonlySet<string>,
+    parent: string,
+    code: DomainErrorCode = "VALIDATION_FAILED",
+  ): void {
+    for (const key of Object.keys(row)) {
+      if (allowed.has(key)) continue;
+      const field = `${parent}.[unknown]`;
+      this.add(
+        new DomainError(code, `${field} is not supported`, 400),
+        field,
+        "Remove the unknown field",
+      );
+    }
+  }
+
+  error(): DomainError | undefined {
+    if (!this.first) return undefined;
+    return new DomainError(this.first.code, this.first.message, this.first.status, {
+      field: this.entries[0]?.field,
+      faults: encodeValidationFaults(this.entries),
+      faultCount: this.count,
+    });
+  }
+
+  finish(): void {
+    const error = this.error();
+    if (error) throw error;
   }
 }

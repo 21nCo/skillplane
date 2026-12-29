@@ -27,6 +27,7 @@
     | "skills:read"
     | "skills:write"
     | "skills:amend"
+    | "skills:policy"
     | "contexts:read"
     | "contexts:write"
     | "members:read"
@@ -53,6 +54,11 @@
     { value: "skills:read", label: "Read skills", group: "Skills" },
     { value: "skills:write", label: "Create and update skills", group: "Skills" },
     { value: "skills:amend", label: "Propose amendments", group: "Skills" },
+    {
+      value: "skills:policy",
+      label: "Set a skill's publishing rule inside the workspace rule",
+      group: "Skills",
+    },
     { value: "contexts:read", label: "Read context knowledge", group: "Contexts" },
     { value: "contexts:write", label: "Maintain context knowledge", group: "Contexts" },
     { value: "members:read", label: "Read members", group: "Workspace" },

@@ -19,6 +19,44 @@ Local workspaces need no cloud account or local server. See
 resilient projections, exact-base amendments, recovery, and observed usage
 reporting.
 
+```sh
+skillplane fetch example ./example --version 1.2.0
+```
+
+`fetch` looks up the skill in the project's primary workspace. Use `--workspace`
+with a configured workspace ID, mount name, or cloud profile alias to choose
+another workspace. Cloud workspaces accept browser sign-in or an access key.
+The destination must be missing or empty. Fetch verifies the size and SHA-256
+of each downloaded file and prints the contents of `.skillplane-fetch.json` as
+one JSON line. Progress goes to stderr.
+
+Omit `--version` for the current published version, or provide a version number
+or ID. Use `--digest sha256:…` to require an exact bundle digest. `--path FILE`
+fetches a single file and `--manifest-only` writes just the note. Both mark the
+note with `partial: true` and list the checksums for the whole version.
+`--timeout SECONDS` sets one deadline for the fetch and defaults to 120 seconds.
+Exit codes are 3 for signed out, 4 for not found, 5 for network failure, 6 for
+a checksum or size mismatch, 7 for timeout, and 1 for other failures.
+
+```sh
+skillplane amend ./example --summary "Clarify setup" --why "The first step was ambiguous" --dry-run
+skillplane amend ./example --summary "Clarify setup" --why "The first step was ambiguous"
+```
+
+Amend a fully fetched skill in the project's primary cloud workspace using an
+access key with `skills:read` and `skills:amend`. Add the key with `skillplane profile add`.
+The CLI compares the folder with its fetch note and submits additions,
+replacements, and deletions. Use `--evidence TEXT`, `--checked TEXT`,
+`--step patch|minor|major`, `--agent NAME`, and `--model NAME` for attribution
+and review context. The default step is `patch`.
+
+If a newer version exists, the CLI lists its changed files and any overlap.
+`--onto-latest` submits on that version when the changes do not overlap.
+Fetch again after moving an amendment onto a newer version. Otherwise a
+publication refreshes the fetch note, and a change waiting for review keeps
+the existing base. If the answer is lost, run the same command again to
+recover the result of the saved request.
+
 CLI publication and Cloudflare production deployments are driven by protected
 Git tags. See [tagged releases](docs/operations/tagged-releases.md) for the tag
 formats, required GitHub environment configuration, and the exact gates each
@@ -106,9 +144,8 @@ with these scopes:
 - `contexts:read`
 - `contexts:write`
 
-Candidate approval, rejection, and amendment-policy changes require a user OAuth
-token with `skills:publish` and an `Admin` or `Owner` workspace role. Service
-credentials deliberately cannot publish or change review policy.
+Candidate approval and rejection require a user OAuth
+token with `skills:publish` and an `Admin` or `Owner` workspace role.
 
 The credential is displayed only once. In clients whose request-header field
 uses `key=value` syntax, enter:
@@ -212,7 +249,7 @@ cloud-hosted client can connect to it.
 
 ### Exposed tools
 
-Skillplane currently exposes 39 tools on the live MCP server.
+The MCP server registers 41 tools.
 
 Discover and retrieve:
 
@@ -253,8 +290,10 @@ Improve and review:
 
 - `skill_amend`
 - `skill_candidates_list`
+- `skill_candidates_waiting`
 - `skill_candidate_approve`
 - `skill_candidate_reject`
+- `skill_candidate_withdraw`
 - `skill_amendment_policy_get`
 - `skill_amendment_policy_update`
 
@@ -291,11 +330,23 @@ use `context_knowledge_update` to append a revision and
 The skill lifecycle follows the same discovery-first model. OAuth users with
 `skills:write` can create skills, change visibility, and archive or restore them.
 Agents propose immutable versions through `skill_amend`; authorized reviewers
-use `skill_candidates_list` and approve or reject each proposal. Workspace
-owners can inspect or update per-skill amendment policy, and
+use `skill_candidates_list` to see one skill’s review history or
+`skill_candidates_waiting` to page through waiting changes across a workspace.
+The sender can withdraw a pending change with `skill_candidate_withdraw`.
+Publishing a new version closes waiting changes whose published base it supersedes.
+
+Signed-in workspace members can use
+`GET /api/v1/workspaces/:workspaceId/waiting-changes` to list visible reviews.
+The original sender can use
+`POST /api/v1/workspaces/:workspaceId/waiting-changes/:reviewId/withdraw`
+with `skills:amend`, a `reason` in the body, and an `Idempotency-Key` header.
+
+An access key with `skills:policy` may use `skill_amendment_policy_update` inside
+the workspace rule. The first version of a new skill is published at once and is outside the rule.
+Workspace owners can inspect or update per-skill amendment policy, and
 `skill_versions_diff` compares any two visible versions without downloading the
-entire bundles. Every state-changing tool requires an idempotency key and the
-latest `updatedAt` concurrency token.
+entire bundles. State-changing tools require an idempotency key. Approval,
+rejection, and policy updates also take the latest `updatedAt` concurrency token.
 
 OAuth refresh requests may omit the RFC 8707 `resource` parameter for clients
 that do not repeat it during refresh, including affected Codex releases. In

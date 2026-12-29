@@ -57,6 +57,18 @@ describe("safeDirectory", () => {
     );
     expect(fs.existsSync(join(base, "nowhere"))).toBe(false);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "checks a directory with a backslash in its name under that name",
+    () => {
+      const base = root();
+      fs.symlinkSync(root(), join(base, "a\\b"));
+      expect(() => safeDirectory(join(base, "a\\b", "child"))).toThrow(
+        "SYMLINK_FORBIDDEN",
+      );
+      expect(fs.readdirSync(base)).toEqual(["a\\b"]);
+    },
+  );
 });
 
 describe("directoryIdentity", () => {

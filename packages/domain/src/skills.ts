@@ -33,7 +33,9 @@ import {
   enqueueResourceRoutingProjection,
   enqueueSkillCountProjection,
 } from "./projection-events.js";
+import { insertSkillVersionFiles } from "./skill-version-files.js";
 import { withDomainTransaction as withTransaction } from "./transactions.js";
+import { readWorkspacePublishingRule } from "./workspace-publishing-rule.js";
 import {
   insertMutationAudit,
   mutationAttribution,
@@ -462,13 +464,16 @@ export class SkillService {
         this.pool,
         options.requestId,
         async ({ client }) => {
+          const rule = await readWorkspacePublishingRule(client, options.workspaceId, {
+            lock: "share",
+          });
           if (options.gitLease)
             await assertGitSourceLease(client, options.workspaceId, options.gitLease);
           await client.query(
             `INSERT INTO skills
                (id, workspace_id, slug, name, description, tags, visibility,
-                next_revision, created_by_user_id, kind)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 2, $8, $9)`,
+                next_revision, created_by_user_id, kind, amendment_policy)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 2, $8, $9, $10)`,
             [
               skillId,
               options.workspaceId,
@@ -481,6 +486,7 @@ export class SkillService {
                 ? options.principal.userId
                 : (options.principal.delegatedUserId ?? null),
               kind,
+              rule?.newSkillPolicy ?? { mode: "review_required" },
             ],
           );
           await client.query(
@@ -537,26 +543,12 @@ export class SkillService {
             options.workspaceId,
             prepared,
           );
-          const fileIds = canonical.manifest.files.map(() => id("skill-file"));
-          await client.query(
-            `INSERT INTO skill_version_files
-               (id, workspace_id, skill_version_id, path, content_type,
-                byte_size, sha256, r2_object_key)
-             SELECT *
-             FROM unnest(
-               $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
-               $6::bigint[], $7::text[], $8::text[]
-             )`,
-            [
-              fileIds,
-              canonical.manifest.files.map(() => options.workspaceId),
-              canonical.manifest.files.map(() => versionId),
-              canonical.manifest.files.map((file) => file.path),
-              canonical.manifest.files.map((file) => file.mediaType),
-              canonical.manifest.files.map((file) => file.byteSize),
-              canonical.manifest.files.map((file) => file.sha256),
-              canonical.manifest.files.map(() => storedBundle.key),
-            ],
+          await insertSkillVersionFiles(
+            client,
+            options.workspaceId,
+            versionId,
+            canonical.manifest.files,
+            storedBundle.key,
           );
           await client.query(
             `UPDATE skills

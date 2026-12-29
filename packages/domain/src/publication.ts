@@ -1,7 +1,7 @@
 import { CompositionService } from "./composition-service.js";
 import { bundleEntrypoint, validateBundleArchive } from "@skillplane/storage";
 import type { R2BundleRepository } from "@skillplane/storage";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { authorize } from "./authorization.js";
 import { DomainError } from "./errors.js";
 import { hashIdempotentRequest } from "./idempotency.js";
@@ -15,6 +15,11 @@ import {
 import { mapSkillInfrastructureError, type SkillVersionRecord } from "./skills.js";
 import { withDomainTransaction as withTransaction } from "./transactions.js";
 import { insertPrincipalAudit } from "./mutation-audit.js";
+import {
+  recordReviewDecision,
+  supersedeOutdatedReviews,
+  type AmendmentReviewStatus,
+} from "./reviews.js";
 
 import { nextSemanticVersion } from "@skillplane/shared-domain/version";
 
@@ -56,6 +61,44 @@ function isPublicationConflict(error: unknown): boolean {
     "constraint" in error &&
     error.constraint === "skill_versions_skill_semver_unique"
   );
+}
+
+interface PublicationTarget {
+  readonly skillId: string;
+  readonly candidateVersionId: string;
+  readonly principal: Principal;
+}
+
+async function linkedReview(
+  database: Pool | PoolClient,
+  options: PublicationTarget,
+  lock = false,
+) {
+  const result = await database.query<{ id: string; status: AmendmentReviewStatus }>(
+    `SELECT id, status FROM amendment_reviews
+      WHERE workspace_id = $1 AND skill_id = $2 AND proposed_version_id = $3
+      ${lock ? "FOR UPDATE" : ""}`,
+    [options.principal.workspaceId, options.skillId, options.candidateVersionId],
+  );
+  return result.rows[0];
+}
+
+function reviewConflict(): DomainError {
+  return new DomainError(
+    "SKILL_PUBLISH_CONFLICT",
+    "The amendment review is no longer pending",
+    409,
+  );
+}
+
+async function lockPublicationTarget(client: PoolClient, options: PublicationTarget) {
+  await client.query(
+    "SELECT id FROM skills WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
+    [options.skillId, options.principal.workspaceId],
+  );
+  const review = await linkedReview(client, options, true);
+  if (review && review.status !== "pending") throw reviewConflict();
+  return review;
 }
 
 export class PublicationService {
@@ -103,6 +146,8 @@ export class PublicationService {
       );
       const candidate = candidateResult.rows[0];
       if (candidate?.status !== "pending_review") {
+        if (candidate && (await linkedReview(this.pool, options)))
+          throw reviewConflict();
         throw new DomainError(
           "SKILL_VERSION_NOT_FOUND",
           "Candidate skill version was not found",
@@ -130,6 +175,7 @@ export class PublicationService {
         this.pool,
         options.requestId,
         async ({ client }) => {
+          const review = await lockPublicationTarget(client, options);
           const locked = await client.query<
             PublicationRow & {
               readonly current_published_version_id: string | null;
@@ -159,7 +205,7 @@ export class PublicationService {
                LEFT JOIN skill_versions current
                  ON current.id = skill.current_published_version_id
               WHERE skill.id = $1 AND skill.workspace_id = $3
-              FOR UPDATE OF skill, candidate`,
+              FOR UPDATE OF candidate`,
             [
               options.skillId,
               options.candidateVersionId,
@@ -237,6 +283,21 @@ export class PublicationService {
           if (!skillUpdatedAt) {
             throw new DomainError("SKILL_NOT_FOUND", "Skill was not found", 404);
           }
+          if (review) {
+            await recordReviewDecision(
+              client,
+              options.principal,
+              review.id,
+              "approved",
+              null,
+            );
+          }
+          await supersedeOutdatedReviews(client, {
+            workspaceId: options.principal.workspaceId,
+            skillId: options.skillId,
+            currentVersionId: version.id,
+            currentSemanticVersion: semanticVersion,
+          });
           await insertPrincipalAudit(client, options.principal, {
             eventType: "skill.version.published",
             action: "skills:publish",
@@ -378,6 +439,7 @@ export class PublicationService {
         this.pool,
         options.requestId,
         async ({ client }) => {
+          const review = await lockPublicationTarget(client, options);
           const result = await client.query<PublicationRow>(
             `UPDATE skill_versions version
                 SET status = 'rejected'
@@ -402,10 +464,20 @@ export class PublicationService {
           );
           const row = result.rows[0];
           if (!row) {
+            if (review) throw reviewConflict();
             throw new DomainError(
               "SKILL_VERSION_NOT_FOUND",
               "Candidate skill version was not found",
               404,
+            );
+          }
+          if (review) {
+            await recordReviewDecision(
+              client,
+              options.principal,
+              review.id,
+              "rejected",
+              reason,
             );
           }
           await insertPrincipalAudit(client, options.principal, {

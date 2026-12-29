@@ -183,7 +183,7 @@ export function classifyApiScope(request: Request): ApiScope {
     };
   }
   let match =
-    /^\/api\/v1\/workspaces\/([^/]+)\/(?:skills|groups|sources|github)(?:\/|$)/u.exec(
+    /^\/api\/v1\/workspaces\/([^/]+)\/(?:skills|groups|sources|github|publishing-rule|waiting-changes|review-notice)(?:\/|$)/u.exec(
       path,
     );
   if (match) return { kind: "workspace", workspaceId: segment(match[1]) };

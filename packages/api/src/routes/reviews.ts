@@ -1,5 +1,9 @@
 import { DomainError } from "@skillplane/domain";
-import type { AmendmentReviewDetail, AmendmentReviewStatus } from "@skillplane/domain";
+import type {
+  AmendmentReviewDetail,
+  AmendmentReviewRecord,
+  AmendmentReviewStatus,
+} from "@skillplane/domain";
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "../context.js";
 import { success } from "../envelopes.js";
@@ -12,9 +16,32 @@ import {
   routingEpoch,
 } from "./shared.js";
 
-function publicDetail(detail: AmendmentReviewDetail) {
+function publicReview(review: AmendmentReviewRecord) {
   return {
-    review: detail.review,
+    id: review.id,
+    workspaceId: review.workspaceId,
+    skillId: review.skillId,
+    proposedVersionId: review.proposedVersionId,
+    status: review.status,
+    decisionReason: review.decisionReason,
+    policyDecision: review.policyDecision,
+    requestedByActorType: review.requestedByActorType,
+    requestedByActorId: review.requestedByActorId,
+    requestedByAgent: review.requestedByAgent,
+    requestedByModel: review.requestedByModel,
+    requestedForUserId: review.requestedForUserId,
+    reviewedByActorType: review.reviewedByActorType,
+    reviewedByActorId: review.reviewedByActorId,
+    reviewedByUserId: review.reviewedByUserId,
+    reviewedAt: review.reviewedAt,
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+  };
+}
+
+export function publicReviewDetail(detail: AmendmentReviewDetail) {
+  return {
+    review: publicReview(detail.review),
     candidate: publicSkillVersion(detail.candidate),
   };
 }
@@ -45,7 +72,7 @@ export function registerReviewRoutes(app: Hono<ApiEnvironment>): void {
       ...optionalIdFilter(context, "proposedVersionId"),
     });
     context.header("Cache-Control", "private, no-store");
-    return context.json(success(context, { reviews: reviews.map(publicDetail) }));
+    return context.json(success(context, { reviews: reviews.map(publicReviewDetail) }));
   });
 
   app.get("/api/v1/skills/:skillId/candidates/:reviewId", async (context) => {
@@ -64,7 +91,7 @@ export function registerReviewRoutes(app: Hono<ApiEnvironment>): void {
       principal,
     });
     context.header("Cache-Control", "private, no-store");
-    return context.json(success(context, publicDetail(detail)));
+    return context.json(success(context, publicReviewDetail(detail)));
   });
 
   for (const decision of ["approve", "reject"] as const) {
@@ -91,7 +118,7 @@ export function registerReviewRoutes(app: Hono<ApiEnvironment>): void {
           fencingEpoch: routingEpoch(context),
         });
         context.header("Cache-Control", "private, no-store");
-        return context.json(success(context, publicDetail(detail)));
+        return context.json(success(context, publicReviewDetail(detail)));
       },
     );
   }

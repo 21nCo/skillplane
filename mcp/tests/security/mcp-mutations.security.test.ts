@@ -1,5 +1,9 @@
+import {
+  SERVICE_PRINCIPAL_SCOPES,
+  type ServicePrincipalScope,
+  type UserPrincipal,
+} from "@skillplane/domain";
 import type { ContextNoteMutationOutput } from "@skillplane/mcp-schema";
-import type { UserPrincipal } from "@skillplane/domain";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -159,11 +163,7 @@ describe("MCP mutation authorization and isolation", () => {
       'scope="skills:write"',
     );
 
-    for (const name of [
-      "skill_candidate_approve",
-      "skill_candidate_reject",
-      "skill_amendment_policy_update",
-    ]) {
+    for (const name of ["skill_candidate_approve", "skill_candidate_reject"]) {
       const publish = await environment.rawMcp(environment.skillsOnlyToken, {
         jsonrpc: "2.0",
         id: crypto.randomUUID(),
@@ -180,6 +180,58 @@ describe("MCP mutation authorization and isolation", () => {
             caller: TEST_CALLER,
           },
         },
+      });
+      expect(publish.status).toBe(403);
+      expect(publish.headers.get("www-authenticate")).toContain(
+        'scope="skills:publish"',
+      );
+    }
+
+    const policyCall = {
+      jsonrpc: "2.0",
+      id: "test-policy-scope-gate",
+      method: "tools/call",
+      params: {
+        name: "skill_amendment_policy_update",
+        arguments: {
+          skill: { id: environment.skill.skill.id },
+          expectedUpdatedAt: environment.skill.skill.updatedAt,
+          policy: { mode: "review_required" },
+          idempotencyKey: "test-policy-scope-gate",
+          caller: TEST_CALLER,
+        },
+      },
+    };
+    const issue = async (name: string, scopes: readonly ServicePrincipalScope[]) => {
+      const response = await environment.api.request(
+        `/api/v1/workspaces/${environment.owner.workspaceId}/service-principals`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${environment.owner.sessionToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ name, role: "admin", scopes }),
+        },
+      );
+      expect(response.status).toBe(201);
+      const { data } = (await response.json()) as { data: { credential: string } };
+      return data.credential;
+    };
+    const everyOtherScope = await issue(
+      "test-every-other-scope",
+      SERVICE_PRINCIPAL_SCOPES.filter((scope) => scope !== "skills:policy"),
+    );
+    for (const token of [environment.skillsOnlyToken, everyOtherScope]) {
+      const policy = await environment.rawMcp(token, policyCall);
+      expect(policy.status).toBe(403);
+      expect(policy.headers.get("www-authenticate")).toContain('scope="skills:policy"');
+    }
+    const policyScope = await issue("test-only-policy-scope", ["skills:policy"]);
+    for (const name of ["skill_candidate_approve", "skill_candidate_reject"]) {
+      const publish = await environment.rawMcp(policyScope, {
+        ...policyCall,
+        params: { ...policyCall.params, name },
       });
       expect(publish.status).toBe(403);
       expect(publish.headers.get("www-authenticate")).toContain(

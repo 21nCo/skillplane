@@ -80,6 +80,58 @@ async function listedSkill(skillId: string) {
 }
 
 describe("MCP skill lifecycle", () => {
+  it("does not return a current edit token for a legacy replay of a changed policy", async () => {
+    const tool = "skill_amendment_policy_update";
+    const skillId = environment.privateSkill.skill.id;
+    const skill = { id: skillId };
+    const original = parseStructured<SkillAmendmentPolicyOutput>(
+      await oauth.client.callTool({
+        name: "skill_amendment_policy_get",
+        arguments: { skill, caller: TEST_CALLER },
+      }),
+    );
+    const args = {
+      skill,
+      policy: { mode: "review_required" },
+      expectedUpdatedAt: original.skillUpdatedAt,
+      idempotencyKey: "test-legacy-policy-replay",
+      caller: TEST_CALLER,
+    };
+    parseStructured<SkillAmendmentPolicyOutput>(
+      await oauth.client.callTool({ name: tool, arguments: args }),
+    );
+    const pool = environment.services.database.pool;
+    await pool.query(
+      "UPDATE idempotency_records SET response_body = response_body - 'updatedAt' WHERE key = $1",
+      [args.idempotencyKey],
+    );
+    const newerPolicy = {
+      mode: "trusted_auto_publish",
+      rules: [
+        {
+          credentialId: "service-principal:test-legacy-replay",
+          requiredScopes: ["skills:amend"],
+          allowedContextIds: [],
+          maxBump: "patch",
+          dailyLimit: 2,
+        },
+      ],
+    };
+    await pool.query(
+      "UPDATE skills SET amendment_policy = $2, updated_at = updated_at + interval '1 second' WHERE id = $1",
+      [skillId, newerPolicy],
+    );
+    try {
+      const replay = await oauth.client.callTool({ name: tool, arguments: args });
+      expect(parseToolError(replay).error.code).toBe("SKILL_METADATA_CONFLICT");
+    } finally {
+      await pool.query("UPDATE skills SET amendment_policy = $2 WHERE id = $1", [
+        skillId,
+        original.policy,
+      ]);
+    }
+  });
+
   it("creates, governs, reviews, diffs, publishes, rejects, archives, and restores a skill", async () => {
     await oauth.client.listTools();
     const suffix = crypto.randomUUID().slice(0, 8);

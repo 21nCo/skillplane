@@ -3,7 +3,9 @@ import {
   authorize,
   canPerform,
   type Principal,
+  SERVICE_PRINCIPAL_SCOPES,
   WORKSPACE_ACTIONS,
+  WORKSPACE_ROLES,
 } from "./index.js";
 
 function user(role: "viewer" | "editor" | "admin" | "owner"): Principal {
@@ -62,4 +64,46 @@ describe("workspace authorization matrix", () => {
     expect(canPerform(principal, "contexts:write")).toBe(true);
     expect(canPerform(principal, "workspace:update")).toBe(false);
   });
+});
+
+describe("publishing policy scope", () => {
+  it.each(["viewer", "editor", "admin"] as const)(
+    "grants only skills:policy from that scope to a %s key",
+    (role) => {
+      const key = {
+        kind: "service",
+        actorId: "test-key",
+        servicePrincipalId: "test-key",
+        workspaceId: "test-workspace",
+        role,
+      } as const;
+      const scoped = { ...key, scopes: ["skills:policy"] } as const;
+      expect(WORKSPACE_ACTIONS.filter((action) => canPerform(scoped, action))).toEqual(
+        [],
+      );
+      expect(canPerform(scoped, "skills:policy")).toBe(true);
+      expect(() => authorize(scoped, "skills:policy")).not.toThrow();
+
+      const unscoped = {
+        ...key,
+        scopes: SERVICE_PRINCIPAL_SCOPES.filter((scope) => scope !== "skills:policy"),
+      };
+      expect(canPerform(unscoped, "skills:policy")).toBe(false);
+      expect(() => authorize(unscoped, "skills:policy")).toThrowError(
+        expect.objectContaining({ code: "AUTH_SCOPE_REQUIRED", status: 403 }),
+      );
+
+      const allScopes = { ...key, scopes: SERVICE_PRINCIPAL_SCOPES };
+      expect(canPerform(allScopes, "skills:publish")).toBe(false);
+      expect(() => authorize(allScopes, "skills:publish")).toThrowError("not allowed");
+    },
+  );
+
+  it.each(WORKSPACE_ROLES)(
+    "refuses skills:policy for a person with role %s",
+    (role) => {
+      expect(canPerform(user(role), "skills:policy")).toBe(false);
+      expect(() => authorize(user(role), "skills:policy")).toThrowError("not allowed");
+    },
+  );
 });

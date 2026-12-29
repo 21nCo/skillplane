@@ -199,6 +199,12 @@ export async function createCloudflareTopologyConfigs(input) {
   );
   const posthogHost = input.mcpVariables?.POSTHOG_HOST;
   const serverAnalytics = posthogHost ? { POSTHOG_HOST: posthogHost } : {};
+  const emailFrom = input.otpFrom ?? "Skillplane <no-reply@auth.skillplane.dev>";
+  const mailBinding = {
+    name: "SEND_EMAIL",
+    allowed_sender_addresses: [input.emailSender ?? "no-reply@auth.skillplane.dev"],
+    remote: true,
+  };
   const appGateway = {
     ...workerBase(names.appGateway, "app", {
       ...sharedVariables,
@@ -209,7 +215,7 @@ export async function createCloudflareTopologyConfigs(input) {
       AUTH_MODE: "otp",
       EMAIL_PROVIDER: "cloudflare-email",
       TURNSTILE_ALLOWED_HOSTNAMES: appHost,
-      SKILLPLANE_OTP_FROM: input.otpFrom ?? "Skillplane <no-reply@auth.skillplane.dev>",
+      SKILLPLANE_OTP_FROM: emailFrom,
       PUBLIC_TURNSTILE_SITE_KEY: input.publicTurnstileSiteKey,
       ...(input.appVariables ?? {}),
     }),
@@ -225,13 +231,7 @@ export async function createCloudflareTopologyConfigs(input) {
       binding: cell.appServiceBinding,
       service: names.appCell(cell.regionId),
     })),
-    send_email: [
-      {
-        name: "SEND_EMAIL",
-        allowed_sender_addresses: [input.emailSender ?? "no-reply@auth.skillplane.dev"],
-        remote: true,
-      },
-    ],
+    send_email: [mailBinding],
   };
   const mcpGateway = {
     ...workerBase(names.mcpGateway, "mcp", {
@@ -333,8 +333,12 @@ export async function createCloudflareTopologyConfigs(input) {
             ...bindings,
           },
           projection: {
-            ...workerBase(names.projection(cell.regionId), "projection", variables),
+            ...workerBase(names.projection(cell.regionId), "projection", {
+              ...variables,
+              SKILLPLANE_OTP_FROM: emailFrom,
+            }),
             main: "src/index.ts",
+            send_email: [mailBinding],
             hyperdrive: [
               { binding: "CONTROL_DATABASE", id: controlId },
               { binding: "CELL_DATABASE", id: regionalId },

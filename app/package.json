@@ -26,6 +26,7 @@
     "@skillplane/config": "workspace:*",
     "@skillplane/control-plane": "workspace:*",
     "@skillplane/datafn": "workspace:*",
+    "@skillplane/shared-domain": "workspace:*",
     "@skillplane/ui": "workspace:*",
     "fflate": "catalog:",
     "phosphor-svelte": "catalog:",

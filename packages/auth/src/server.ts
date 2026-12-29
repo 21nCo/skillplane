@@ -112,7 +112,10 @@ function scopesByOwner(scopes: Iterable<string>): Record<string, string[]> {
 const apiKeyScopes = scopesByOwner(SERVICE_PRINCIPAL_SCOPES);
 /** OAuth clients can also ask for scopes that service principals never get. */
 const declaredScopes = scopesByOwner(
-  new Set<string>([...SERVICE_PRINCIPAL_SCOPES, ...OAUTH_SCOPES]),
+  new Set<string>([
+    ...SERVICE_PRINCIPAL_SCOPES.filter((scope) => scope !== "skills:policy"),
+    ...OAUTH_SCOPES,
+  ]),
 );
 
 function safeEvent(event: AuthFnEvent): SafeAuthEvent {

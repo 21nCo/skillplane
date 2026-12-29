@@ -15,9 +15,17 @@ import {
 import {
   createBackgroundJobRegistry,
   drainBackgroundJobs,
+  runReviewNoticeJob,
   type BackgroundJobDrainResult,
   type BackgroundJobHandler,
+  type ReviewNoticeDelivery,
+  type ReviewNoticeMessage,
 } from "@skillplane/domain";
+import {
+  createSkillplaneSendFn,
+  renderReviewNoticeEmail,
+  type CloudflareEmailBinding,
+} from "@skillplane/email";
 
 interface HyperdriveBinding {
   readonly connectionString: string;
@@ -29,10 +37,87 @@ interface ProjectionBindings {
   readonly CELL_BUNDLES: R2Bucket;
   readonly PUBLIC_BUNDLES: R2Bucket;
   readonly SKILLPLANE_REGION_ID: string;
+  readonly SEND_EMAIL?: CloudflareEmailBinding;
+  readonly SKILLPLANE_OTP_FROM?: string;
+  readonly RUNTIME_ENV?: "local" | "preview" | "production";
+  readonly OAUTH_ISSUER?: string;
+  readonly REVIEW_NOTICE_DEFAULT?: string;
+  readonly REVIEW_NOTICE_DEFAULT_SINCE?: string;
 }
 
-/** Handlers for this cell's background jobs, keyed by kind. */
-export const projectionJobHandlers: readonly BackgroundJobHandler[] = [];
+const DEFINITE_EMAIL_REFUSALS = new Set([
+  "E_BINDING_UNAVAILABLE",
+  "E_DAILY_LIMIT_EXCEEDED",
+  "E_INTERNAL_SERVER_ERROR",
+  "E_INVALID_MESSAGE",
+  "E_RATE_LIMIT_EXCEEDED",
+  "E_RATE_LIMITED",
+  "E_RECIPIENT_NOT_ALLOWED",
+  "E_RECIPIENT_PLAN_RESTRICTED",
+  "E_RECIPIENT_SUPPRESSED",
+  "E_SERVICE_UNAVAILABLE",
+  "E_TEMPORARY_FAILURE",
+]);
+
+/**
+ * Sends one mail for each person, so a blocked address stops nobody else.
+ * "refused" means that every address was refused for certain, "unsent" that no
+ * mail was handed over; only then may the notice be sent again.
+ */
+export async function sendProjectionReviewNotice(
+  bindings: Pick<
+    ProjectionBindings,
+    "SEND_EMAIL" | "SKILLPLANE_OTP_FROM" | "RUNTIME_ENV" | "OAUTH_ISSUER"
+  >,
+  message: ReviewNoticeMessage,
+  signal: AbortSignal,
+): Promise<ReviewNoticeDelivery> {
+  if (
+    !bindings.SKILLPLANE_OTP_FROM ||
+    typeof bindings.SEND_EMAIL?.send !== "function"
+  ) {
+    return "refused";
+  }
+  let content: ReturnType<typeof renderReviewNoticeEmail>;
+  let email: ReturnType<typeof createSkillplaneSendFn>;
+  try {
+    content = renderReviewNoticeEmail(message.changes);
+    email = createSkillplaneSendFn({
+      binding: bindings.SEND_EMAIL,
+      from: bindings.SKILLPLANE_OTP_FROM,
+      environment: bindings.RUNTIME_ENV ?? "local",
+      signInUrl: bindings.OAUTH_ISSUER ?? "",
+    });
+  } catch {
+    return "unsent";
+  }
+  let result: ReviewNoticeDelivery = "unsent";
+  try {
+    for (const recipient of message.recipients) {
+      if (signal.aborted) break;
+      try {
+        await email.client.email({
+          userId: message.workspaceId,
+          to: [recipient],
+          ...content,
+        });
+        result = "sent";
+      } catch (error) {
+        const refused =
+          error instanceof Error &&
+          "code" in error &&
+          typeof error.code === "string" &&
+          DEFINITE_EMAIL_REFUSALS.has(error.code);
+        // The provider may have accepted the mail before an unknown error.
+        if (!refused) result = "sent";
+        else if (result === "unsent") result = "refused";
+      }
+    }
+    return result;
+  } finally {
+    await email.close().catch(() => undefined);
+  }
+}
 
 // Each one-minute tick spends at most 45s starting projection events and 10s
 // retiring retained rows; background jobs then get their own 10s to start
@@ -54,9 +139,6 @@ export async function drainProjectionCell(
 }> {
   const regionId = bindings.SKILLPLANE_REGION_ID.trim();
   if (!regionId) throw new Error("SKILLPLANE_REGION_ID_UNAVAILABLE");
-  const registry = createBackgroundJobRegistry(
-    options.jobHandlers ?? projectionJobHandlers,
-  );
   const control = createControlDatabaseClient({
     connectionString: connectionString(bindings.CONTROL_DATABASE, "CONTROL_DATABASE"),
     applicationName: `skillplane-projection-control-${regionId}`,
@@ -68,6 +150,26 @@ export async function drainProjectionCell(
     maxConnections: 2,
   });
   try {
+    const registry = createBackgroundJobRegistry(
+      options.jobHandlers ?? [
+        {
+          kind: "review.notice",
+          run: (job) =>
+            runReviewNoticeJob(
+              {
+                regionalPool: regional.pool,
+                controlPool: control.pool,
+                appAuthority: bindings.OAUTH_ISSUER,
+                defaultRecipients: bindings.REVIEW_NOTICE_DEFAULT,
+                defaultSince: bindings.REVIEW_NOTICE_DEFAULT_SINCE,
+                send: (message, signal) =>
+                  sendProjectionReviewNotice(bindings, message, signal),
+              },
+              job,
+            ),
+        },
+      ],
+    );
     const placements = createPostgresWorkspacePlacementDirectory(control.pool);
     const regionalStore = createImmutableObjectPublicationStore(bindings.CELL_BUNDLES);
     const publicStore = createImmutableObjectPublicationStore(bindings.PUBLIC_BUNDLES);

@@ -448,6 +448,7 @@ export const amendmentReviews = pgTable(
     requestedByModel: text("requested_by_model"),
     requestedForUserId: text("requested_for_user_id"),
     policyDecision: metadata("policy_decision"),
+    decisionDetail: jsonb("decision_detail").$type<Record<string, unknown>>(),
     reviewedByActorType: text("reviewed_by_actor_type"),
     reviewedByActorId: text("reviewed_by_actor_id"),
     reviewedByUserId: text("reviewed_by_user_id"),
@@ -456,6 +457,10 @@ export const amendmentReviews = pgTable(
     updatedAt: utcTimestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "amendment_reviews_decision_detail_object",
+      sql`jsonb_typeof(${table.decisionDetail}) = 'object'`,
+    ),
     uniqueIndex("amendment_reviews_proposed_version_unique").on(
       table.proposedVersionId,
     ),
@@ -469,6 +474,90 @@ export const amendmentReviews = pgTable(
       table.skillId,
       table.createdAt,
       table.id,
+    ),
+  ],
+);
+
+export const workspacePublishingRules = pgTable(
+  "workspace_publishing_rules",
+  {
+    workspaceId: text("workspace_id").primaryKey(),
+    credentialIds: text("credential_ids").array().notNull(),
+    maxBump: text("max_bump").notNull(),
+    dailyLimit: integer("daily_limit"),
+    newSkillPolicy: jsonb("new_skill_policy")
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    updatedAt: utcTimestamp("updated_at").notNull(),
+    updatedBy: text("updated_by").notNull(),
+  },
+  (table) => [
+    check(
+      "workspace_publishing_rules_credentials_check",
+      sql`cardinality(${table.credentialIds}) BETWEEN 1 AND 50`,
+    ),
+    check(
+      "workspace_publishing_rules_max_bump_check",
+      sql`${table.maxBump} IN ('patch', 'minor', 'major')`,
+    ),
+    check(
+      "workspace_publishing_rules_daily_limit_check",
+      sql`${table.dailyLimit} BETWEEN 1 AND 10000`,
+    ),
+    check(
+      "workspace_publishing_rules_new_skill_policy_check",
+      sql`jsonb_typeof(${table.newSkillPolicy}) = 'object'`,
+    ),
+  ],
+);
+
+export const workspaceReviewNotices = pgTable(
+  "workspace_review_notices",
+  {
+    workspaceId: text("workspace_id").primaryKey(),
+    recipients: text("recipients").notNull(),
+    memberIds: text("member_ids").array().notNull().default([]),
+    activeSince: utcTimestamp("active_since"),
+    updatedAt: utcTimestamp("updated_at").notNull(),
+    updatedBy: text("updated_by").notNull(),
+  },
+  (table) => [
+    check(
+      "workspace_review_notices_recipients_check",
+      sql`${table.recipients} IN ('owners_and_admins', 'members', 'nobody')`,
+    ),
+    check(
+      "workspace_review_notices_members_check",
+      sql`CASE WHEN ${table.recipients} = 'members'
+        THEN cardinality(${table.memberIds}) BETWEEN 1 AND 50
+        ELSE cardinality(${table.memberIds}) = 0
+      END`,
+    ),
+    check(
+      "workspace_review_notices_active_since_check",
+      sql`${table.recipients} <> 'nobody' OR ${table.activeSince} IS NULL`,
+    ),
+  ],
+);
+
+export const reviewNoticeDeliveries = pgTable(
+  "review_notice_deliveries",
+  {
+    reviewId: text("review_id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    batchId: text("batch_id").notNull(),
+    state: text("state").notNull(),
+    createdAt: utcTimestamp("created_at").notNull(),
+    sentAt: utcTimestamp("sent_at"),
+  },
+  (table) => [
+    check(
+      "review_notice_deliveries_state_check",
+      sql`${table.state} IN ('queued', 'claimed', 'sent', 'skipped')`,
+    ),
+    index("review_notice_deliveries_workspace_batch_idx").on(
+      table.workspaceId,
+      table.batchId,
     ),
   ],
 );
@@ -785,6 +874,9 @@ export const domainSchema = {
   contextNotes,
   contextNoteRevisions,
   amendmentReviews,
+  workspacePublishingRules,
+  workspaceReviewNotices,
+  reviewNoticeDeliveries,
   auditEvents,
   publicStatsCounters,
   publicStatsProjectionEvents,
