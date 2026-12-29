@@ -583,6 +583,7 @@ export function skillAmendmentPolicyUpdate(
         policy: input.policy,
         expectedUpdatedAt: input.expectedUpdatedAt,
         includeEffective: input.includeEffective === true,
+        requireCurrentLegacyReplay: true,
         idempotencyKey: input.idempotencyKey,
         requestId: execution.requestId,
         fencingEpoch: runtime.fencingEpoch,

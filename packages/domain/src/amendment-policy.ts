@@ -471,6 +471,7 @@ export class AmendmentPolicyService {
     readonly expectedPolicy?: unknown;
     readonly expectedUpdatedAt?: unknown;
     readonly includeEffective?: boolean;
+    readonly requireCurrentLegacyReplay?: boolean;
     readonly idempotencyKey: string;
     readonly requestId: string;
     readonly fencingEpoch?: number;
@@ -538,12 +539,23 @@ export class AmendmentPolicyService {
       return withDomainTransaction(this.pool, options.requestId, async ({ client }) => {
         const {
           rows: [skill],
-        } = await client.query<{ updated_at: Date }>(
-          "SELECT updated_at FROM skills WHERE id = $1 AND workspace_id = $2",
+        } = await client.query<{ updated_at: Date; amendment_policy: unknown }>(
+          "SELECT updated_at, amendment_policy FROM skills WHERE id = $1 AND workspace_id = $2",
           [skillId, workspaceId],
         );
         if (!skill)
           throw new DomainError("SKILL_NOT_FOUND", "Skill was not found", 404);
+        if (
+          options.requireCurrentLegacyReplay &&
+          stableJson(parseAmendmentPolicy(skill.amendment_policy)) !==
+            stableJson(policy)
+        ) {
+          throw new DomainError(
+            "SKILL_METADATA_CONFLICT",
+            "The replayed policy no longer matches the current policy. Read the current policy before updating it.",
+            409,
+          );
+        }
         const rule = options.includeEffective
           ? await readWorkspacePublishingRule(client, workspaceId)
           : null;
