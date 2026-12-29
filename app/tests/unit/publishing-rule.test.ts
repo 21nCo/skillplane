@@ -149,6 +149,18 @@ it.each(["dailyLimit", "newSkillLimit"] as const)(
   },
 );
 
+it("explains that an existing review-only skill still waits under a workspace rule", async () => {
+  const sentence = "A skill whose own rule asks for a review still waits for one.";
+  const page = new Publishing(mockApi(frame), "owner");
+  await page.load();
+  expect(render(Sentence, { props: { page } }).body).toContain(sentence);
+  const withoutRule = new Publishing(mockApi(null), "owner");
+  await withoutRule.load();
+  expect(render(Sentence, { props: { page: withoutRule } }).body).not.toContain(
+    sentence,
+  );
+});
+
 it("sets, changes, removes and reloads the persisted rule with the timestamp it read", async () => {
   const api = mockApi(null);
   const page = new Publishing(api, "owner");
