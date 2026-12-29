@@ -35,6 +35,7 @@ test("writes every icon set the repository used to commit, and the UI tokens", (
   const targets = Object.values(BRAND_OUTPUTS).flat();
   for (const path of [
     "packages/ui/src/brand/tokens.css",
+    "packages/ui/src/brand/uifn.css",
     "app/static/favicon.ico",
     "app/static/icon-512.png",
     "mcp/src/assets/icon-512.png",
