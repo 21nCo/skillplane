@@ -29,6 +29,9 @@ import WorkspaceLine from "../../src/lib/publishing/WorkspaceLine.svelte";
 import type { AmendmentPolicy } from "../../src/lib/skills/types.js";
 
 vi.mock("$lib/skills/datafn.js", () => ({}));
+vi.mock("$lib/workspaces/store.svelte.js", () => ({
+  useWorkspaceStore: () => ({ active: { slug: "test-workspace" } }),
+}));
 
 const key = {
   id: "test-key",
