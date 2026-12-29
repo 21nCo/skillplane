@@ -665,7 +665,8 @@ it("orders a first PUT after an in-flight amend holding the shared rule lock", a
     await blocker.query("COMMIT");
     const oldAnswer = await amendment;
     expect(oldAnswer.autoPublished).toBe(true);
-    expect(await answer(await getRule())).toEqual({ rule: await setting });
+    const stored = await setting;
+    expect(await answer(await getRule())).toEqual({ rule: stored });
     const next = await amend(
       skill.id,
       oldAnswer.candidate.id,
@@ -700,7 +701,8 @@ it("orders a first PUT after an in-flight create holding the shared rule lock", 
     const created = await creation;
     expect(await readSkillPolicy(created.skill.id)).toEqual(reviewRequired);
     expect(created.version.status).toBe("published");
-    expect(await answer(await getRule())).toEqual({ rule: await setting });
+    const stored = await setting;
+    expect(await answer(await getRule())).toEqual({ rule: stored });
     const next = await createSkill("test-after-create-race");
     expect(await readSkillPolicy(next.skill.id)).toEqual(policy);
   } finally {
