@@ -77,6 +77,8 @@ caller, and links to the reviews. Access keys need `skills:read` and
 `skills:amend` to read candidates. `skill_candidate_withdraw` takes `skill`,
 `reviewId`, `reason`, and `idempotencyKey`. It requires `skills:amend` and
 the same sender identity. Repeating a withdrawal returns the first result.
+Access-key clients must provide `caller` for both tools. The server supplies
+caller attribution for OAuth clients.
 
 An access key with `skills:policy` may use `skill_amendment_policy_update` inside
 the workspace rule. The first version of a new skill is published at once and is outside the rule.
