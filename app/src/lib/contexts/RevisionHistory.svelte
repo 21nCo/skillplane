@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SafeMarkdown } from "@skillplane/ui";
   import { Badge, Tooltip } from "@skillplane/ui";
-  import { ClockCounterClockwiseIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { ContextKnowledgeRevision, ContextNoteRevision } from "./types.js";
 
   type Revision = ContextKnowledgeRevision | ContextNoteRevision;
@@ -34,7 +34,7 @@
     <article>
       <header>
         <div class="revision-mark" aria-hidden="true">
-          <ClockCounterClockwiseIcon weight="duotone" />
+          <Icon name="ph-clock-counter-clockwise-duotone" />
         </div>
         <div>
           <div class="title-row">

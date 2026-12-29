@@ -3,7 +3,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Button } from "@skillplane/ui";
-  import { WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   let { children }: { children: Snippet } = $props();
@@ -19,7 +19,7 @@
   {@render children()}
 {:else}
   <main class="missing">
-    <WarningCircleIcon weight="duotone" aria-hidden="true" />
+    <Icon name="ph-warning-circle-duotone" aria-hidden="true" />
     <h1>Workspace not available</h1>
     <p>This workspace does not exist or your current account no longer has access.</p>
     <Button href={resolve("/workspaces")} variant="secondary">

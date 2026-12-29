@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, EmptyState, ErrorState, Skeleton } from "@skillplane/ui";
-  import { LockKeyIcon, MagnifyingGlassIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   type StateKind = "loading" | "empty" | "error" | "authorization";
@@ -21,7 +21,7 @@
 </script>
 
 {#snippet emptyIcon()}
-  <MagnifyingGlassIcon weight="duotone" />
+  <Icon name="ph-magnifying-glass-duotone" />
 {/snippet}
 
 {#snippet emptyAction()}
@@ -50,7 +50,7 @@
 {:else}
   <section class="authorization" role="status">
     <span class="icon" aria-hidden="true">
-      <LockKeyIcon weight="duotone" />
+      <Icon name="ph-lock-key-duotone" />
     </span>
     <div>
       <h2>{title}</h2>
