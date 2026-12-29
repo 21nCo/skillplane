@@ -507,7 +507,7 @@ export class AmendmentService {
             options.skillId,
             {
               now: publishedAt,
-              ...(workspaceRule && policy.mode === "trusted_auto_publish"
+              ...(policy.mode === "trusted_auto_publish"
                 ? { rules: policy.rules }
                 : {}),
             },

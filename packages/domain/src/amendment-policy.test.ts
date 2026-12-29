@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { evaluateAmendmentPolicy, parseAmendmentPolicy } from "./amendment-policy.js";
-import { explainAmendmentDecision } from "./amendment-policy.js";
+import {
+  countRuleAutoPublications,
+  explainAmendmentDecision,
+  type TrustedAutoPublishRule,
+} from "./amendment-policy.js";
 
+import type { PoolClient } from "pg";
 import type { ServicePrincipal, UserPrincipal } from "./principal.js";
 
 const service: ServicePrincipal = {
@@ -199,5 +204,78 @@ describe("workspace publishing explanation", () => {
         },
       },
     });
+  });
+});
+
+describe("daily count of a rule without a workspace rule", () => {
+  const rule = (credentialId: string, dailyLimit: number): TrustedAutoPublishRule => ({
+    credentialId,
+    requiredScopes: ["skills:amend"],
+    maxBump: "major",
+    allowedContextIds: [],
+    dailyLimit,
+  });
+
+  /** Publishes for every key until its change waits; `sent` holds what each key published today. */
+  async function publishAll(
+    rules: readonly TrustedAutoPublishRule[],
+    sent: { key: string; index: number }[],
+  ) {
+    const client = {
+      query: () =>
+        Promise.resolve({
+          rows: sent.map(({ key, index }) => ({
+            rule_index: index,
+            created_by_actor_type: "service_principal",
+            created_by_actor_id: key,
+            count: "1",
+          })),
+        }),
+    } as unknown as PoolClient;
+    for (const key of new Set(rules.map((entry) => entry.credentialId))) {
+      for (;;) {
+        const { matchedRule } = evaluateAmendmentPolicy({
+          policy: { mode: "trusted_auto_publish", rules },
+          principal: { ...service, actorId: key, servicePrincipalId: key },
+          proposedBump: "patch",
+          sourceContextId: null,
+          dailyPublicationCounts: await countRuleAutoPublications(
+            client,
+            service.workspaceId,
+            "skill:one",
+            { rules },
+          ),
+        });
+        if (matchedRule === null) break;
+        sent.push({ key, index: matchedRule });
+      }
+    }
+  }
+
+  function arrangements(
+    rules: readonly TrustedAutoPublishRule[],
+  ): TrustedAutoPublishRule[][] {
+    return rules.flatMap((entry, index) => {
+      const rest = rules.filter((_, other) => other !== index);
+      return [[entry], ...arrangements(rest).map((tail) => [entry, ...tail])];
+    });
+  }
+
+  it("lets no key past its own number by any two moves or removals of rules", async () => {
+    const all = arrangements([rule("key:a", 1), rule("key:b", 2), rule("key:c", 3)]);
+    expect(all).toHaveLength(15);
+    for (const first of all) {
+      for (const second of all) {
+        for (const third of all) {
+          const sent: { key: string; index: number }[] = [];
+          for (const rules of [first, second, third]) await publishAll(rules, sent);
+          for (const { credentialId, dailyLimit } of [...first, ...second, ...third]) {
+            expect(sent.filter(({ key }) => key === credentialId)).toHaveLength(
+              dailyLimit ?? Infinity,
+            );
+          }
+        }
+      }
+    }
   });
 });

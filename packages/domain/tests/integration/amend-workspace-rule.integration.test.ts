@@ -454,6 +454,65 @@ async function activeKey(credentialId: string) {
   );
 }
 
+describe("the daily count of a rule once the workspace rule is gone", () => {
+  const keyA = `${suffix}-count-a`;
+  const keyB = `${suffix}-count-b`;
+  const dropWorkspaceRule = () =>
+    pool.query("DELETE FROM workspace_publishing_rules WHERE workspace_id = $1", [
+      tenant.workspaceId,
+    ]);
+  beforeEach(dropWorkspaceRule);
+
+  it("stays with its key after another key removed the rule in front of it", async () => {
+    const { skill: created, version } = await skill("test-count-follows-key", [
+      rule(keyA, 1),
+      rule(keyB, 1),
+    ]);
+    await setWorkspaceRule([keyA, keyB], 5);
+    const first = await amend(
+      created.id,
+      version.id,
+      sender(keyB),
+      `${suffix}-count-first`,
+    );
+    expect(first.policyDecision.matchedRule).toBe(1);
+    await pool.query("UPDATE skills SET amendment_policy = $2 WHERE id = $1", [
+      created.id,
+      { mode: "trusted_auto_publish", rules: [rule(keyB, 1)] },
+    ]);
+    await dropWorkspaceRule();
+    const second = await amend(
+      created.id,
+      first.candidate.id,
+      sender(keyB),
+      `${suffix}-count-second`,
+    );
+    expect(second.policyDecision.reason).toBe("daily_limit_reached");
+    expect(second.detail?.limit).toMatchObject({ scope: "skill", used: 1, allowed: 1 });
+  });
+
+  it("gives every rule its own number while no rule moves", async () => {
+    const { skill: created, version } = await skill("test-count-unmoved", [
+      rule(keyA, 1, "patch"),
+      rule(keyB, 1),
+      rule(keyA, 1, "minor"),
+    ]);
+    const seen: (number | string)[] = [];
+    let base = version.id;
+    for (const [index, key] of [keyA, keyB, keyA, keyA, keyB].entries()) {
+      const { policyDecision, candidate } = await amend(
+        created.id,
+        base,
+        sender(key),
+        `${suffix}-count-unmoved-${String(index)}`,
+      );
+      seen.push(policyDecision.matchedRule ?? policyDecision.reason);
+      if (policyDecision.matchedRule !== null) base = candidate.id;
+    }
+    expect(seen).toEqual([0, 1, 2, "daily_limit_reached", "daily_limit_reached"]);
+  });
+});
+
 describe("a rule that is saved while something else has already begun", () => {
   beforeEach(async () => {
     await pool.query("DELETE FROM workspace_publishing_rules WHERE workspace_id = $1", [

@@ -289,10 +289,7 @@ export class WorkspacePublishingRuleService {
           const effectivePolicy = effectiveAmendmentPolicy(policy, rule);
           const writtenRules =
             policy.mode === "trusted_auto_publish" ? policy.rules : [];
-          const { usedToday, ruleCounts } = countsFor(
-            row.id,
-            rule ? writtenRules : undefined,
-          );
+          const { usedToday, ruleCounts } = countsFor(row.id, writtenRules);
           const survivingPositions = writtenRules.flatMap((entry, index) =>
             !rule || rule.credentialIds.includes(entry.credentialId) ? [index] : [],
           );
