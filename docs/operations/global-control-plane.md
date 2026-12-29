@@ -202,10 +202,10 @@ sets `topology_cutover_state` to `complete`. The record holds the source
 commit, the database fingerprints, the completion time, and the exact list of
 kept tables.
 
-- A trigger on every kept table refuses `INSERT`, `UPDATE`, `DELETE`, and
+- Triggers on every kept table refuse `INSERT`, `UPDATE`, `DELETE`, and
   `TRUNCATE` with SQLSTATE `55000` for every role, including the table owner
   and sessions with `session_replication_role = replica`. The table owner or a
-  superuser can still disable or drop that trigger, or alter or drop a table.
+  superuser can still disable or drop the triggers, or alter or drop a table.
   The ownership check reports a missing table, a disabled trigger, or a kept
   table that inherits from or is a parent of a table outside the kept ones.
 - Running the command again, or a later release, copies nothing and keeps the

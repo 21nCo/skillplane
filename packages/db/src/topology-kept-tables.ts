@@ -4,6 +4,8 @@ import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership
 type Queryable = Pick<Pool | PoolClient, "query">;
 
 const writeGuard = "refuse_kept_table_write";
+// Logical replication fires no statement trigger, so rows have their own guard.
+const rowWriteGuard = "refuse_kept_table_row_write";
 const writeGuardFunction = "skillplane_refuse_kept_table_write";
 
 export const TOPOLOGY_CUTOVER_ID = "legacy-to-cells";
@@ -135,17 +137,22 @@ export async function assertKeptTablesClosed(
   const missing = kept.find((table) => !tables.includes(table));
   if (missing) throw new Error(`CONTROL_KEPT_TABLE_MISSING:${missing}`);
   // tgtype 62: BEFORE, per statement, for INSERT, DELETE, UPDATE and TRUNCATE.
+  // tgtype 31: BEFORE, per row, for INSERT, DELETE and UPDATE; a partitioned
+  // table (relkind 'p') holds no rows of its own.
   // tgenabled 'A': also when replication triggers are switched off.
   const guarded = await client.query<{ table_name: string }>(
     `SELECT relation.relname AS table_name
        FROM pg_trigger AS guard
        JOIN pg_class AS relation ON relation.oid = guard.tgrelid
       WHERE relation.relnamespace = 'public'::regnamespace
-        AND guard.tgname = $1
-        AND guard.tgfoid = to_regproc($2)
+        AND guard.tgfoid = to_regproc($3)
         AND guard.tgenabled = 'A'
-        AND guard.tgtype = 62`,
-    [writeGuard, `public.${writeGuardFunction}`],
+        AND ((guard.tgname = $1 AND guard.tgtype = 62)
+             OR (guard.tgname = $2 AND guard.tgtype = 31))
+      GROUP BY relation.oid, relation.relname, relation.relkind
+     HAVING bool_or(guard.tgname = $1)
+        AND (relation.relkind = 'p' OR bool_or(guard.tgname = $2))`,
+    [writeGuard, rowWriteGuard, `public.${writeGuardFunction}`],
   );
   const names = new Set(guarded.rows.map((row) => row.table_name));
   const writable = kept.find((table) => !names.has(table));
@@ -205,6 +212,12 @@ export async function closeRegionalTables(
   await client.query(
     `LOCK TABLE ${tables.map(publicTable).join(", ")} IN SHARE ROW EXCLUSIVE MODE`,
   );
+  const partitioned = await client.query<{ table_name: string }>(
+    `SELECT relname AS table_name
+       FROM pg_class
+      WHERE relnamespace = 'public'::regnamespace AND relkind = 'p'`,
+  );
+  const withoutRows = new Set(partitioned.rows.map((row) => row.table_name));
   for (const table of tables) {
     await client.query(
       `CREATE TRIGGER ${writeGuard}
@@ -213,6 +226,15 @@ export async function closeRegionalTables(
     );
     await client.query(
       `ALTER TABLE ${publicTable(table)} ENABLE ALWAYS TRIGGER ${writeGuard}`,
+    );
+    if (withoutRows.has(table)) continue;
+    await client.query(
+      `CREATE TRIGGER ${rowWriteGuard}
+         BEFORE INSERT OR UPDATE OR DELETE ON ${publicTable(table)}
+         FOR EACH ROW EXECUTE FUNCTION ${writeGuardFunction}()`,
+    );
+    await client.query(
+      `ALTER TABLE ${publicTable(table)} ENABLE ALWAYS TRIGGER ${rowWriteGuard}`,
     );
   }
   return tables;

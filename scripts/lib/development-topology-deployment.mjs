@@ -10,7 +10,6 @@ import {
 import { loadMigrations } from "../../packages/db/dist/src/migrate.js";
 import {
   assertKeptTablesClosed,
-  assertOnlyKeptRegionalTables,
   readTopologyMove,
 } from "../../packages/db/dist/src/topology-kept-tables.js";
 import { readDatabaseSnapshot } from "./database-snapshot.mjs";
@@ -398,13 +397,13 @@ export async function verifyDevelopmentTopologyDatabaseOwnership(databases) {
       for (const required of GLOBAL_CONTROL_TABLES) {
         if (!tables.has(required)) throw new Error(`CONTROL_TABLE_MISSING:${required}`);
       }
-      const move = await readTopologyMove(client);
+      const kept = (await readTopologyMove(client))?.keptTables ?? [];
       for (const forbidden of REGIONAL_WORKSPACE_TABLES) {
-        if (tables.has(forbidden) && !move?.keptTables.includes(forbidden)) {
+        if (tables.has(forbidden) && !kept.includes(forbidden)) {
           throw new Error(`CONTROL_REGIONAL_TABLE_PRESENT:${forbidden}`);
         }
       }
-      await assertOnlyKeptRegionalTables(client, move);
+      await assertKeptTablesClosed(client, kept);
       return { tableCount: tables.size };
     },
   );

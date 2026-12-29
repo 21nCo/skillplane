@@ -141,7 +141,8 @@ export async function assertTopologyRollbackProof(control) {
 export async function completeTopologyCutover(controlPool, targetRegionId, move) {
   const client = await controlPool.connect();
   try {
-    await client.query("BEGIN");
+    // The checks must see what was committed while this waited for its locks.
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     const keptTables = await closeRegionalTables(client);
     const state = await client.query(
       `SELECT state

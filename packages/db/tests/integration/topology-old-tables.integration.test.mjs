@@ -314,6 +314,14 @@ describe("old tables after the move to regional cells", () => {
         });
         if (actor) await client.query("RESET ROLE");
       }
+      // Logical replication fires no statement trigger, only those per row.
+      await client.query("ALTER TABLE skills DISABLE TRIGGER refuse_kept_table_write");
+      await client.query("SET session_replication_role = replica");
+      await assert.rejects(client.query("DELETE FROM skills"), { code: "55000" });
+      await client.query("RESET session_replication_role");
+      await client.query(
+        "ALTER TABLE skills ENABLE ALWAYS TRIGGER refuse_kept_table_write",
+      );
       // Switching replication triggers off does not open them either.
       await client.query("SET session_replication_role = replica");
       await assert.rejects(client.query("DELETE FROM skills"), { code: "55000" });
@@ -470,10 +478,9 @@ describe("old tables after the move to regional cells", () => {
       verifyOwnership(),
       /CONTROL_TABLE_PRESENT:datafn_other_records/u,
     );
-    await assert.rejects(
-      verifyDevelopmentTopologyDatabaseOwnership(databases),
-      /CONTROL_TABLE_PRESENT:datafn_other_records/u,
-    );
+    // Development keeps its own rule: it looks at the known regional tables.
+    await assertDevelopmentTopologyPrepared(databases);
+    await verifyDevelopmentTopologyDatabaseOwnership(databases);
     await assert.rejects(
       removeWith(passingComparison(safety)),
       /CONTROL_TABLE_PRESENT:datafn_other_records/u,
@@ -498,6 +505,14 @@ describe("old tables after the move to regional cells", () => {
     }
     await control.query(
       "ALTER TABLE skills ENABLE ALWAYS TRIGGER refuse_kept_table_write",
+    );
+
+    await control.query(
+      "ALTER TABLE skills DISABLE TRIGGER refuse_kept_table_row_write",
+    );
+    await assert.rejects(verifyOwnership(), /CONTROL_KEPT_TABLE_WRITABLE:skills/u);
+    await control.query(
+      "ALTER TABLE skills ENABLE ALWAYS TRIGGER refuse_kept_table_row_write",
     );
 
     // An empty table that nothing recorded may be pruned, but not when a kept
@@ -580,22 +595,32 @@ describe("old tables after the move to regional cells", () => {
     assert.equal((await verifyOwnership()).control.keptTableCount, 0);
   }, 180_000);
 
-  it("sees a table that is attached while the removal waits for its locks", async () => {
+  it("sees a partition that is attached while the removal waits for its locks", async () => {
+    await control.query(
+      "CREATE TABLE datafn_parts (__ns text NOT NULL, id text NOT NULL) PARTITION BY LIST (__ns)",
+    );
     const { safety } = await move();
-    const kept = await oldTables();
+    // A stricter default must not make the last check read an older snapshot.
+    await control.query(
+      `ALTER DATABASE "${names[0]}" SET default_transaction_isolation = 'repeatable read'`,
+    );
+    const kept = Object.keys(await oldTables());
     const other = await control.connect();
     try {
       await other.query(`BEGIN;
         CREATE SCHEMA elsewhere;
-        CREATE TABLE elsewhere.records () INHERITS (public.datafn_fixture_records);`);
+        CREATE TABLE elsewhere.records (LIKE public.datafn_parts);
+        INSERT INTO elsewhere.records VALUES ('late', 'record');
+        ALTER TABLE public.datafn_parts
+          ATTACH PARTITION elsewhere.records FOR VALUES IN ('late');`);
       const removal = assert.rejects(
         removeWith(passingComparison(safety)),
-        /CONTROL_KEPT_TABLE_INHERITANCE:datafn_fixture_records/u,
+        /CONTROL_KEPT_TABLE_INHERITANCE:datafn_parts/u,
       );
       for (let waiting = 0; waiting === 0;) {
         const locks = await other.query(
           `SELECT count(*)::integer AS waiting FROM pg_locks
-            WHERE NOT granted AND relation = 'datafn_fixture_records'::regclass`,
+            WHERE NOT granted AND relation = 'datafn_parts'::regclass`,
         );
         waiting = locks.rows[0].waiting;
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -605,7 +630,9 @@ describe("old tables after the move to regional cells", () => {
     } finally {
       other.release();
     }
-    assert.deepEqual(await oldTables(), kept);
+    const late = await control.query("SELECT id FROM elsewhere.records");
+    assert.equal(late.rows.length, 1);
+    assert.deepEqual(Object.keys(await oldTables()), kept);
   }, 60_000);
 
   it("does not prune a table whose rows a policy hides", async () => {

@@ -72,7 +72,9 @@ export async function removeOldTopologyTables(options = {}) {
   try {
     const client = await pool.connect();
     try {
-      await client.query("BEGIN");
+      // Each check must see what was committed while this waited for a lock, also
+      // when the database defaults to a stricter isolation.
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
         SCHEMA_MIGRATION_LOCK,
       ]);

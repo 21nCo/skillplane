@@ -127,7 +127,7 @@ describe("topology cutover completion", () => {
     await completeTopologyCutover({ connect: async () => client }, "in-south", move);
 
     const order = [
-      /^BEGIN$/u,
+      /^BEGIN ISOLATION LEVEL READ COMMITTED$/u,
       /pg_advisory_xact_lock/u,
       /LOCK TABLE public\."skills"/u,
       /CREATE TRIGGER refuse_kept_table_write/u,
