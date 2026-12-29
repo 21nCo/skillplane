@@ -237,10 +237,11 @@ function hasPhosphorYamlDependency(source) {
   const data = parseYaml(source) ?? {};
   const importers = Object.values(data.importers ?? {});
   const snapshots = Object.values(data.snapshots ?? {});
+  const extensions = Object.values(data.packageExtensions ?? {});
   const dependencyMaps = [
     data.catalog,
     ...Object.values(data.catalogs ?? {}),
-    ...[...importers, ...snapshots].flatMap((entry) =>
+    ...[...importers, ...snapshots, ...extensions].flatMap((entry) =>
       dependencySections.map((section) => entry[section]),
     ),
   ];
@@ -279,6 +280,7 @@ test("the pnpm dependency check ignores comments and detects declarations and re
     'catalogs: {legacy: {"phosphor-svelte": "3.1.0"}}',
     'catalog: {icons: "npm:phosphor-svelte@3.1.0"}',
     'importers: {app: {dependencies: {icons: {version: "phosphor-svelte@3.1.0"}}}}',
+    'packageExtensions: {"consumer@*": {dependencies: {"phosphor-svelte": "3.1.0"}}}',
     'packages: {"phosphor-svelte@3.1.0": {}}',
     'snapshots: {"phosphor-svelte@3.1.0": {}}',
   ]) {
