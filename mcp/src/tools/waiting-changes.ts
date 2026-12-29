@@ -7,6 +7,7 @@ import {
 } from "@skillplane/mcp-schema";
 import { principalForWorkspace } from "../auth.js";
 import { resolveSkill } from "./resolve.js";
+import { decidedCandidate } from "./skill-lifecycle.js";
 import {
   executeMutationTool,
   executeReadTool,
@@ -69,17 +70,17 @@ export function skillCandidateWithdraw(
         includeArchived: true,
       });
       if (!skill.principal) throw new Error("WORKSPACE_FORBIDDEN");
-      const { review, candidate } =
-        await runtime.services.amendmentReviewService.withdraw({
-          principal: skill.principal,
-          skillId: skill.id,
-          reviewId: input.reviewId,
-          reason: input.reason,
-          idempotencyKey: input.idempotencyKey,
-          requestId: execution.requestId,
-          fencingEpoch: runtime.fencingEpoch,
-          auditContext: mutationAuditContext(runtime, input.caller),
-        });
+      const detail = await runtime.services.amendmentReviewService.withdraw({
+        principal: skill.principal,
+        skillId: skill.id,
+        reviewId: input.reviewId,
+        reason: input.reason,
+        idempotencyKey: input.idempotencyKey,
+        requestId: execution.requestId,
+        fencingEpoch: runtime.fencingEpoch,
+        auditContext: mutationAuditContext(runtime, input.caller),
+      });
+      const { review, candidate } = detail;
       execution.setScope({
         resourceType: "skill_version",
         resourceId: candidate.id,
@@ -92,35 +93,7 @@ export function skillCandidateWithdraw(
       const output: SkillCandidateWithdrawOutput = {
         requestId: execution.requestId,
         skillId: skill.id,
-        result: {
-          review: {
-            id: review.id,
-            status: review.status,
-            decisionReason: review.decisionReason,
-            requestedBy: {
-              actorType: review.requestedByActorType,
-              agent: review.requestedByAgent,
-              model: review.requestedByModel,
-            },
-            policyDecision: policyDecision.data ?? null,
-            reviewedAt: review.reviewedAt,
-            createdAt: review.createdAt,
-            updatedAt: review.updatedAt,
-          },
-          candidate: {
-            id: candidate.id,
-            revision: candidate.revision,
-            semanticVersion: candidate.semanticVersion,
-            state: candidate.status,
-            source: candidate.source,
-            digest: candidate.digest,
-            baseVersionId: candidate.baseVersionId,
-            proposedBump: candidate.proposedBump,
-            changeSummary: candidate.changeSummary,
-            createdAt: candidate.createdAt,
-            publishedAt: candidate.publishedAt,
-          },
-        },
+        result: decidedCandidate(detail, policyDecision.data ?? null),
       };
       return { output };
     },

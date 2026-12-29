@@ -154,7 +154,10 @@ function listedCandidate(row: CandidateRow): SkillCandidate {
   };
 }
 
-function decidedCandidate(detail: AmendmentReviewDetail): SkillCandidate {
+export function decidedCandidate<Policy>(
+  detail: AmendmentReviewDetail,
+  policyDecision: Policy,
+) {
   return {
     review: {
       id: detail.review.id,
@@ -165,7 +168,7 @@ function decidedCandidate(detail: AmendmentReviewDetail): SkillCandidate {
         agent: detail.review.requestedByAgent,
         model: detail.review.requestedByModel,
       },
-      policyDecision: amendmentPolicyDecisionSchema.parse(detail.review.policyDecision),
+      policyDecision,
       reviewedAt: detail.review.reviewedAt,
       createdAt: detail.review.createdAt,
       updatedAt: detail.review.updatedAt,
@@ -499,7 +502,10 @@ function skillCandidateDecision(
     const output: SkillCandidateDecisionOutput = {
       requestId: execution.requestId,
       skillId: skill.id,
-      result: decidedCandidate(detail),
+      result: decidedCandidate(
+        detail,
+        amendmentPolicyDecisionSchema.parse(detail.review.policyDecision),
+      ),
     };
     return { output };
   });
