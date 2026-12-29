@@ -142,6 +142,19 @@ describe("workspace publishing explanation", () => {
     ).toEqual({ source: "workspace", index: null });
   });
 
+  it("explains a workspace denial even when the skill rule has already used its quota", () => {
+    expect(
+      explainAmendmentDecision({
+        ...input,
+        dailyPublicationCounts: new Map([[0, 2]]),
+        workspaceRule: { ...workspaceRule, credentialIds: ["test-other-key"] },
+      }),
+    ).toMatchObject({
+      decision: { outcome: "review_required", reason: "credential_not_trusted" },
+      detail: { rule: { source: "workspace", index: null }, limit: null },
+    });
+  });
+
   it("uses written positions and reports the tighter remaining quota after publication", () => {
     if (policy.mode !== "trusted_auto_publish")
       throw new Error("Expected trusted policy fixture");

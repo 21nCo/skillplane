@@ -265,6 +265,9 @@ export function explainAmendmentDecision(options: AmendmentPolicyEvaluation): {
     }
     const skillUsed = options.dailyPublicationCounts.get(index) ?? 0;
     if (rule.dailyLimit !== null && skillUsed >= rule.dailyLimit) {
+      if (workspaceRule && !workspaceRule.credentialIds.includes(rule.credentialId)) {
+        return waiting("credential_not_trusted", workspaceEntry, workspaceRule.maxBump);
+      }
       nearest = waiting("daily_limit_reached", skillEntry, rule.maxBump, {
         scope: "skill",
         used: skillUsed,
