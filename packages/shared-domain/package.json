@@ -21,6 +21,11 @@
       "development": "./src/learning-metadata.ts",
       "default": "./dist/learning-metadata.js"
     },
+    "./publishing-rule": {
+      "types": "./src/publishing-rule.ts",
+      "development": "./src/publishing-rule.ts",
+      "default": "./dist/publishing-rule.js"
+    },
     "./skill-input": {
       "types": "./src/skill-input.ts",
       "development": "./src/skill-input.ts",

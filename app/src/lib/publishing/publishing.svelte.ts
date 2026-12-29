@@ -325,9 +325,13 @@ export class Publishing {
     this.busy = true;
     this.error = null;
     try {
-      const rows = await this.allSkills(question === "raise" ? "use" : "above");
+      const rows = await this.allSkills(question === "lower" ? "above" : "use");
       this.questionRows =
-        question === "raise" ? rows.filter((row) => skillGains(row, this.next)) : rows;
+        question === "lower"
+          ? rows
+          : rows.filter((row) =>
+              skillGains(row, question === "remove" ? null : this.next),
+            );
       if (question === "lower") {
         this.pendingLower = rows.map((row) => ({ row, key: crypto.randomUUID() }));
         this.lowered = [];
@@ -408,6 +412,7 @@ export class Publishing {
     if (
       !this.canManage ||
       this.busy ||
+      this.ruleConflict ||
       this.question !== "lower" ||
       !this.pendingLower.length
     )
@@ -417,9 +422,15 @@ export class Publishing {
     const failed: LowerAttempt[] = [];
     const lowered = [...this.lowered];
     const leftAlone = [...this.leftAlone];
-    for (const attempt of this.pendingLower) {
+    for (const [index, attempt] of this.pendingLower.entries()) {
       const { row, key } = attempt;
       try {
+        // The new policy comes from the rule that was read; another rule may allow more.
+        if ((await this.api.getRule())?.updatedAt !== this.rule?.updatedAt) {
+          this.ruleConflict = true;
+          failed.push(...this.pendingLower.slice(index));
+          break;
+        }
         await this.api.putPolicy(row.skillId, row.effectivePolicy, row.policy, key);
         lowered.push(row.name);
       } catch (error) {
@@ -431,7 +442,9 @@ export class Publishing {
     this.leftAlone = leftAlone;
     this.failed = failed.map(({ row }) => row.name);
     this.pendingLower = failed;
-    if (failed.length) {
+    if (this.ruleConflict) {
+      this.error = "Somebody else changed the workspace rule.";
+    } else if (failed.length) {
       this.error = `Could not lower ${this.failed.join(", ")}.`;
     } else {
       this.clearQuestion();

@@ -1,3 +1,4 @@
+import { effectiveAmendmentPolicy } from "@skillplane/shared-domain/publishing-rule";
 import type { Pool, PoolClient } from "pg";
 import {
   listDailyAutoPublicationCounts,
@@ -11,6 +12,8 @@ import { insertPrincipalAudit, type MutationAuditContext } from "./mutation-audi
 import type { Principal } from "./principal.js";
 import { SEMANTIC_BUMPS, type SemanticBump } from "./skill-versions.js";
 import { withDomainTransaction } from "./transactions.js";
+
+export { effectiveAmendmentPolicy } from "@skillplane/shared-domain/publishing-rule";
 
 export interface WorkspacePublishingRule {
   readonly credentialIds: readonly string[];
@@ -165,33 +168,6 @@ async function readRule(
     updatedAt: row.updated_at.toISOString(),
     updatedBy: row.updated_by,
   };
-}
-
-export function effectiveAmendmentPolicy(
-  policy: AmendmentPolicy,
-  rule: WorkspacePublishingRule | null,
-): AmendmentPolicy {
-  if (!rule || policy.mode === "review_required") return policy;
-  const rules = policy.rules
-    .filter((entry) => rule.credentialIds.includes(entry.credentialId))
-    .map((entry) => {
-      const maxBump =
-        SEMANTIC_BUMPS.indexOf(entry.maxBump) > SEMANTIC_BUMPS.indexOf(rule.maxBump)
-          ? rule.maxBump
-          : entry.maxBump;
-      const dailyLimit =
-        rule.dailyLimit === null
-          ? entry.dailyLimit
-          : Math.min(entry.dailyLimit ?? rule.dailyLimit, rule.dailyLimit);
-      return maxBump === entry.maxBump && dailyLimit === entry.dailyLimit
-        ? entry
-        : { ...entry, maxBump, dailyLimit };
-    });
-  if (rules.length === 0) return { mode: "review_required" };
-  return rules.length === policy.rules.length &&
-    rules.every((entry, i) => entry === policy.rules[i])
-    ? policy
-    : { mode: "trusted_auto_publish", rules };
 }
 
 export function isPolicyAboveRule(

@@ -165,7 +165,7 @@
   </div>
   {#snippet footer()}
     {@render actions()}
-    {#if page.questionReady}
+    {#if page.questionReady && !page.ruleConflict}
       <Button
         variant="primary"
         loading={page.busy}

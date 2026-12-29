@@ -284,6 +284,9 @@ importers:
       '@skillplane/datafn':
         specifier: workspace:*
         version: link:../packages/datafn
+      '@skillplane/shared-domain':
+        specifier: workspace:*
+        version: link:../packages/shared-domain
       '@skillplane/ui':
         specifier: workspace:*
         version: link:../packages/ui

@@ -10,6 +10,7 @@ import {
 import {
   REVIEW_REQUIRED,
   ageText,
+  allowedNow,
   capPolicy,
   dayStart,
   keyUseText,
@@ -330,7 +331,7 @@ it("lowers every above-page skill in sequence, keeps the shown policies and name
     .mockRejectedValueOnce(fault(409, "AMENDMENT_POLICY_CONFLICT"))
     .mockRejectedValueOnce(fault(503, "TEST_UNAVAILABLE"));
   const lowering = page.lower();
-  expect(api.putPolicy).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(api.putPolicy).toHaveBeenCalledTimes(1));
   finishFirst();
   await lowering;
   expect(
@@ -557,4 +558,96 @@ it("shows a skill-wide increase even when each key's effective limit stays the s
   page.draft.dailyLimit = "6";
   await page.save();
   expect(page.questionRows).toEqual([row]);
+});
+
+it("names every skill that gains room when the rule goes, also when only its total was capped", async () => {
+  const rule = { ...frame, credentialIds: [key.id, addedKey.id] };
+  const policy = uniformPolicy(rule);
+  const total = { ...skill("test-total", 20, 20), policy, effectivePolicy: policy };
+  const capped = skill("test-capped", 40, 20);
+  const same = skill("test-same", 2, 2);
+  const api = mockApi(rule);
+  api.getSkills.mockImplementation(async (view) =>
+    skillPage(view === "above" ? [capped] : [total, capped, same]),
+  );
+  const page = new Publishing(api, "owner");
+  await page.load();
+  await page.ask("remove");
+  expect(page.questionRows).toEqual([total, capped]);
+});
+
+it("lowers nothing more by a workspace rule that somebody changed meanwhile", async () => {
+  const rows = [skill("test-first", 40, 20), skill("test-second", 40, 20)];
+  const api = mockApi();
+  api.getSkills.mockImplementation(async (view) =>
+    skillPage(view === "above" ? rows : []),
+  );
+  const page = new Publishing(api, "owner");
+  await page.load();
+  await page.ask("lower");
+  api.putPolicy.mockImplementationOnce(async () => {
+    api.getRule.mockResolvedValue({
+      ...frame,
+      dailyLimit: 50,
+      updatedAt: "2026-12-29T08:02:00.000Z",
+    });
+  });
+  await page.lower();
+  expect(api.putPolicy).toHaveBeenCalledTimes(1);
+  expect(page.lowered).toEqual(["test-first"]);
+  expect(page.ruleConflict).toBe(true);
+  expect(page.error).toBe("Somebody else changed the workspace rule.");
+  await page.lower();
+  expect(api.putPolicy).toHaveBeenCalledTimes(1);
+  await page.load();
+  expect(page.question).toBeNull();
+  expect(page.rule?.dailyLimit).toBe(50);
+});
+
+it("counts the room of the keys that are left when another key published before them", () => {
+  const usage = (used: number, allowed: number | null, index = 0) => ({
+    index,
+    credentialId: key.id,
+    maxBump: "minor" as const,
+    used,
+    allowed,
+  });
+  const row = (
+    usedToday: number,
+    allowed: number | null,
+    ...rules: SkillUse["rules"]
+  ) => ({ ...skill("test-room", allowed, allowed, usedToday), rules });
+  expect(allowedNow(row(3, 3, usage(0, 3)), 20)).toBe(6);
+  expect(allowedNow(row(3, 3, usage(0, 3)), 4)).toBe(4);
+  expect(allowedNow(row(3, 3, usage(3, 3)), 20)).toBe(3);
+  expect(allowedNow(row(11, 5, usage(11, 5)), 20)).toBe(5);
+  expect(allowedNow(row(20, 20, usage(20, null)), 20)).toBe(20);
+  expect(allowedNow(row(3, 5, usage(3, 2), usage(3, 3, 1)), 20)).toBe(3);
+  expect(allowedNow(row(2, 10, usage(2, 5), usage(0, 5, 1)), 20)).toBe(10);
+  expect(allowedNow(row(38, null, usage(38, null)), null)).toBeNull();
+  expect(allowedNow(row(3, 0), 20)).toBe(0);
+});
+
+it("shows no reached limit while another key of the skill still has room", async () => {
+  const replaced = {
+    ...skill("test-replaced", 3, 3, 3),
+    rules: [
+      {
+        index: 0,
+        credentialId: key.id,
+        maxBump: "minor" as const,
+        used: 0,
+        allowed: 3,
+      },
+    ],
+  };
+  const api = mockApi();
+  api.getSkills.mockImplementation(async (view) =>
+    skillPage(view === "use" ? [replaced] : []),
+  );
+  const page = new Publishing(api, "owner");
+  await page.load();
+  const html = render(RulePage, { props: { page } }).body;
+  expect(html).not.toContain("Limit reached");
+  expect(html).toContain("3 of 6 today");
 });

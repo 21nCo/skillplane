@@ -1,8 +1,5 @@
-import type {
-  AmendmentPolicy,
-  SemanticBump,
-  TrustedAutoPublishRule,
-} from "$lib/skills/types.js";
+import { effectiveAmendmentPolicy as capPolicy } from "@skillplane/shared-domain/publishing-rule";
+import type { AmendmentPolicy, SemanticBump } from "$lib/skills/types.js";
 
 export interface AccessKey {
   readonly id: string;
@@ -93,25 +90,7 @@ export function canChangeRule(role: string): boolean {
   return role === "admin" || role === "owner";
 }
 
-function capRule(entry: TrustedAutoPublishRule, limit: WorkspaceLimit | null) {
-  if (!limit) return entry;
-  if (!limit.credentialIds.includes(entry.credentialId)) return null;
-  return {
-    ...entry,
-    maxBump: higherBump(entry.maxBump, limit.maxBump) ? limit.maxBump : entry.maxBump,
-    dailyLimit: higherLimit(entry.dailyLimit, limit.dailyLimit)
-      ? limit.dailyLimit
-      : entry.dailyLimit,
-  };
-}
-
-export function capPolicy(
-  policy: AmendmentPolicy,
-  limit: WorkspaceLimit,
-): AmendmentPolicy {
-  const rules = policyRules(policy).flatMap((entry) => capRule(entry, limit) ?? []);
-  return rules.length ? { mode: "trusted_auto_publish", rules } : REVIEW_REQUIRED;
-}
+export { capPolicy };
 
 /** Compares by content: the database returns the fields of a policy in its own order. */
 export function sameContent(left: unknown, right: unknown): boolean {
@@ -184,7 +163,9 @@ export function skillGains(skill: SkillUse, next: WorkspaceLimit | null): boolea
   const gains = written.some((entry) => {
     const before =
       remaining[0]?.credentialId === entry.credentialId ? remaining.shift() : undefined;
-    const after = capRule(entry, next);
+    const after = policyRules(
+      capPolicy({ mode: "trusted_auto_publish", rules: [entry] }, next),
+    ).at(0);
     return (
       after &&
       (!before ||
@@ -192,8 +173,10 @@ export function skillGains(skill: SkillUse, next: WorkspaceLimit | null): boolea
         higherLimit(after.dailyLimit, before.dailyLimit))
     );
   });
-  const nextPolicy = next ? capPolicy(skill.policy, next) : skill.policy;
-  return gains || higherLimit(totalLimit(nextPolicy, next), skill.allowedToday);
+  return (
+    gains ||
+    higherLimit(totalLimit(capPolicy(skill.policy, next), next), skill.allowedToday)
+  );
 }
 
 export const perDay = (limit: number | null) =>
@@ -205,6 +188,22 @@ export function ruleText(rule: RuleLimit): string {
 
 export const limitReached = (used: number, allowed: number | null) =>
   allowed !== null && allowed > 0 && used >= allowed;
+
+/**
+ * How many changes can publish today. The skill's count includes keys that were replaced since, so
+ * it can pass the limit of the keys that are left while these still have room.
+ */
+export function allowedNow(row: SkillUse, workspaceLimit: number | null) {
+  const { usedToday, allowedToday, rules } = row;
+  if (!allowedToday || !rules.length) return allowedToday;
+  const left = rules.reduce(
+    (sum, rule) => sum + Math.max(0, (rule.allowed ?? Infinity) - rule.used),
+    0,
+  );
+  const room = Math.min(left, (workspaceLimit ?? Infinity) - usedToday);
+  if (room <= 0) return Math.min(allowedToday, usedToday);
+  return usedToday < allowedToday ? allowedToday : usedToday + room;
+}
 
 export function useText(
   used: number,

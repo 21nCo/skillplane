@@ -19,6 +19,7 @@
     policyRules,
     policyText,
     ruleText,
+    allowedNow,
     limitReached,
     useText,
   } from "./model.js";
@@ -325,14 +326,15 @@
     </div>
     <ul class="pub-rows">
       {#each page.use.skills as row (row.skillId)}
-        {@const reached = limitReached(row.usedToday, row.allowedToday)}
+        {@const allowed = allowedNow(row, page.rule?.dailyLimit ?? null)}
+        {@const reached = limitReached(row.usedToday, allowed)}
         <li class="pub-row">
           <div>
             <strong><SkillLink slug={row.slug} name={row.name} /></strong>
             {#if reached}<Badge tone="warning">Limit reached</Badge>{/if}
           </div>
           <div class="pub-end" class:several={policyRules(row.policy).length > 1}>
-            <span class:full={reached}>{useText(row.usedToday, row.allowedToday)}</span>
+            <span class:full={reached}>{useText(row.usedToday, allowed)}</span>
             {#if policyRules(row.policy).length > 1}
               <ul class="key-uses">
                 {#each policyRules(row.policy) as entry, index (index)}
