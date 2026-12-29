@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { compile, parse } from "svelte/compiler";
 import ts from "typescript";
-// This suite also runs the generated-output and module checks in icons-complete.
-import { phosphorImports } from "./icons-packages.test.mjs";
+import { walkModuleReferences } from "./icons-complete.test.mjs";
+import "./icons-packages.test.mjs";
+
+// Use the compiler already installed by the docs workspace.
+const requireDocs = createRequire(new URL("../docs/package.json", import.meta.url));
+const requireFumadocs = createRequire(requireDocs.resolve("fumadocs-mdx"));
+const { compile: compileMdx } = await import(pathToFileURL(requireFumadocs.resolve("@mdx-js/mdx")));
+const { frontmatter } = await import(
+  pathToFileURL(requireDocs.resolve("fumadocs-core/content/md/frontmatter"))
+);
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ignoredDirectories = new Set([
@@ -26,20 +36,58 @@ function* repositoryFiles(directory = "") {
   }
 }
 
-test("no repository source imports phosphor-svelte", () => {
+async function phosphorImports(path, source) {
+  const specifiers = new Set();
+  function scan(code, scriptKind) {
+    walkModuleReferences(path, code, (specifier) => {
+      if (phosphorModule.test(specifier)) specifiers.add(specifier);
+    }, { includeTypes: true, scriptKind });
+  }
+
+  if (path.endsWith(".svelte")) {
+    const { instance, module } = parse(source, { filename: path, modern: true });
+    for (const script of [instance, module]) {
+      if (script) scan(source.slice(script.content.start, script.content.end), ts.ScriptKind.TS);
+    }
+    scan(compile(source, { filename: path }).js.code, ts.ScriptKind.JS);
+  } else if (path.endsWith(".mdx")) {
+    const compiled = await compileMdx({ path, value: frontmatter(source).content });
+    scan(String(compiled), ts.ScriptKind.JS);
+  } else {
+    scan(source);
+  }
+  return [...specifiers].map((specifier) => `${path}: ${specifier}`);
+}
+
+test("no repository source imports phosphor-svelte", async () => {
   const imports = [];
   for (const path of repositoryFiles()) {
-    if (!/\.(?:svelte|[cm]?[jt]sx?)$/u.test(path)) continue;
+    if (!/\.(?:mdx|svelte|[cm]?[jt]sx?)$/u.test(path)) continue;
     const source = readFileSync(join(root, path), "utf8");
-    if (path.endsWith(".svelte")) {
-      imports.push(...phosphorImports(path, source));
-    } else {
-      for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
-        if (phosphorModule.test(fileName)) imports.push(`${path}: ${fileName}`);
-      }
-    }
+    imports.push(...await phosphorImports(path, source));
   }
   assert.deepEqual(imports.sort(), []);
+});
+
+test("the adoption check covers literal loads and erased types", async () => {
+  for (const [path, source] of [
+    ["scripts/example.cjs", 'module["require"]("phosphor-svelte");'],
+    ["scripts/example.ts", 'import type { HorseIcon } from "phosphor-svelte";'],
+    ["scripts/example.ts", 'type Icons = typeof import("phosphor-svelte");'],
+    ["Example.svelte", '<script lang="ts">import type { HorseIcon } from "phosphor-svelte";</script>'],
+    ["Example.svelte", '<script>module["require"]("phosphor-svelte");</script>'],
+    ["Example.svelte", '{#await import("phosphor-svelte")}{/await}'],
+  ]) {
+    assert.deepEqual(await phosphorImports(path, source), [`${path}: phosphor-svelte`]);
+  }
+});
+
+test("the adoption check scans compiled MDX and ignores code examples", async () => {
+  const path = "docs/content/docs/example.mdx";
+  const example = '~~~js\nimport Icon from "phosphor-svelte";\n~~~';
+  const source = `---\ntitle: Example\n---\n\nimport Icon from "phosphor-svelte";\n\n${example}`;
+  assert.deepEqual(await phosphorImports(path, source), [`${path}: phosphor-svelte`]);
+  assert.deepEqual(await phosphorImports(path, example), []);
 });
 
 test("no workspace manifest, catalog, or lockfile depends on phosphor-svelte", () => {

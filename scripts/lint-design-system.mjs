@@ -13,7 +13,7 @@ const sourceExtensions = new Set([".css", ".svelte", ".ts"]);
 const rawColorPattern =
   /(?:^|[\s:(,])(?:#[\da-f]{3}(?:[\da-f]{3})?(?:[\da-f]{2})?|(?:rgb|hsl|oklch|lab|lch)\()/giu;
 const disallowedIconImportPattern =
-  /from\s+["'](?:lucide[^"']*|@heroicons[^"']*|react-icons[^"']*|@tabler\/icons[^"']*)["']/gu;
+  /from\s+["'](?:lucide[^"']*|@heroicons[^"']*|react-icons[^"']*|@tabler\/icons[^"']*|phosphor-svelte(?:\/[^"']*)?)["']/gu;
 const rawNamedColorPattern =
   /(?:^|[;{\s])(?:color|background|background-color|border-color):\s*(?:white|black)\b/giu;
 
@@ -66,13 +66,15 @@ function inspectContent(path, content, allowColors = false) {
 function selfTest() {
   const color = inspectContent("fixture.svelte", "<style>p { color: #fff; }</style>");
   const icon = inspectContent("fixture.ts", 'import { Search } from "lucide-svelte";');
+  const phosphor = inspectContent("fixture.svelte", 'import { HorseIcon } from "phosphor-svelte";');
   const approved = inspectContent(
     "fixture.svelte",
-    '<script>import { SearchIcon } from "phosphor-svelte";</script><p class="text-content">',
+    '<script>import Icon from "@skillplane/ui/icons/Icon.svelte";</script><p class="text-content">',
   );
   if (
     color[0]?.code !== "RAW_FEATURE_COLOR" ||
     icon[0]?.code !== "UNAPPROVED_ICON_IMPORT" ||
+    phosphor[0]?.code !== "UNAPPROVED_ICON_IMPORT" ||
     approved.length !== 0
   ) {
     throw new Error("DESIGN_SYSTEM_LINTER_SELF_TEST_FAILED");
@@ -118,6 +120,6 @@ process.stdout.write(
     roots,
     colorSource: allowedColorFile,
     brandSource: brandFolder,
-    iconLibrary: "phosphor-svelte",
+    iconLibrary: "IconFn (@skillplane/ui/icons)",
   })}\n`,
 );
