@@ -808,6 +808,12 @@ it("runs the folder workflow through the amend command with its options", async 
     "--checked",
     "Test CLI check",
   ];
+  for (const flag of ["--dry-run", "--onto-latest"]) {
+    await expect(main([...args, "--", flag])).rejects.toMatchObject({
+      code: "ARGUMENT_INVALID",
+    });
+    expect(f.calls).toEqual([]);
+  }
   await main([...args, "--dry-run"]);
   expect(f.requests).toEqual([]);
   await main(args);
@@ -825,6 +831,58 @@ it("runs the folder workflow through the amend command with its options", async 
   expect(log.mock.calls.flat()).toContain("Waiting for review: daily_limit_reached");
 });
 
+it.each(["published", "signed-out"] as const)(
+  "refuses extra amend FILE arguments before any HTTP request (%s)",
+  async (mode) => {
+    const f = fixture(mode);
+    const { main } = await import("./cli.js");
+    f.write(
+      "skillplane.json",
+      JSON.stringify({ formatVersion: 1, primary: workspace }),
+    );
+    f.write(
+      "request.json",
+      JSON.stringify({
+        skillId: f.note.skillId,
+        baseVersionId: f.note.versionId,
+        idempotencyKey: "test-amend-file",
+        proposedBump: "patch",
+        changes: [],
+        learning: { summary: "Test file amendment" },
+      }),
+    );
+    const connect = vi
+      .spyOn(Runtime.prototype, "provider")
+      .mockReturnValue(f.provider());
+    const fetch = vi.fn(globalThis.fetch);
+    vi.stubGlobal("fetch", fetch);
+    onTestFinished(() => connect.mockRestore());
+    const args = [
+      "--home",
+      f.file("state"),
+      "--project",
+      f.dir,
+      "--agent",
+      "test-agent",
+      "amend",
+      f.file("request.json"),
+    ];
+    for (const extra of [
+      ["--dry-run"],
+      ["--why", "test"],
+      ["extra"],
+      ["--", "--dry-run"],
+    ]) {
+      await expect(main([...args, ...extra])).rejects.toMatchObject({
+        code: "ARGUMENT_INVALID",
+        message: expect.stringContaining("amend FILE accepts one file"),
+      });
+    }
+    expect(connect).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
 it("does not send during dry run, including with a saved request", async () => {
   const f = fixture("lost");
   f.write("references/change.txt", "test-edit");
@@ -839,6 +897,24 @@ it("does not send during dry run, including with a saved request", async () => {
   expect(f.calls).toEqual(calls);
   expect(readFileSync(f.pending, "utf8")).toBe(saved);
   expect(f.readNote()).toEqual(f.note);
+});
+
+it("refuses an oversized amendment before saving or submitting and accepts a smaller retry", async () => {
+  const f = fixture();
+  const bytes = Buffer.alloc(1024 * 1024, 255);
+  for (const name of ["one", "two", "three"]) f.write(`assets/${name}.bin`, bytes);
+  await expect(f.run()).rejects.toMatchObject({
+    code: "AMEND_REQUEST_TOO_LARGE",
+    message: expect.stringMatching(
+      /request is \d+ bytes and the server limit is 4194304 bytes/u,
+    ),
+  });
+  expect(f.requests).toEqual([]);
+  expect(existsSync(f.pending)).toBe(false);
+  f.write("assets/three.bin", bytes.subarray(0, 1024));
+  await f.run();
+  expect(f.requests[0]?.changes).toHaveLength(3);
+  expect(existsSync(f.pending)).toBe(false);
 });
 
 it("advances the note from the exact published manifest for two consecutive edits", async () => {

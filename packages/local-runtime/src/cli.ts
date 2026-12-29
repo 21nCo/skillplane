@@ -438,10 +438,15 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         break;
       case "amend": {
         const path = rest[0];
+        if (operands[1]?.startsWith("--"))
+          throw new RuntimeError("ARGUMENT_INVALID", "Put the amend path first.");
         if (isAmendDirectory(path)) {
+          const folderOptions = operands.slice(2);
+          if (rest.length - 1 !== folderOptions.length)
+            throw new RuntimeError("ARGUMENT_INVALID", "amend DIR takes one operand.");
           const workspace = runtime.project(project).primary;
           await amendSkillFolder({
-            ...amendFolderArguments(rest.slice(1)),
+            ...amendFolderArguments(folderOptions),
             dir: path,
             workspace,
             connect: () => runtime.provider(workspace, agent),
@@ -449,6 +454,11 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           });
           return;
         }
+        if (rest.length > 1)
+          throw new RuntimeError(
+            "ARGUMENT_INVALID",
+            "amend FILE accepts one file and supports no folder options, including --dry-run.",
+          );
         result = await runtime.amend(
           runtime.project(project),
           json(required(0)) as AmendRequest,

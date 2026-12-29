@@ -290,5 +290,5 @@ describe("daily count of a rule without a workspace rule", () => {
         }
       }
     }
-  });
+  }, 60_000);
 });

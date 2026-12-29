@@ -46,6 +46,8 @@ export const AMEND_KEY_HELP =
   "Use a Skillplane access key with skills:amend and add it with skillplane profile add ALIAS ENDPOINT ACCOUNT.";
 const generatedPaths = new Set(["skill.json", "skill.lock.json"]);
 const tempName = /^\.skillplane-write-[a-f0-9-]{36}$/u;
+// Default HTTP request body limit in the server's @mcpfn/core transport.
+const MCP_REQUEST_LIMIT_BYTES = 4 * 1024 * 1024;
 
 export class AmendFolderError extends RuntimeError {
   constructor(
@@ -711,6 +713,19 @@ export async function amendSkillFolder(options: AmendFolderOptions): Promise<voi
         `Invalid amendment fields: ${fields.join(", ")}.`,
       );
     }
+    const size = Buffer.byteLength(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1, // The fresh MCP client initializes with request 0.
+        method: "tools/call",
+        params: { name: "skill_amend", arguments: parsed.data },
+      }),
+    );
+    if (size > MCP_REQUEST_LIMIT_BYTES)
+      throw new AmendFolderError(
+        "AMEND_REQUEST_TOO_LARGE",
+        `The amendment request is ${String(size)} bytes and the server limit is ${String(MCP_REQUEST_LIMIT_BYTES)} bytes (4 MiB). Split the changes and try again.`,
+      );
     if (options.dryRun) {
       report(
         `Dry run for ${current.version.id}:\n${changes
