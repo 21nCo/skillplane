@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parsers as htmlParsers } from "prettier/plugins/html";
@@ -19,23 +21,16 @@ const { frontmatter } = await import(
 );
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const ignoredDirectories = new Set([
-  ".git", ".next", ".open-next", ".output", ".pnpm-store", ".source", ".svelte-kit",
-  ".turbo", ".vercel", ".wrangler", "blob-report", "build", "coverage", "dist",
-  "dist-worker", "node_modules", "playwright-report", "test-results",
-]);
 const phosphorModule = /^phosphor-svelte(?:\/|$)/u;
 
-function* repositoryFiles(directory = "") {
-  for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory() && !ignoredDirectories.has(entry.name)) {
-      if (!entry.name.startsWith("dist-topology-")) yield* repositoryFiles(path);
-    } else if (entry.isFile()) {
-      yield path;
-    }
-  }
+function gitFiles(...flags) {
+  return execFileSync("git", ["ls-files", "-z", ...flags], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter((path) => path && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile());
 }
+
+const trackedFiles = new Set(gitFiles("--cached"));
+const repositoryFiles = new Set([...trackedFiles, ...gitFiles("--others", "--exclude-standard")]);
 
 function* htmlModuleScripts(node) {
   if (node.name === "script") {
@@ -72,7 +67,7 @@ function scanJSDocImports(path, source, scriptKind, onReference) {
   visit(file);
 }
 
-async function phosphorImports(path, source) {
+async function phosphorImports(path, source, { allowIncompleteMdx = false } = {}) {
   const specifiers = new Set();
   function addPhosphorSpecifier(specifier) {
     if (phosphorModule.test(specifier)) specifiers.add(specifier);
@@ -89,14 +84,32 @@ async function phosphorImports(path, source) {
     }
     scan(compile(source, { filename: path }).js.code, ts.ScriptKind.JS);
   } else if (path.endsWith(".mdx")) {
-    const compiled = await compileMdx({ path, value: frontmatter(source).content });
+    let compiled;
+    try {
+      compiled = await compileMdx({ path, value: frontmatter(source).content });
+    } catch (error) {
+      if (
+        allowIncompleteMdx &&
+        (error?.constructor?.name === "VFileMessage" || error?.name === "YAMLParseError")
+      ) {
+        return [];
+      }
+      throw error;
+    }
     scan(String(compiled), ts.ScriptKind.JS);
   } else if (path.endsWith(".html")) {
     const document = await htmlParsers.html.parse(source, { parser: "html" });
     for (const script of htmlModuleScripts(document)) {
       const src = script.attrs.find(({ name }) => name === "src");
       if (src) {
-        addPhosphorSpecifier(src.value?.trim());
+        const specifier = src.value?.trim().split(/[?#]/u, 1)[0];
+        if (phosphorModule.test(specifier)) {
+          // Vite resolves a matching file beside the HTML before trying the package.
+          const localFile = resolve(root, dirname(path), specifier);
+          if (!statSync(localFile, { throwIfNoEntry: false })?.isFile()) {
+            addPhosphorSpecifier(specifier);
+          }
+        }
       } else {
         scan(script.children.map(({ value }) => value).join(""), ts.ScriptKind.JS);
       }
@@ -109,10 +122,10 @@ async function phosphorImports(path, source) {
 
 test("no repository source imports phosphor-svelte", async () => {
   const imports = [];
-  for (const path of repositoryFiles()) {
+  for (const path of repositoryFiles) {
     if (!/\.(?:html|mdx|svelte|[cm]?[jt]sx?)$/u.test(path)) continue;
     const source = readFileSync(join(root, path), "utf8");
-    imports.push(...await phosphorImports(path, source));
+    imports.push(...await phosphorImports(path, source, { allowIncompleteMdx: !trackedFiles.has(path) }));
   }
   assert.deepEqual(imports.sort(), []);
 });
@@ -138,6 +151,20 @@ test("the adoption check scans compiled MDX and ignores code examples", async ()
   assert.deepEqual(await phosphorImports(path, example), []);
 });
 
+test("unfinished MDX drafts are tolerated until staged", async () => {
+  const path = "docs/content/docs/draft.mdx";
+  const options = { allowIncompleteMdx: true };
+  await assert.rejects(phosphorImports(path, "<Unfinished"), { source: "micromark-extension-mdx-jsx" });
+  assert.deepEqual(await phosphorImports(path, "<Unfinished", options), []);
+  const malformedFrontmatter = "---\ntitle: [\n---\n";
+  await assert.rejects(phosphorImports(path, malformedFrontmatter), { name: "YAMLParseError" });
+  assert.deepEqual(await phosphorImports(path, malformedFrontmatter, options), []);
+  assert.deepEqual(
+    await phosphorImports(path, 'import Icon from "phosphor-svelte";', options),
+    [`${path}: phosphor-svelte`],
+  );
+});
+
 test("the adoption check scans HTML module scripts and ignores comments and data scripts", async () => {
   const path = "packages/ui/example.html";
   const inline = '<SCRIPT TYPE=module>import Icon from "phosphor-svelte";</SCRIPT>';
@@ -147,6 +174,18 @@ test("the adoption check scans HTML module scripts and ignores comments and data
   assert.deepEqual(await phosphorImports(path, inline), [`${path}: phosphor-svelte`]);
   assert.deepEqual(await phosphorImports(path, external), [`${path}: phosphor-svelte`]);
   assert.deepEqual(await phosphorImports(path, examples), []);
+});
+
+test("an HTML module URL can refer to a local script with the retired package's name", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "skillplane-icon-adoption-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, "phosphor-svelte"));
+  writeFileSync(join(directory, "phosphor-svelte", "demo.js"), "export default 1;");
+  const path = join(directory, "index.html");
+  const local = '<script type="module" src="phosphor-svelte/demo.js?v=1"></script>';
+  const missing = '<script type="module" src="phosphor-svelte/missing.js"></script>';
+  assert.deepEqual(await phosphorImports(path, local), []);
+  assert.deepEqual(await phosphorImports(path, missing), [`${path}: phosphor-svelte/missing.js`]);
 });
 
 test("the adoption check scans JSDoc type imports and ignores prose examples", async () => {
@@ -159,13 +198,31 @@ test("the adoption check scans JSDoc type imports and ignores prose examples", a
   assert.deepEqual(await phosphorImports(path, example), []);
 });
 
+function hasPhosphorDependency(manifest) {
+  const sections = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+  return sections.some((section) =>
+    Object.entries(manifest[section] ?? {}).some(([name, specifier]) =>
+      name === "phosphor-svelte" || /^npm:phosphor-svelte(?:@|$)/u.test(specifier),
+    ),
+  ) || [manifest.bundleDependencies, manifest.bundledDependencies].some((names) =>
+    Array.isArray(names) && names.includes("phosphor-svelte"),
+  );
+}
+
+test("the manifest check reads dependencies and ignores descriptive text", () => {
+  assert.equal(hasPhosphorDependency({ description: "Moved off phosphor-svelte" }), false);
+  assert.equal(hasPhosphorDependency({ optionalDependencies: { "phosphor-svelte": "catalog:" } }), true);
+  assert.equal(hasPhosphorDependency({ dependencies: { icons: "npm:phosphor-svelte@3.1.0" } }), true);
+  assert.equal(hasPhosphorDependency({ bundledDependencies: ["phosphor-svelte"] }), true);
+});
+
 test("no workspace manifest, catalog, or lockfile depends on phosphor-svelte", () => {
-  const metadata = [...repositoryFiles()].filter((path) =>
-    /(?:^|\/)package\.json$/u.test(path),
+  const dependencies = [...repositoryFiles].filter((path) =>
+    /(?:^|\/)package\.json$/u.test(path) &&
+    hasPhosphorDependency(JSON.parse(readFileSync(join(root, path), "utf8"))),
   );
-  metadata.push("pnpm-workspace.yaml", "pnpm-lock.yaml");
-  const dependencies = metadata.filter((path) =>
-    /\bphosphor-svelte\b/u.test(readFileSync(join(root, path), "utf8")),
-  );
+  for (const path of ["pnpm-workspace.yaml", "pnpm-lock.yaml"]) {
+    if (/\bphosphor-svelte\b/u.test(readFileSync(join(root, path), "utf8"))) dependencies.push(path);
+  }
   assert.deepEqual(dependencies.sort(), []);
 });

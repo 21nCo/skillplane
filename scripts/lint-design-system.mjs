@@ -3,6 +3,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "svelte/compiler";
+import ts from "typescript";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const roots = ["app/src", "packages/ui/src"];
@@ -13,7 +15,8 @@ const sourceExtensions = new Set([".css", ".svelte", ".ts"]);
 const rawColorPattern =
   /(?:^|[\s:(,])(?:#[\da-f]{3}(?:[\da-f]{3})?(?:[\da-f]{2})?|(?:rgb|hsl|oklch|lab|lch)\()/giu;
 const disallowedIconImportPattern =
-  /from\s+["'](?:lucide[^"']*|@heroicons[^"']*|react-icons[^"']*|@tabler\/icons[^"']*|phosphor-svelte(?:\/[^"']*)?)["']/gu;
+  /from\s+["'](?:lucide[^"']*|@heroicons[^"']*|react-icons[^"']*|@tabler\/icons[^"']*)["']/gu;
+const retiredIconModule = /^phosphor-svelte(?:\/|$)/u;
 const rawNamedColorPattern =
   /(?:^|[;{\s])(?:color|background|background-color|border-color):\s*(?:white|black)\b/giu;
 
@@ -30,6 +33,46 @@ async function walk(path) {
 
 function lineFor(content, index) {
   return content.slice(0, index).split("\n").length;
+}
+
+function retiredIconImports(path, content) {
+  const extension = extname(path);
+  // Quoted module specifiers can also spell the package name with escapes.
+  if (![".svelte", ".ts"].includes(extension) || !/phosphor-svelte|\\/u.test(content)) return [];
+
+  let scripts = [{ start: 0, end: content.length }];
+  if (extension === ".svelte") {
+    const { instance, module } = parse(content, { filename: path, modern: true });
+    scripts = [instance?.content, module?.content].filter(Boolean);
+  }
+
+  const findings = [];
+  for (const { start, end } of scripts) {
+    const source = ts.createSourceFile(path, content.slice(start, end), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    function visit(node) {
+      let specifier;
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        specifier = node.moduleSpecifier;
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+        specifier = node.moduleReference.expression;
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+        specifier = node.argument.literal;
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        specifier = node.arguments[0];
+      }
+      if (specifier && ts.isStringLiteralLike(specifier) && retiredIconModule.test(specifier.text)) {
+        findings.push({
+          code: "UNAPPROVED_ICON_IMPORT",
+          path,
+          line: lineFor(content, start + specifier.getStart(source)),
+          value: specifier.getText(source),
+        });
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  }
+  return findings;
 }
 
 function inspectContent(path, content, allowColors = false) {
@@ -60,13 +103,20 @@ function inspectContent(path, content, allowColors = false) {
       value: match[0],
     });
   }
-  return findings;
+  return findings.concat(retiredIconImports(path, content));
 }
 
 function selfTest() {
   const color = inspectContent("fixture.svelte", "<style>p { color: #fff; }</style>");
   const icon = inspectContent("fixture.ts", 'import { Search } from "lucide-svelte";');
-  const phosphor = inspectContent("fixture.svelte", 'import { HorseIcon } from "phosphor-svelte";');
+  const phosphor = inspectContent(
+    "fixture.svelte",
+    '<script>import { HorseIcon } from "phosphor-svelte";</script>',
+  );
+  const migrationComment = inspectContent(
+    "fixture.svelte",
+    '<!-- import Icon from "phosphor-svelte"; --><script>// import Icon from "phosphor-svelte";\n</script>',
+  );
   const approved = inspectContent(
     "fixture.svelte",
     '<script>import Icon from "@skillplane/ui/icons/Icon.svelte";</script><p class="text-content">',
@@ -75,6 +125,7 @@ function selfTest() {
     color[0]?.code !== "RAW_FEATURE_COLOR" ||
     icon[0]?.code !== "UNAPPROVED_ICON_IMPORT" ||
     phosphor[0]?.code !== "UNAPPROVED_ICON_IMPORT" ||
+    migrationComment.length !== 0 ||
     approved.length !== 0
   ) {
     throw new Error("DESIGN_SYSTEM_LINTER_SELF_TEST_FAILED");
