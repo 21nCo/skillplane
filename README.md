@@ -336,9 +336,10 @@ The sender can withdraw a pending change with `skill_candidate_withdraw`.
 Publishing a new version closes waiting changes whose published base it supersedes.
 
 Signed-in workspace members can use
-`GET /api/v1/workspaces/:workspaceId/waiting-changes` and
-`POST /api/v1/workspaces/:workspaceId/waiting-changes/:reviewId/withdraw`.
-Send a `reason` in the withdrawal body and an `Idempotency-Key` header.
+`GET /api/v1/workspaces/:workspaceId/waiting-changes` to list visible reviews.
+The original sender can use
+`POST /api/v1/workspaces/:workspaceId/waiting-changes/:reviewId/withdraw`
+with `skills:amend`, a `reason` in the body, and an `Idempotency-Key` header.
 
 An access key with `skills:policy` may use `skill_amendment_policy_update` inside
 the workspace rule. The first version of a new skill is published at once and is outside the rule.
