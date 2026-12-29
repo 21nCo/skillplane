@@ -23,6 +23,7 @@ import {
   type WaitingChange,
 } from "../../src/lib/publishing/model.js";
 import { Publishing } from "../../src/lib/publishing/publishing.svelte.js";
+import Questions from "../../src/lib/publishing/Questions.svelte";
 import RulePage from "../../src/lib/publishing/RulePage.svelte";
 import Sentence from "../../src/lib/publishing/Sentence.svelte";
 import WaitingRows from "../../src/lib/publishing/WaitingRows.svelte";
@@ -612,6 +613,27 @@ it("names every skill that gains room when the rule goes, also when only its tot
   await page.ask("remove");
   expect(page.questionRows).toEqual([total, capped]);
 });
+
+it.each([
+  [["Release notes"], "Release notes"],
+  [["Release notes", "SQL review"], "Release notes and SQL review"],
+  [
+    ["Release notes", "Meeting summary", "SQL review"],
+    "Release notes, Meeting summary and SQL review",
+  ],
+])(
+  "names %j as a list in the question about removing the rule",
+  async (names, text) => {
+    const rows = names.map((name) => skill(name, 40, 20));
+    const api = mockApi();
+    api.getSkills.mockResolvedValue(skillPage(rows));
+    const page = new Publishing(api, "owner");
+    await page.load();
+    await page.ask("remove");
+    const html = render(Questions, { props: { page } }).body.replace(/\s+/g, " ");
+    expect(html).toContain(`${text} would then be allowed more than now.`);
+  },
+);
 
 it("lowers nothing more by a workspace rule that somebody changed meanwhile", async () => {
   const rows = [skill("test-first", 40, 20), skill("test-second", 40, 20)];

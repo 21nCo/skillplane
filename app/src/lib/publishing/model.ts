@@ -229,11 +229,14 @@ export function keyName(id: string, keys: readonly AccessKey[]): string {
   return `‘${key.name}’${ended}`;
 }
 
+export function joinNames(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
 export function keyNames(ids: readonly string[], keys: readonly AccessKey[]): string {
-  const named = ids.map((id) => keyName(id, keys));
-  return named.length < 2
-    ? (named[0] ?? "")
-    : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
+  return joinNames(ids.map((id) => keyName(id, keys)));
 }
 
 export function policyText(

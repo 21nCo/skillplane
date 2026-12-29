@@ -1,6 +1,13 @@
 <script lang="ts">
   import { Button, Dialog } from "@skillplane/ui";
-  import { capPolicy, perDay, policyRules, policyText, totalLimit } from "./model.js";
+  import {
+    capPolicy,
+    joinNames,
+    perDay,
+    policyRules,
+    policyText,
+    totalLimit,
+  } from "./model.js";
   import LeftAlone from "./LeftAlone.svelte";
   import type { Publishing } from "./publishing.svelte.js";
 
@@ -192,8 +199,8 @@
     <p>
       Each skill’s own rule counts again, without a limit from the workspace.
       {#if page.questionRows.length > 0}
-        {page.questionRows.map((row) => row.name).join(" and ")} would then be allowed more
-        than now.
+        {joinNames(page.questionRows.map((row) => row.name))} would then be allowed more than
+        now.
       {/if}
     </p>
   </div>
