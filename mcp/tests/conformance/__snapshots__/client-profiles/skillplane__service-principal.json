@@ -5,11 +5,11 @@
     "id": "skillplane/service-principal",
     "version": "1"
   },
-  "catalogHash": "3d8fb12c6a12cc88ce7f5259bd8cacea7a02f67f9cc41da5492806055d294cf3",
+  "catalogHash": "b43c437e85af4ca28bff7d72dabf4a7308fccd3aa0d587a81bca87cfee258551",
   "tools": [
     {
       "name": "context_archive",
-      "hash": "7eb54a9c6d8763fa45050d5a126cee058251ed363156e883a7054e4934177d7f",
+      "hash": "ea99bd63b6b706fa11fc24bc9aa23777e47e5f1250e8ac7451cfe10888b6e066",
       "inputProperties": [
         "skill",
         "context",
@@ -28,7 +28,7 @@
     },
     {
       "name": "context_create",
-      "hash": "b8610b9b54bf8c00b2457d12ea7e1d97e8cee91fc15b6125c74a884ceda41466",
+      "hash": "792fbf58d254f8948eb5c88311867d57a6e63d50d2cb03b36dccb3cbe665784b",
       "inputProperties": [
         "skill",
         "slug",
@@ -55,7 +55,7 @@
     },
     {
       "name": "context_get",
-      "hash": "d14fe5ec4a5c7fa959bd13b25f50301e0a7270924244c262a31a299b212a9bf4",
+      "hash": "9c29f669981f56f22a23c12f5c14b3c2238a2f48cab91119c7602755e62155c8",
       "inputProperties": [
         "skill",
         "context",
@@ -72,7 +72,7 @@
     },
     {
       "name": "context_knowledge_history",
-      "hash": "4f82ad4be21b4727c14b2d6c75f9bd04c157c97cff0f00eae9dae3bad2145820",
+      "hash": "549a99a9dccd75fed9aa6aa4d141dab0fd18a9046a7de3196013738385351a23",
       "inputProperties": [
         "skill",
         "context",
@@ -89,7 +89,7 @@
     },
     {
       "name": "context_knowledge_update",
-      "hash": "1f2b558dd002bd72af5917ee1ba49d12ca22c6340867edcb63c3f85b7ff9c852",
+      "hash": "911be2691bf70e80d1926243af995a1c1c8ac068c3fd29b5c0899558abcd925c",
       "inputProperties": [
         "skill",
         "context",
@@ -111,7 +111,7 @@
     },
     {
       "name": "context_note_upsert",
-      "hash": "708c794f81d06c8abd6172505ee4a8918f18d8de3f1bbedbd0e46296c22b198a",
+      "hash": "a0ac745fb3709ab04db04d5121444432085d2b687ec05fca9a88a2ada2fe3526",
       "inputProperties": [
         "skill",
         "context",
@@ -135,7 +135,7 @@
     },
     {
       "name": "context_notes_list",
-      "hash": "962fccf05535d63cb48ef7a5bf58850fd07068e69781b5be79703094273131fa",
+      "hash": "7b406763879975ee983916d91c3e56334363cea33ff8c7e2ef6279e64b3b970c",
       "inputProperties": [
         "skill",
         "context",
@@ -153,7 +153,7 @@
     },
     {
       "name": "context_restore",
-      "hash": "5b4dd8278a174969eda2c9edc0525fb95276ee680ff400b854ee207fef5a5420",
+      "hash": "0020afa47f6a01f631f9a7079051b4359d58de48ef14596259b30e44006c0760",
       "inputProperties": [
         "skill",
         "context",
@@ -172,7 +172,7 @@
     },
     {
       "name": "context_update",
-      "hash": "7441fdcb0fcf490e4320fbb43af45a7612610f176065911c53223a77e21c5ffb",
+      "hash": "9dfe279875d7f01ea4782138a7cd712c18fabaf5bcc4aec209318171f4226826",
       "inputProperties": [
         "skill",
         "context",
@@ -193,7 +193,7 @@
     },
     {
       "name": "contexts_list",
-      "hash": "c59fd357f6b5ace9b5c5101a82c5d862c6275382de3f0d177847384dcd567e06",
+      "hash": "0e50aaec4f85774dd44f5d3d7f0f21acf21ca321cd6af5c0e6d952fe34842a93",
       "inputProperties": [
         "skill",
         "state",
@@ -209,7 +209,7 @@
     },
     {
       "name": "skill_amend",
-      "hash": "a351c7258532279901f3ac48be80f32cc3b9be73bcbbff18e431e5efbb98bef2",
+      "hash": "8f688db07840b8b414d81fca9b58398d1225c8421edd60a7af6bfea712cf77fe",
       "inputProperties": [
         "skillId",
         "baseVersionId",
@@ -232,7 +232,7 @@
     },
     {
       "name": "skill_amendment_policy_get",
-      "hash": "19dd6e1e319b77b0663589d0f78db77c0d696bc8e1aeddd07da7ca76fd27269a",
+      "hash": "a54a4a06d5bee00e48aab3814d6950203ebfef360a4615d19be4e6104406028d",
       "inputProperties": [
         "skill",
         "includeEffective",
@@ -246,7 +246,7 @@
     },
     {
       "name": "skill_amendment_policy_update",
-      "hash": "f03565b3e32d15d39f07fd750d6a58d9428f010c645abd8a456ea21e8a72116c",
+      "hash": "78725ad036f31e70d6bccdab86b922d6a514bb7cdf53c3a91f5afad1f662fed0",
       "inputProperties": [
         "skill",
         "policy",
@@ -266,7 +266,7 @@
     },
     {
       "name": "skill_archive",
-      "hash": "d1918701102685228d73386ed91df04fd398730a693849723218897d198aac90",
+      "hash": "f1bc466f35bf48a33c9e0a08d639808a3513a0da401edfd2941760fe3d9ac166",
       "inputProperties": [
         "skill",
         "expectedUpdatedAt",
@@ -283,7 +283,7 @@
     },
     {
       "name": "skill_asset_retrieve",
-      "hash": "fe35dbb3964522a141c478460ca1fc9fd886c66a3070bdb5beacdd66504d18c9",
+      "hash": "82bb3a92e8fdccb4fb65cc3bfb39d3add1062291d03754ba8947e3b2b5097bc6",
       "inputProperties": [
         "skill",
         "version",
@@ -301,7 +301,7 @@
     },
     {
       "name": "skill_candidate_approve",
-      "hash": "56a8d43bef330a362c0ab8a6d024b539625393d5b4469ca8e10b1809512a60f3",
+      "hash": "94f89282f850736cfd13b1fa4783f286a1210839ba1dab1d743daa61ed55118c",
       "inputProperties": [
         "skill",
         "reviewId",
@@ -322,7 +322,7 @@
     },
     {
       "name": "skill_candidate_reject",
-      "hash": "61c82d42938349df8c01d19cd188449ee4bfbd9192250d3ee6353269457bd86f",
+      "hash": "c2b4f9f4ff96ff4d09bc99997fd91e3c579581cb1bc75cc15a534f6fbcaad3a6",
       "inputProperties": [
         "skill",
         "reviewId",
@@ -343,7 +343,7 @@
     },
     {
       "name": "skill_candidate_withdraw",
-      "hash": "fbd348d9a4b202bb246e3277c0df29c955202a55fa9e0ba2dbd44f6866c1ae66",
+      "hash": "4ca8e1db43dccfb2a5fb10e00cef7deb88f5f0c66b38130d16a5303f2a74abde",
       "inputProperties": [
         "skill",
         "reviewId",
@@ -362,7 +362,7 @@
     },
     {
       "name": "skill_candidates_list",
-      "hash": "025c90467762004fbd945eadab3644d498057bb52fc70bfe36c7de0780daeafb",
+      "hash": "5878e8fc75b94c02edde27636b4b2aec81022105cd4782f4ca7aac1d000f5d63",
       "inputProperties": [
         "skill",
         "status",
@@ -378,7 +378,7 @@
     },
     {
       "name": "skill_candidates_waiting",
-      "hash": "36b20ca8b6a2618c7810a39e67d7d42794c9c4cac60b406d5b140177cbbf5c6a",
+      "hash": "a706057a4bbbf05853fbed0ea57bb028292cf5d5fabfcfcaa3419faea63d0fd2",
       "inputProperties": [
         "workspaceId",
         "limit",
@@ -418,7 +418,7 @@
     },
     {
       "name": "skill_create",
-      "hash": "193fbdaeb9d0923441b4bb94ca544ca1b6c5630c10d9b39a8d604206841e0e52",
+      "hash": "3a04afb0a152b712ff806986cc2e812ec6180f82b83d3b68554bf99bacde73fe",
       "inputProperties": [
         "workspace",
         "kind",
@@ -502,7 +502,7 @@
     },
     {
       "name": "skill_resolve",
-      "hash": "34f86bf7381f3d3012b3feb6eeffc31c9c71d3ccbd7b243def80c5e1fcafb57a",
+      "hash": "5758eb3b364e8f3644de16c1e0a18b7918f6feec233da5ab695602b14ee93a6c",
       "inputProperties": [
         "skill",
         "version",
@@ -518,7 +518,7 @@
     },
     {
       "name": "skill_restore",
-      "hash": "249d09dea270bc547ddfa81dd0b52a95dbee6e42618afed7fe5fa3585fe8db9c",
+      "hash": "4cc085886c0dd18096a4c4531a94639b1345965a237e0045c3a84dede504a45a",
       "inputProperties": [
         "skill",
         "expectedUpdatedAt",
@@ -535,7 +535,7 @@
     },
     {
       "name": "skill_retrieve",
-      "hash": "2b66d3b0a076164167aaa44948b7e96c3bb81aca3415ebe727e381819768b5c0",
+      "hash": "7f1795512dc2434c8510534f096ea799f0fa078e654e31ff727a6f705f158695",
       "inputProperties": [
         "skill",
         "version",
@@ -550,7 +550,7 @@
     },
     {
       "name": "skill_usage_report",
-      "hash": "700fe6ce29f960b5fecd16e0da8e2ebcf17861968d1180323ea6b671b8068751",
+      "hash": "7034149d63b535b39902b0a056da2f6b7d32fb4096e18cfcf785672889b8b58c",
       "inputProperties": [
         "skill",
         "versionId",
@@ -586,7 +586,7 @@
     },
     {
       "name": "skill_verification_plan_get",
-      "hash": "ea2fbffec74750df4d8de1cdf2c405b9cc4d6a9633a0e4122933605a7c465737",
+      "hash": "45105e1bf5d191d9382702849e3ba2f7f3b60f7b146c54e670283e6d922d1f62",
       "inputProperties": [
         "skill",
         "version",
@@ -701,7 +701,7 @@
     },
     {
       "name": "skill_versions_list",
-      "hash": "7261ffa4ea1f820407496e869298e57c6b14af064233974ca5d0b3a3fed4b852",
+      "hash": "b11846ca401bc5998e48e936d20f875c7c883114bf7616034cf6299b048f4aad",
       "inputProperties": [
         "skill",
         "states",
@@ -717,7 +717,7 @@
     },
     {
       "name": "skill_visibility_update",
-      "hash": "2f76dd85692211bef2b721fb901a9f01504ebc14542275daf54001ec6396da20",
+      "hash": "a079fd75ef65564c6e72586ce3f599b190ad5dd6df6385533f1584effd8ea24b",
       "inputProperties": [
         "skill",
         "visibility",
@@ -736,7 +736,7 @@
     },
     {
       "name": "skills_list",
-      "hash": "136764060925d7fe27766fd3c18c3ec062663e9a80248ce6598d6d6eac2aac27",
+      "hash": "f978a136bb046f98612acb651d26f380743b106284f403f68c0bdedd5c6637f7",
       "inputProperties": [
         "workspace",
         "visibility",
@@ -774,7 +774,7 @@
     },
     {
       "name": "workspaces_list",
-      "hash": "32e9fbec2da2005b5e3d1b7fb6ed9d4e7c05c7d86615afbc3ab0257c6b08279d",
+      "hash": "a89895a56d6317eb4671b02c6ec6720fdea7a646fcb38e9823a6b26e134cf827",
       "inputProperties": [
         "cursor",
         "limit",
@@ -786,5 +786,5 @@
       "outputSchema": true
     }
   ],
-  "catalogBytes": 219021
+  "catalogBytes": 218404
 }
