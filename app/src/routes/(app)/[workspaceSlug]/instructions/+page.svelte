@@ -8,12 +8,7 @@
   import { listSkills } from "$lib/skills/api.js";
   import type { Skill, SkillArchiveFilter } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArchiveIcon,
-    MagnifyingGlassIcon,
-    PlusIcon,
-    ScrollIcon,
-  } from "phosphor-svelte";
+  import { Icon } from "@skillplane/ui/icons";
 
   const workspaces = useWorkspaceStore();
   const workspace = $derived(
@@ -104,7 +99,7 @@
           workspaceSlug: workspace.slug,
         })}
       >
-        {#snippet leading()}<PlusIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-plus-bold" />{/snippet}
         New instructions
       </Button>
     {/if}
@@ -124,7 +119,7 @@
         bind:value={query}
       />
       <Button type="submit" variant="secondary">
-        {#snippet leading()}<MagnifyingGlassIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-magnifying-glass-bold" />{/snippet}
         Search
       </Button>
     </form>
@@ -177,9 +172,9 @@
           >
             <span class="icon" aria-hidden="true">
               {#if document.archivedAt}
-                <ArchiveIcon weight="duotone" />
+                <Icon name="ph-archive-duotone" />
               {:else}
-                <ScrollIcon weight="duotone" />
+                <Icon name="ph-scroll-duotone" />
               {/if}
             </span>
             <span class="copy">

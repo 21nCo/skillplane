@@ -13,6 +13,7 @@
   } from "$lib/github/api.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import {
+    ICON_SIZES,
     Badge,
     Button,
     Dialog,
@@ -20,7 +21,7 @@
     ErrorState,
     Skeleton,
   } from "@skillplane/ui";
-  import { GithubLogoIcon as GithubLogo } from "phosphor-svelte";
+  import { Icon } from "@skillplane/ui/icons";
 
   const store = useWorkspaceStore();
   let installations = $state<GitHubInstallation[]>([]);
@@ -183,7 +184,7 @@
     </div>
     {#if canManage && installable && store.activeId}
       <Button variant="primary" href={githubInstallHref(store.activeId)}>
-        {#snippet leading()}<GithubLogo size={16} weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-github-logo-bold" size={ICON_SIZES.md} />{/snippet}
         Connect GitHub
       </Button>
     {/if}
@@ -224,7 +225,7 @@
               ? "Connect GitHub to choose the repositories Skillplane may read."
               : "The GitHub App is not configured for this deployment."}
           >
-            {#snippet icon()}<GithubLogo size={24} weight="duotone" />{/snippet}
+            {#snippet icon()}<Icon name="ph-github-logo-duotone" size={ICON_SIZES.xl} />{/snippet}
           </EmptyState>
         </div>
       {:else}

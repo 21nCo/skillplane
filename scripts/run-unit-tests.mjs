@@ -49,6 +49,7 @@ const localRuntimeTests = spawnSync(
     "scripts/icons-complete.test.mjs",
     "scripts/icons-packages.test.mjs",
     "scripts/icons-app-lib.test.mjs",
+    "scripts/icons-app-pages.test.mjs",
   ],
   {
     cwd: repoRoot,

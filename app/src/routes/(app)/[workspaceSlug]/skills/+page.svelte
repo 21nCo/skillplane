@@ -15,12 +15,7 @@
     SkillVisibility,
   } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArchiveIcon,
-    BookOpenTextIcon,
-    MagnifyingGlassIcon,
-    PlusIcon,
-  } from "phosphor-svelte";
+  import { Icon } from "@skillplane/ui/icons";
 
   const workspaces = useWorkspaceStore();
   const workspace = $derived(
@@ -244,7 +239,7 @@
           workspaceSlug: workspace.slug,
         })}
       >
-        {#snippet leading()}<PlusIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-plus-bold" />{/snippet}
         New skill
       </Button>
     {/if}
@@ -265,7 +260,7 @@
         bind:value={query}
       />
       <Button type="submit" variant="secondary">
-        {#snippet leading()}<MagnifyingGlassIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-magnifying-glass-bold" />{/snippet}
         Search
       </Button>
     </form>
@@ -383,9 +378,9 @@
           >
             <span class="skill-icon" aria-hidden="true">
               {#if skill.archivedAt}
-                <ArchiveIcon weight="duotone" />
+                <Icon name="ph-archive-duotone" />
               {:else}
-                <BookOpenTextIcon weight="duotone" />
+                <Icon name="ph-book-open-text-duotone" />
               {/if}
             </span>
             <span class="copy">

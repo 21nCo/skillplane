@@ -15,7 +15,7 @@
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowLeftIcon, WarningCircleIcon } from "phosphor-svelte";
+  import { Icon } from "@skillplane/ui/icons";
 
   // Creation lives under "-", which is never a valid slug, so every document slug,
   // including "new", keeps its own route.
@@ -112,7 +112,7 @@
       workspaceSlug: page.params.workspaceSlug ?? "",
     })}
   >
-    <ArrowLeftIcon weight="bold" aria-hidden="true" /> Instructions
+    <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Instructions
   </a>
 
   <header>
@@ -184,7 +184,7 @@
         />
         {#if error}
           <p class="error" role="alert">
-            <WarningCircleIcon weight="fill" aria-hidden="true" />
+            <Icon name="ph-warning-circle-fill" aria-hidden="true" />
             {error}
           </p>
         {/if}
