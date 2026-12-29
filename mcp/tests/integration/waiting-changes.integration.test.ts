@@ -157,6 +157,16 @@ it("lists visible waiting reviews and withdraws only as the original sender, inc
     parseStructured(await waiting(owner, workspaceId)),
   );
   expect(ownerPage.changes[0]?.canPublish).toBe(true);
+  const readOnlyOwner = await environment.connect(
+    await environment.issueOAuthToken("skills:read"),
+  );
+  const readOnlyPage = skillCandidatesWaitingOutputSchema.parse(
+    parseStructured(await waiting(readOnlyOwner, workspaceId)),
+  );
+  expect(readOnlyPage.total).toBe(ownerPage.total);
+  expect(readOnlyPage.changes).toEqual(
+    ownerPage.changes.map((change) => ({ ...change, canPublish: false })),
+  );
   expect(
     parseToolError(await waiting(owner, workspaceId, page.nextCursor ?? undefined))
       .error.code,

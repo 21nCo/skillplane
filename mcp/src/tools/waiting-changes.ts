@@ -50,7 +50,14 @@ export function skillCandidatesWaiting(
         limit: input.limit,
         cursor: input.cursor,
       });
-      return { output: { requestId: execution.requestId, ...result } };
+      const mayPublish =
+        runtime.identity.kind === "oauth" &&
+        runtime.identity.scopes.includes("skills:publish");
+      const changes = result.changes.map((change) => ({
+        ...change,
+        canPublish: mayPublish && change.canPublish,
+      }));
+      return { output: { requestId: execution.requestId, ...result, changes } };
     },
   );
 }
