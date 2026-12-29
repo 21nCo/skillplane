@@ -132,7 +132,11 @@ export class Publishing {
     try {
       const [rule, keys, use, above, waiting] = await Promise.all([
         this.api.getRule(),
-        this.api.getKeys().catch(() => null),
+        this.api.getKeys().catch((error: unknown) => {
+          // Without the names a reader still gets the page; a manager could change nothing.
+          if (this.canManage) throw error;
+          return null;
+        }),
         this.api.getSkills("use", null),
         this.api.getSkills("above", null),
         this.api.getWaiting(null),
@@ -156,6 +160,19 @@ export class Publishing {
 
   get activeKeys() {
     return this.keys?.filter((key) => isActiveKey(key)) ?? [];
+  }
+
+  /** Revoked or expired keys in the draft; the key menu does not offer them. */
+  get unusableKeyIds() {
+    return this.draft.keyIds.filter((id) =>
+      this.keys?.some((key) => key.id === id && !isActiveKey(key)),
+    );
+  }
+
+  dropUnusableKeys() {
+    if (this.busy || !this.editing) return;
+    const unusable = this.unusableKeyIds;
+    this.draft.keyIds = this.draft.keyIds.filter((id) => !unusable.includes(id));
   }
 
   get noKeys() {

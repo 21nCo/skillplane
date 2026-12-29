@@ -14,6 +14,7 @@
     NEW_SKILL_OPTIONS,
     newSkillText,
     keyName,
+    keyNames,
     policyRules,
     policyText,
     ruleText,
@@ -33,11 +34,6 @@
     page.draft.keyIds
       .map((id) => keys.find((key) => key.id === id)?.name ?? "Access key")
       .join(", ") || "Choose a key",
-  );
-  const revoked = $derived(
-    page.draft.keyIds.filter((id) =>
-      keys.some((key) => key.id === id && key.revokedAt),
-    ),
   );
   const startOptions = $derived(
     page.rule && page.customStart
@@ -130,17 +126,14 @@
       >
       <span>Everything else waits for a person.</span>
     </div>
-    {#if revoked.length}
+    {#if page.unusableKeyIds.length}
       <div class="pub-actions">
-        <p class="pub-muted">{revoked.map((id) => keyName(id, keys)).join(", ")}</p>
+        <p class="pub-muted">{keyNames(page.unusableKeyIds, keys)}</p>
         <Button
           size="sm"
           variant="ghost"
           disabled={page.busy}
-          onclick={() =>
-            (page.draft.keyIds = page.draft.keyIds.filter(
-              (id) => !revoked.includes(id),
-            ))}>Remove revoked keys</Button
+          onclick={() => page.dropUnusableKeys()}>Remove unusable keys</Button
         >
       </div>
     {/if}

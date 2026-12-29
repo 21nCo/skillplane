@@ -217,7 +217,8 @@ export function useText(
 export function keyName(id: string, keys: readonly AccessKey[]): string {
   const key = keys.find((entry) => entry.id === id);
   if (!key) return "an access key";
-  return `‘${key.name}’${key.revokedAt ? " (revoked)" : ""}`;
+  const ended = key.revokedAt ? " (revoked)" : isActiveKey(key) ? "" : " (expired)";
+  return `‘${key.name}’${ended}`;
 }
 
 export function keyNames(ids: readonly string[], keys: readonly AccessKey[]): string {

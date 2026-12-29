@@ -424,6 +424,38 @@ it("names a revoked key in the rule and excludes it from the choices", async () 
   expect(page.draft.keyIds).toEqual([key.id]);
 });
 
+it("names an expired key in the rule and lets a manager take it out", async () => {
+  const api = mockApi({ ...frame, credentialIds: [key.id, addedKey.id] });
+  api.getKeys.mockResolvedValueOnce([
+    { ...key, expiresAt: "2020-01-01T00:00:00.000Z" },
+    addedKey,
+  ]);
+  const page = new Publishing(api, "admin");
+  await page.load();
+  expect(render(Sentence, { props: { page } }).body).toContain("Test agent’ (expired)");
+  page.edit();
+  expect(page.unusableKeyIds).toEqual([key.id]);
+  expect(render(RulePage, { props: { page } }).body).toContain("Remove unusable keys");
+  page.dropUnusableKeys();
+  expect(page.next.credentialIds).toEqual([addedKey.id]);
+  expect(page.canSave).toBe(true);
+});
+
+it.each(["admin", "owner"])(
+  "offers an %s a retry when the key list cannot be read",
+  async (role) => {
+    const api = mockApi();
+    api.getKeys.mockRejectedValueOnce(fault(503, "SERVICE_UNAVAILABLE"));
+    const page = new Publishing(api, role);
+    await page.load();
+    expect(page.status).toBe("failed");
+    await page.load();
+    expect(page.status).toBe("ready");
+    page.edit();
+    expect(page.editing).toBe(true);
+  },
+);
+
 it("shows a skill-wide increase even when each key's effective limit stays the same", async () => {
   const initial = { ...frame, credentialIds: [key.id, addedKey.id], dailyLimit: 5 };
   const policy = uniformPolicy({ ...initial, dailyLimit: 4 });
