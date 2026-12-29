@@ -41,7 +41,11 @@ function target() {
   return target;
 }
 
-async function refusal(name: string, args: Record<string, unknown>) {
+async function refusal(
+  name: string,
+  args: Record<string, unknown>,
+  code = "MCPFN_INVALID_ARGUMENTS",
+) {
   const response = await rawCall(target(), {
     jsonrpc: "2.0",
     id: 1,
@@ -54,7 +58,7 @@ async function refusal(name: string, args: Record<string, unknown>) {
   expect(result.isError).toBe(true);
   const payload = JSON.parse(result.content[0].text);
   expect(payload.ok).toBe(false);
-  expect(payload.error.code).toBe("MCPFN_INVALID_ARGUMENTS");
+  expect(payload.error.code).toBe(code);
   return { body, result, error: payload.error };
 }
 
@@ -123,6 +127,21 @@ it("names a plain unknown amendment field only in the caller's response", async 
   const logged = JSON.stringify(logs.mock.calls);
   expect(logged).toContain("mcp.tool.rejected_before_handler");
   expect(logged).not.toContain("testOnlyField");
+});
+
+it("collects faults when a whitespace-only summary passes the wire schema", async () => {
+  const { error } = await refusal(
+    "skill_amend",
+    {
+      ...base,
+      learning: { ...base.learning, summary: "   ", observation: "   " },
+    },
+    "VALIDATION_FAILED",
+  );
+  expect(JSON.parse(error.details.faults)).toEqual([
+    expect.objectContaining({ field: "learning.summary" }),
+    expect.objectContaining({ field: "learning.observation" }),
+  ]);
 });
 
 it("returns 50 complete faults and the full count for 60 faults", async () => {

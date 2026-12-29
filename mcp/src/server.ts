@@ -184,7 +184,7 @@ function tool<TInput>(options: {
   handleInvalidArguments?: (
     runtime: McpToolRuntime,
     args: Record<string, unknown>,
-    wire: { issues: readonly McpFnSchemaIssue[]; schema: McpFnObjectSchema },
+    wire?: { issues: readonly McpFnSchemaIssue[]; schema: McpFnObjectSchema },
   ) => Awaited<ReturnType<McpFnToolDefinition<McpToolRuntime>["handler"]>>;
 }): McpFnToolDefinition<McpToolRuntime> {
   const inputSchema = objectSchema(options.input, "input");
@@ -209,7 +209,12 @@ function tool<TInput>(options: {
       ) {
         return workspaceRouteRequiredResult(runtime, options.name);
       }
-      return (await options.run(runtime, options.input.parse(args))) as Awaited<
+      const parsed = options.input.safeParse(args);
+      if (!parsed.success) {
+        if (handleInvalidArguments) return handleInvalidArguments(runtime, args);
+        throw parsed.error;
+      }
+      return (await options.run(runtime, parsed.data)) as Awaited<
         ReturnType<McpFnToolDefinition<McpToolRuntime>["handler"]>
       >;
     },
