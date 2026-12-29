@@ -182,8 +182,6 @@ export function isPolicyAboveRule(
   return effectiveAmendmentPolicy(policy, rule) !== policy;
 }
 
-type ListView = "use" | "above";
-
 interface UsageSortKey {
   readonly skillId: string;
   readonly name: string;
