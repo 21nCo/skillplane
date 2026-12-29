@@ -36,7 +36,11 @@ export function protectedResourceChallenge(
     readonly scopes?: readonly string[];
   } = {},
 ): string {
-  const scopes = options.scopes?.filter(isOAuthScope) ?? [];
+  // skills:policy is a right of access keys only, so it is no OAuth scope.
+  const scopes =
+    options.scopes?.filter(
+      (scope) => isOAuthScope(scope) || scope === "skills:policy",
+    ) ?? [];
   const insufficientScope = options.error === "insufficient_scope";
   const response = bearerChallengeResponse(
     insufficientScope ? 403 : 401,
