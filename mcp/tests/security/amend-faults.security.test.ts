@@ -114,6 +114,17 @@ it("names a plain unknown field even when the schema stops at a missing caller",
   );
 });
 
+it("names a plain unknown amendment field only in the caller's response", async () => {
+  const logs = vi.spyOn(console, "info").mockImplementation(() => undefined);
+  const { error } = await refusal("skill_amend", { ...base, testOnlyField: true });
+  expect(error.details.issues).toContainEqual(
+    expect.objectContaining({ rejectedProperty: "testOnlyField" }),
+  );
+  const logged = JSON.stringify(logs.mock.calls);
+  expect(logged).toContain("mcp.tool.rejected_before_handler");
+  expect(logged).not.toContain("testOnlyField");
+});
+
 it("returns 50 complete faults and the full count for 60 faults", async () => {
   const { error } = await refusal("skill_amend", {
     ...base,

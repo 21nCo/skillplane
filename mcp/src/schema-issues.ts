@@ -276,14 +276,19 @@ function isPlainFieldName(name: string): boolean {
   return /^[a-z][A-Za-z0-9]{0,31}$/u.test(name);
 }
 
-function redactAmendmentIssues(issues: McpFnSchemaIssue[]): McpFnSchemaIssue[] {
+export function redactAmendmentIssues(
+  issues: McpFnSchemaIssue[],
+  allowPlainRootNames: boolean,
+): McpFnSchemaIssue[] {
   // A Workers false-schema issue can name the rejected key in its instance path.
   return issues
     .filter((issue) => issue.keyword !== "false")
     .map((issue) => {
       if (
         issue.rejectedProperty === undefined ||
-        (issue.instancePath === "/" && isPlainFieldName(issue.rejectedProperty))
+        (allowPlainRootNames &&
+          issue.instancePath === "/" &&
+          isPlainFieldName(issue.rejectedProperty))
       ) {
         return issue;
       }
@@ -318,7 +323,7 @@ export function amendmentWireIssues(
       };
       return { ...issue, message: structuralMessage(issue) };
     });
-  return redactAmendmentIssues([...normalized, ...missingIssues]);
+  return redactAmendmentIssues([...normalized, ...missingIssues], true);
 }
 
 /** Reads the structural fields used for normalization and discards the validator's original message. */

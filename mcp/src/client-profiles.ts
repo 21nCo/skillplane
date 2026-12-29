@@ -14,6 +14,7 @@ import {
   INVALID_ARGUMENTS_CODE,
   normalizeInvalidArgumentsResult,
   normalizeMcpSchemaIssues,
+  redactAmendmentIssues,
 } from "./schema-issues.js";
 import type { McpToolRuntime } from "./tools/shared.js";
 
@@ -200,8 +201,7 @@ const PRE_HANDLER_STAGES = new Set<McpFnClientProfileEvidence["stage"]>([
 
 /**
  * Turns McpFn lifecycle evidence into one redacted diagnostic per call that
- * fails before its handler. Issues are normalized exactly as the client sees
- * them, and their messages are dropped, so values never reach the event.
+ * fails before its handler. Messages and untrusted amendment field names stay out of the event.
  */
 export function skillplaneDiagnosticEvidence(input: {
   readonly requestId: string;
@@ -210,6 +210,10 @@ export function skillplaneDiagnosticEvidence(input: {
 }): (event: McpFnClientProfileEvidence) => void {
   return (event) => {
     if (event.outcome !== "failed" || !PRE_HANDLER_STAGES.has(event.stage)) return;
+    const issues = normalizeMcpSchemaIssues(
+      event.issues ?? [],
+      event.tool === undefined ? undefined : input.inputSchemaForTool(event.tool),
+    );
     emitMcpDiagnosticEvent({
       requestId: input.requestId,
       ...(event.tool ? { tool: event.tool } : {}),
@@ -220,9 +224,9 @@ export function skillplaneDiagnosticEvidence(input: {
       code: event.code ?? "MCPFN_TOOL_ERROR",
       actorType: input.identity.actorType,
       actorId: input.identity.actorId,
-      issues: normalizeMcpSchemaIssues(
-        event.issues ?? [],
-        event.tool === undefined ? undefined : input.inputSchemaForTool(event.tool),
+      issues: (event.tool === "skill_amend"
+        ? redactAmendmentIssues(issues, false)
+        : issues
       ).slice(0, 20),
     });
   };
