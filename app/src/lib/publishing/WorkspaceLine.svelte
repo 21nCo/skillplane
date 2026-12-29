@@ -6,6 +6,7 @@
     perDay,
     policyRules,
     policyText,
+    sameContent,
     totalLimit,
     type AccessKey,
     type WorkspaceLimit,
@@ -22,16 +23,18 @@
     workspaceRule: WorkspaceLimit | null;
     keys: readonly AccessKey[];
   } = $props();
+  const several = $derived(policyRules(own).length > 1);
+  const text = $derived(policyText(effective, keys, several));
   const withFrame = $derived(totalLimit(effective, workspaceRule));
   const skillCap = $derived(
-    policyRules(own).length > 1 && higherLimit(totalLimit(effective, null), withFrame),
+    several && higherLimit(totalLimit(effective, null), withFrame),
   );
 </script>
 
-{#if skillCap || JSON.stringify(own) !== JSON.stringify(effective)}
+{#if skillCap || !sameContent(own, effective)}
   <p class="line">
     The workspace rule is stricter. In effect here:
-    <strong>{policyText(effective, keys, policyRules(own).length > 1)}</strong>.
+    <strong>{several ? text : text.charAt(0).toLowerCase() + text.slice(1)}</strong>.
     {#if skillCap}
       The skill can publish up to {perDay(withFrame)} in total.
     {/if}

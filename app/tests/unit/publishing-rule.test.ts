@@ -12,6 +12,8 @@ import {
   ageText,
   capPolicy,
   dayStart,
+  keyUseText,
+  newSkillText,
   reasonText,
   uniformPolicy,
   useText,
@@ -23,6 +25,7 @@ import { Publishing } from "../../src/lib/publishing/publishing.svelte.js";
 import RulePage from "../../src/lib/publishing/RulePage.svelte";
 import Sentence from "../../src/lib/publishing/Sentence.svelte";
 import WaitingRows from "../../src/lib/publishing/WaitingRows.svelte";
+import WorkspaceLine from "../../src/lib/publishing/WorkspaceLine.svelte";
 import type { AmendmentPolicy } from "../../src/lib/skills/types.js";
 
 vi.mock("$lib/skills/datafn.js", () => ({}));
@@ -439,6 +442,87 @@ it("names an expired key in the rule and lets a manager take it out", async () =
   page.dropUnusableKeys();
   expect(page.next.credentialIds).toEqual([addedKey.id]);
   expect(page.canSave).toBe(true);
+});
+
+it("keeps save closed until something changes, whatever order the stored policy has", async () => {
+  // The database returns the fields of a stored policy in its own order.
+  const newSkillPolicy: AmendmentPolicy = {
+    rules: [
+      {
+        maxBump: "minor",
+        dailyLimit: 20,
+        credentialId: key.id,
+        requiredScopes: ["skills:amend"],
+        allowedContextIds: [],
+      },
+    ],
+    mode: "trusted_auto_publish",
+  };
+  const page = new Publishing(mockApi({ ...frame, newSkillPolicy }), "owner");
+  await page.load();
+  page.edit();
+  expect(page.canSave).toBe(false);
+  page.draft.dailyLimit = "10";
+  expect(page.canSave).toBe(true);
+});
+
+it("offers a start below the workspace rule and keeps a stricter start that was set", async () => {
+  const page = new Publishing(
+    mockApi({ ...frame, newSkillPolicy: uniformPolicy(frame) }),
+    "owner",
+  );
+  await page.load();
+  page.edit();
+  expect(page.draft).toMatchObject({ newSkillBump: "patch", newSkillLimit: "5" });
+  const own = uniformPolicy(frame, { maxBump: "minor", dailyLimit: 7 });
+  const stricter = new Publishing(mockApi({ ...frame, newSkillPolicy: own }), "owner");
+  await stricter.load();
+  stricter.edit();
+  expect(stricter.draft).toMatchObject({ newSkillBump: "minor", newSkillLimit: "7" });
+});
+
+it("tells how long ago a key was used and which key a mixed start belongs to", () => {
+  const used = { ...key, lastUsedAt: "2026-12-29T03:00:00.000Z" };
+  const at = Date.parse(now);
+  expect(keyUseText(used, false, at)).toBe("Waits for a person, used 5 hours ago");
+  expect(keyUseText(used, true, at)).toBe(
+    "Publishes by itself, used 5 hours ago. Choose to stop",
+  );
+  expect(keyUseText(key, false, at)).toBe("Waits for a person");
+  const rule = {
+    ...frame,
+    credentialIds: [key.id, addedKey.id],
+    newSkillPolicy: uniformPolicy(frame),
+  };
+  expect(newSkillText(rule, [key, addedKey])).toBe(
+    "‘Test agent’ · Up to minor, 20 a day",
+  );
+});
+
+it("shows the skills without a key only when something was published today", async () => {
+  const body = async (used: number) => {
+    const api = mockApi();
+    api.getKeys.mockResolvedValue([]);
+    api.getSkills.mockImplementation(async (view) =>
+      view === "use" ? skillPage([skill("test-skill", 5, 0, used)]) : skillPage([]),
+    );
+    const page = new Publishing(api, "owner");
+    await page.load();
+    return render(RulePage, { props: { page } }).body;
+  };
+  expect(await body(0)).not.toContain("Published today");
+  expect(await body(2)).toContain("Published today");
+});
+
+it("writes the rule in effect on a skill page inside the sentence", () => {
+  const own = policyFor(key.id, 50);
+  const props = {
+    own,
+    effective: capPolicy(own, frame),
+    workspaceRule: frame,
+    keys: [key],
+  };
+  expect(render(WorkspaceLine, { props }).body).toContain("up to minor, 20 a day");
 });
 
 it.each(["admin", "owner"])(

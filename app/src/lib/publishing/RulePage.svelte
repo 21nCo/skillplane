@@ -15,6 +15,7 @@
     newSkillText,
     keyName,
     keyNames,
+    keyUseText,
     policyRules,
     policyText,
     ruleText,
@@ -73,16 +74,7 @@
             items={page.activeKeys.map((key) => ({
               id: key.id,
               label: key.name,
-              description: [
-                page.draft.keyIds.includes(key.id)
-                  ? "Publishes by itself. Choose to stop"
-                  : "Waits for a person",
-                key.lastUsedAt
-                  ? `Last used ${new Date(key.lastUsedAt).toLocaleString()}`
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(". "),
+              description: keyUseText(key, page.draft.keyIds.includes(key.id)),
             }))}
             onSelect={({ id }: { id: string }) => page.toggleKey(id)}
           />
@@ -326,10 +318,10 @@
   </Button>
 {/if}
 
-{#if !page.noKeys || page.use.total > 0}
+{#if !page.noKeys || page.use.skills.some((row) => row.usedToday > 0)}
   <section class="pub-panel" aria-label="Published today">
     <div class="pub-panel-head">
-      <h2>Published today <Badge>{page.use.total}</Badge></h2>
+      <h2>Published today</h2>
     </div>
     <ul class="pub-rows">
       {#each page.use.skills as row (row.skillId)}
@@ -339,7 +331,7 @@
             <strong><SkillLink slug={row.slug} name={row.name} /></strong>
             {#if reached}<Badge tone="warning">Limit reached</Badge>{/if}
           </div>
-          <div class="pub-end">
+          <div class="pub-end" class:several={policyRules(row.policy).length > 1}>
             <span class:full={reached}>{useText(row.usedToday, row.allowedToday)}</span>
             {#if policyRules(row.policy).length > 1}
               <ul class="key-uses">
@@ -402,6 +394,12 @@
     overflow-wrap: anywhere;
   }
 
+  .several {
+    flex-direction: column;
+    gap: var(--sp-space-1);
+    align-items: flex-end;
+  }
+
   .key-uses,
   .policy-pairs {
     margin: 0;
@@ -416,8 +414,13 @@
   }
 
   .key-menu :global(button[aria-haspopup="menu"]) {
+    min-width: 0;
     max-width: min(19rem, calc(100vw - 8rem));
     height: auto;
+    min-height: var(--sp-control-height);
+    padding-block: var(--sp-space-1);
+    line-height: var(--sp-line-normal);
+    text-align: left;
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -506,15 +509,15 @@
     }
 
     .pair {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .several {
+      align-items: flex-start;
     }
 
     .policy-pairs {
       grid-column: 1 / -1;
-    }
-
-    .policy-pairs li {
-      grid-template-columns: minmax(0, 1fr);
     }
 
     .pair > strong {

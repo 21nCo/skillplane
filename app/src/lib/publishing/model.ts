@@ -113,6 +113,17 @@ export function capPolicy(
   return rules.length ? { mode: "trusted_auto_publish", rules } : REVIEW_REQUIRED;
 }
 
+/** Compares by content: the database returns the fields of a policy in its own order. */
+export function sameContent(left: unknown, right: unknown): boolean {
+  const text = (value: unknown) =>
+    JSON.stringify(value, (_key, entry: unknown) =>
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : 1)))
+        : entry,
+    );
+  return text(left) === text(right);
+}
+
 export function policyRules(policy: AmendmentPolicy) {
   return policy.mode === "trusted_auto_publish" ? policy.rules : [];
 }
@@ -242,11 +253,18 @@ export function policyText(
     .join("\n");
 }
 
+export function keyUseText(key: AccessKey, chosen: boolean, now?: number): string {
+  const used = key.lastUsedAt ? `, used ${ageText(key.lastUsedAt, now)} ago` : "";
+  return chosen
+    ? `Publishes by itself${used}. Choose to stop`
+    : `Waits for a person${used}`;
+}
+
 export function newSkillText(rule: WorkspaceRule, keys: readonly AccessKey[]): string {
   const mode = startingMode(rule);
   if (mode === "review") return "every change waits for a person";
   if (mode === "workspace") return "the workspace rule";
-  if (mode === "custom") return policyText(rule.newSkillPolicy, keys);
+  if (mode === "custom") return policyText(rule.newSkillPolicy, keys, true);
   const first = policyRules(rule.newSkillPolicy).at(0);
   return first ? ruleText(first).toLowerCase() : "every change waits for a person";
 }

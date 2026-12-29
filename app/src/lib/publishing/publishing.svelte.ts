@@ -14,6 +14,7 @@ import {
   isActiveKey,
   policyRules,
   raises,
+  sameContent,
   skillGains,
   startingMode,
   uniformPolicy,
@@ -66,7 +67,10 @@ function limitError(value: string): string | undefined {
 
 function draftOf(rule: StoredWorkspaceRule | null, firstKey?: AccessKey): Draft {
   const limit = rule ?? FIRST_RULE;
-  const own = rule ? policyRules(rule.newSkillPolicy)[0] : undefined;
+  const own =
+    rule && startingMode(rule) === "own"
+      ? policyRules(rule.newSkillPolicy)[0]
+      : undefined;
   return {
     keyIds: rule ? [...rule.credentialIds] : firstKey ? [firstKey.id] : [],
     maxBump: limit.maxBump,
@@ -225,8 +229,7 @@ export class Publishing {
       this.draft.keyIds.length <= 50 &&
       !this.limitError &&
       (this.draft.newSkill !== "own" || !this.startingLimitError) &&
-      (!this.rule ||
-        JSON.stringify(this.next) !== JSON.stringify(writeFields(this.rule)))
+      (!this.rule || !sameContent(this.next, writeFields(this.rule)))
     );
   }
 
