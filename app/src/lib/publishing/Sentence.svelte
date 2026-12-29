@@ -24,7 +24,7 @@
     > per skill.
   {/if}
   Everything else waits for a person.
-  {"A skill whose own rule asks for a review still waits for one."}
+  <span>A skill whose own rule asks for a review still waits for one.</span>
 {:else if page.noKeys}
   Nothing publishes by itself. Every change waits for a person.
 {:else}
