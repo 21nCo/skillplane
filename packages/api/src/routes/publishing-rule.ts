@@ -55,16 +55,26 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
     const principal = await workspaceUser(context);
     authorize(principal, "skills:publish");
     const body = await readJsonObject(context);
-    if (
-      Object.keys(body).some((key) => key !== "rule" && key !== "expectedUpdatedAt")
-    ) {
+    const fields = ["rule", "expectedUpdatedAt", "expectedAffectedSkillIds"];
+    if (Object.keys(body).some((key) => !fields.includes(key))) {
       throw new DomainError(
         "PUBLISHING_RULE_INVALID",
         "The request contains an unsupported field",
         400,
       );
     }
-    const { rule, expectedUpdatedAt } = body;
+    const { rule, expectedUpdatedAt, expectedAffectedSkillIds } = body;
+    if (
+      expectedAffectedSkillIds !== undefined &&
+      (!Array.isArray(expectedAffectedSkillIds) ||
+        !expectedAffectedSkillIds.every((id): id is string => typeof id === "string"))
+    ) {
+      throw new DomainError(
+        "PUBLISHING_RULE_INVALID",
+        "expectedAffectedSkillIds must be an array of skill IDs",
+        400,
+      );
+    }
     if (expectedUpdatedAt !== null && typeof expectedUpdatedAt !== "string") {
       throw new DomainError(
         "PUBLISHING_RULE_INVALID",
@@ -79,6 +89,7 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
       principal,
       rule,
       expectedUpdatedAt,
+      ...(expectedAffectedSkillIds !== undefined ? { expectedAffectedSkillIds } : {}),
       idempotencyKey: requireIdempotencyKey(context),
       requestId: context.get("requestId"),
       fencingEpoch: routingEpoch(context),

@@ -27,6 +27,7 @@ export interface WaitingPage {
 export interface RuleWrite {
   readonly rule: WorkspaceRule | null;
   readonly expectedUpdatedAt: string | null;
+  readonly expectedAffectedSkillIds?: readonly string[];
 }
 
 export interface PublishingApi {

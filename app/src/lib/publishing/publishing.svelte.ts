@@ -359,7 +359,11 @@ export class Publishing {
         question === "lower"
           ? rows
           : rows.filter((row) =>
-              skillGains(row, question === "remove" ? null : this.next),
+              skillGains(
+                row.policy,
+                this.rule,
+                question === "remove" ? null : this.next,
+              ),
             );
       if (question === "lower") {
         this.pendingLower = rows.map((row) => ({ row, key: crypto.randomUUID() }));
@@ -396,7 +400,14 @@ export class Publishing {
 
   private async write(rule: WorkspaceRule | null) {
     if (!this.canManage || this.busy || this.ruleConflict) return;
-    const body = { rule, expectedUpdatedAt: this.rule?.updatedAt ?? null };
+    const confirmed = this.question === "remove" || this.question === "raise";
+    const body = {
+      rule,
+      expectedUpdatedAt: this.rule?.updatedAt ?? null,
+      ...(confirmed
+        ? { expectedAffectedSkillIds: this.questionRows.map((row) => row.skillId) }
+        : {}),
+    };
     const pending = this.pendingRule;
     const attempt =
       pending && JSON.stringify(pending.body) === JSON.stringify(body)
@@ -430,6 +441,8 @@ export class Publishing {
         this.ruleConflict = true;
         this.error = "Somebody else changed the workspace rule.";
       } else {
+        if (conflict(error, "PUBLISHING_CONFIRMATION_CONFLICT"))
+          this.questionReady = false;
         this.error = message(error, "The publishing rule could not be saved.");
       }
     } finally {

@@ -592,6 +592,43 @@ it("uses the starting policy for new skills and leaves their initial publication
   expect(first.result.limit).toMatchObject({ used: 1, allowed: 1 });
 });
 
+it("rejects removing a rule if a skill gained permissions since the confirmation was shown", async () => {
+  const { skill } = await createSkill("test-rule-confirmation");
+  const current = await writeRule("test-preview-rule", frame());
+  const body = {
+    rule: null,
+    expectedUpdatedAt: current.updatedAt,
+    expectedAffectedSkillIds: [],
+  };
+  const preview = await answer<{ skills: { skillId: string; above: boolean }[] }>(
+    await request(
+      "GET",
+      workspacePath("publishing-rule/skills?view=above"),
+      "test-preview",
+    ),
+  );
+  expect(preview.skills).toEqual([]);
+  await setSkillPolicy(
+    skill.id,
+    trustedPolicy("minor", 20),
+    "test-policy-after-preview",
+  );
+  await answer(
+    await putRule("test-stale-preview", body),
+    409,
+    "PUBLISHING_CONFIRMATION_CONFLICT",
+  );
+  expect(await answer(await getRule())).toEqual({ rule: current });
+  expect(
+    await answer(
+      await putRule("test-fresh-preview", {
+        ...body,
+        expectedAffectedSkillIds: [skill.id],
+      }),
+    ),
+  ).toEqual({ rule: null });
+});
+
 it("caps bump and the sixth patch and uses a lowered frame on the next amend", async () => {
   const { skill, version } = await createSkill("test-frame-caps");
   const written = trustedPolicy("minor", 20);
