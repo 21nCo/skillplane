@@ -11,6 +11,7 @@ import {
   completeTopologyCutover,
   prepareLegacyControlDatabase,
 } from "../../../../scripts/migrate-topology-databases.mjs";
+import { dropTestDatabase } from "./drop-database.test.support.mjs";
 
 const move = {
   sourceCommit: "a".repeat(40),
@@ -67,7 +68,7 @@ it("rejects uncertified legacy migration evidence before completing cutover", as
     );
   } finally {
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await dropTestDatabase(admin, name);
     await admin.end();
   }
 }, 30_000);
@@ -176,7 +177,7 @@ it("applies only control migrations when refreshing a completed pruned cutover",
     );
   } finally {
     await control?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await dropTestDatabase(admin, name);
     await admin.end();
   }
 }, 30000);

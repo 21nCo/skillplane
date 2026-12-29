@@ -23,6 +23,7 @@ import {
   migrateTopologyDatabases,
 } from "../../../../scripts/migrate-topology-databases.mjs";
 import { removeOldTopologyTables } from "../../../../scripts/remove-old-topology-tables.mjs";
+import { dropTestDatabase } from "./drop-database.test.support.mjs";
 
 const manifest = { cells: [{ regionId: "in-south" }, { regionId: "us-east" }] };
 const moveCommit = "a".repeat(40);
@@ -228,7 +229,7 @@ afterEach(async () => {
   else process.env.CLOUDFLARE_ACCOUNT_ID = accountId;
   await control?.end();
   for (const name of names) {
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await dropTestDatabase(admin, name);
   }
   await admin.end();
   await rm(directory, { recursive: true, force: true });
