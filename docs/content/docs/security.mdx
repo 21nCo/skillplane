@@ -16,9 +16,9 @@ Credentials can have an expiry, can be rotated, and can be revoked immediately. 
 
 ## Least privilege
 
-An agent is authorized by both its workspace role and its scopes. A granted scope never raises the credential above its role. Start with read-only scopes, then add write or amendment access only when the workflow needs it.
+An agent is authorized by both its workspace role and its scopes. A granted scope never raises the credential above its role, with one exception: `skills:policy` works with any role. Start with read-only scopes, then add write or amendment access only when the workflow needs it.
 
-Service credentials deliberately cannot publish a candidate, reject one, change amendment policy, or act as a workspace owner. Those actions require an authorized user.
+Service credentials deliberately cannot approve or reject a candidate, change the workspace publishing rule, or act as a workspace owner. Those actions require an authorized user. A credential with `skills:policy` can set only its own rule on a skill, and only inside a workspace publishing rule that names it.
 
 ## Immutable versions
 

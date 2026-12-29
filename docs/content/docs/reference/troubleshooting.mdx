@@ -17,7 +17,7 @@ The bearer token is missing, expired, revoked, malformed, or intended for anothe
 
 ## `403 Forbidden` or scope required
 
-Both role and scope must allow the operation. A Viewer credential with `skills:write` is still read-only. Service credentials also cannot approve, reject, change amendment policy, or become Owner.
+Both role and scope must allow the operation. A Viewer credential with `skills:write` is still read-only. The exception is `skills:policy`, which works with any role but only for the credential’s own rule and only when the workspace publishing rule names that credential. Service credentials also cannot approve, reject, change the workspace publishing rule, or become Owner.
 
 ## No skills appear
 

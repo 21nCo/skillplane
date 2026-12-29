@@ -98,4 +98,4 @@ the workspace rule. The first version of a new skill is published at once and is
 
 ## Mutation requirements
 
-State-changing tools require an idempotency key. Lifecycle and metadata mutations also require the latest `updatedAt` concurrency token. Candidate decisions and policy changes require a user OAuth token with publication access; agent credentials cannot perform them.
+State-changing tools require an idempotency key. Lifecycle and metadata mutations also require the latest `updatedAt` concurrency token. Candidate decisions require a user OAuth token with publication access; agent credentials cannot perform them. Policy changes require the workspace owner’s user OAuth token, or an access key with `skills:policy` for its own rule.
