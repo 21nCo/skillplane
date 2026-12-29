@@ -81,7 +81,9 @@ Access-key clients must provide `caller` for both tools. The server supplies
 caller attribution for OAuth clients.
 
 An access key with `skills:policy` may use `skill_amendment_policy_update` inside
-the workspace rule. The first version of a new skill is published at once and is outside the rule.
+the workspace rule. Pass the `skillUpdatedAt` value from
+`skill_amendment_policy_get` as `expectedUpdatedAt` when updating a policy.
+The first version of a new skill is published at once and is outside the rule.
 
 ## Contexts
 
