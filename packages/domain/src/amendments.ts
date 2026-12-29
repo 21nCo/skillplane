@@ -37,7 +37,12 @@ import { insertMutationAudit, type MutationAuditContext } from "./mutation-audit
 import { principalAuditActor, type Principal } from "./principal.js";
 import { nextSemanticVersion } from "./publication.js";
 import { enqueueCurrentSkillProjection } from "./projection-events.js";
-import type { AmendmentReviewDetail, AmendmentReviewRecord } from "./reviews.js";
+import {
+  reviewPageUrl,
+  supersedeOutdatedReviews,
+  type AmendmentReviewDetail,
+  type AmendmentReviewRecord,
+} from "./reviews.js";
 import { parseSemanticBump } from "./skill-versions.js";
 import {
   mapSkillInfrastructureError,
@@ -76,20 +81,13 @@ export interface CallerDeclaration {
   readonly forUserId: string | null;
 }
 
+export { reviewPageUrl } from "./reviews.js";
+
 export interface AmendmentResult extends AmendmentReviewDetail {
   readonly policyDecision: AmendmentPolicyDecision;
   readonly autoPublished: boolean;
   readonly detail: DecisionDetail | null;
   readonly reviewUrl: string | null;
-}
-
-export function reviewPageUrl(
-  appAuthority: string,
-  workspaceSlug: string,
-  skillSlug: string,
-  reviewId: string,
-): string {
-  return `${new URL(appAuthority).origin}/${encodeURIComponent(workspaceSlug)}/skills/${encodeURIComponent(skillSlug)}/candidates/${encodeURIComponent(reviewId)}`;
 }
 
 const WAITING_MESSAGES = {
@@ -650,6 +648,14 @@ export class AmendmentService {
                 WHERE id = $1`,
               [options.skillId, versionId, instructions, publishedAt],
             );
+            if (semanticVersion !== null) {
+              await supersedeOutdatedReviews(client, {
+                workspaceId: options.principal.workspaceId,
+                skillId: options.skillId,
+                currentVersionId: versionId,
+                currentSemanticVersion: semanticVersion,
+              });
+            }
           }
           await insertMutationAudit(client, options.principal, options.auditContext, {
             eventType: "skill.amendment.created",

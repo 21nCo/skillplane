@@ -4,14 +4,19 @@ import {
   validateBundleArchive,
   type R2BundleRepository,
 } from "@skillplane/storage";
-import type { Pool } from "pg";
-import { authorize } from "./authorization.js";
-import type { AmendmentPolicyDecision } from "./amendment-policy.js";
-import { DomainError } from "./errors.js";
-import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
+import type { Pool, PoolClient } from "pg";
+import { authorize, canPerform } from "./authorization.js";
+import type { AmendmentPolicyDecision, DecisionDetail } from "./amendment-policy.js";
+import { AuthorizationError, DomainError, WorkspaceAccessError } from "./errors.js";
+import {
+  hashIdempotentRequest,
+  validateIdempotencyKey,
+  type IdempotencyStore,
+} from "./idempotency.js";
 import { principalAuditActor, type Principal } from "./principal.js";
 import { enqueueCurrentSkillProjection } from "./projection-events.js";
-import { nextSemanticVersion } from "./publication.js";
+import { nextSemanticVersion } from "@skillplane/shared-domain/version";
+import { decodeSignedCursor, encodeSignedCursor } from "./signed-cursor.js";
 import {
   parseSemanticBump,
   toSkillVersionRecord,
@@ -53,6 +58,135 @@ export interface AmendmentReviewDetail {
   readonly candidate: SkillVersionRecord;
 }
 
+export interface WaitingChange {
+  readonly reviewId: string;
+  readonly versionId: string;
+  readonly baseVersionId: string | null;
+  readonly skill: { readonly id: string; readonly slug: string; readonly name: string };
+  readonly summary: string;
+  readonly proposedBump: SemanticBump | null;
+  readonly reason: AmendmentPolicyDecision["reason"] | null;
+  readonly rule: DecisionDetail["rule"];
+  readonly maxBump: DecisionDetail["maxBump"];
+  readonly limit: DecisionDetail["limit"];
+  readonly sender: {
+    readonly actorType: AmendmentReviewRecord["requestedByActorType"];
+    readonly actorId: string;
+    readonly agent: string | null;
+    readonly name: string | null;
+  };
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly reviewUrl: string;
+  readonly canPublish: boolean;
+}
+
+interface WaitingChangeRow {
+  readonly review_id: string;
+  readonly version_id: string;
+  readonly base_version_id: string | null;
+  readonly skill_id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly change_summary: string;
+  readonly proposed_bump: SemanticBump | null;
+  readonly reason: WaitingChange["reason"];
+  readonly decision_detail: DecisionDetail | null;
+  readonly actor_type: WaitingChange["sender"]["actorType"];
+  readonly actor_id: string;
+  readonly agent: string | null;
+  readonly created_at: Date;
+  readonly cursor_created_at: string;
+  readonly updated_at: Date;
+  readonly publishable: boolean;
+}
+
+export function reviewPageUrl(
+  appAuthority: string,
+  workspaceSlug: string,
+  skillSlug: string,
+  reviewId: string,
+): string {
+  return `${new URL(appAuthority).origin}/${encodeURIComponent(workspaceSlug)}/skills/${encodeURIComponent(skillSlug)}/candidates/${encodeURIComponent(reviewId)}`;
+}
+
+export async function supersedeOutdatedReviews(
+  client: PoolClient,
+  options: {
+    readonly workspaceId: string;
+    readonly skillId: string;
+    readonly currentVersionId: string;
+    readonly currentSemanticVersion: string;
+  },
+): Promise<void> {
+  await client.query(
+    `WITH outdated AS (
+       SELECT review.id, version.id AS version_id
+         FROM amendment_reviews review
+         JOIN skill_versions version ON version.id = review.proposed_version_id
+           AND version.skill_id = review.skill_id AND version.workspace_id = review.workspace_id
+         JOIN skills skill ON skill.id = review.skill_id AND skill.workspace_id = review.workspace_id
+         JOIN skill_versions base ON base.id = version.base_version_id
+           AND base.skill_id = skill.id AND base.workspace_id = skill.workspace_id
+         JOIN skill_versions head ON head.id = skill.current_published_version_id
+           AND head.skill_id = skill.id AND head.workspace_id = skill.workspace_id
+        WHERE skill.workspace_id = $1 AND skill.id = $2 AND head.id = $3
+          AND review.status = 'pending' AND version.status = 'pending_review'
+          AND base.status = 'published' AND base.published_at IS NOT NULL
+          AND head.status = 'published' AND head.semantic_version IS NOT NULL
+          AND base.id IS DISTINCT FROM head.id AND base.published_at <= head.published_at
+          AND NOT COALESCE(review.decision_detail ? 'outdatedBy0066', false)
+     ), marked AS (
+       UPDATE amendment_reviews review
+          SET status = 'superseded', reviewed_at = now(), updated_at = now(),
+              reviewed_by_actor_type = 'system', reviewed_by_actor_id = 'publication',
+              decision_reason = $4
+         FROM outdated
+        WHERE review.id = outdated.id
+       RETURNING outdated.version_id
+     )
+     UPDATE skill_versions version
+        SET status = 'rejected'
+       FROM marked WHERE version.id = marked.version_id`,
+    [
+      options.workspaceId,
+      options.skillId,
+      options.currentVersionId,
+      `Superseded by version ${options.currentSemanticVersion} (${options.currentVersionId})`,
+    ],
+  );
+}
+
+export async function recordReviewDecision(
+  client: PoolClient,
+  principal: Principal,
+  reviewId: string,
+  status: "approved" | "rejected",
+  reason: string | null,
+  withdrawn = false,
+): Promise<void> {
+  const actor = principalAuditActor(principal);
+  await client.query(
+    `UPDATE amendment_reviews
+        SET status = $2, decision_reason = $3,
+            reviewed_by_actor_type = $4, reviewed_by_actor_id = $5,
+            reviewed_by_user_id = $6, reviewed_at = now(), updated_at = now(),
+            decision_detail = CASE WHEN $7
+              THEN COALESCE(decision_detail, '{}'::jsonb) || '{"withdrawn": true}'::jsonb
+              ELSE decision_detail END
+      WHERE id = $1 AND status = 'pending'`,
+    [
+      reviewId,
+      status,
+      reason,
+      actor.actorType,
+      actor.actorId,
+      principal.kind === "user" ? principal.userId : null,
+      withdrawn,
+    ],
+  );
+}
+
 interface ReviewRow {
   readonly review_id: string;
   readonly workspace_id: string;
@@ -60,6 +194,7 @@ interface ReviewRow {
   readonly proposed_version_id: string;
   readonly review_status: AmendmentReviewStatus;
   readonly decision_reason: string | null;
+  readonly withdrawn: boolean | null;
   readonly review_policy_decision: AmendmentReviewRecord["policyDecision"];
   readonly requested_by_actor_type: AmendmentReviewRecord["requestedByActorType"];
   readonly requested_by_actor_id: string;
@@ -117,6 +252,7 @@ const REVIEW_SELECT = `
   SELECT review.id AS review_id, review.workspace_id, review.skill_id,
          review.proposed_version_id, review.status AS review_status,
          review.decision_reason,
+         review.decision_detail @> '{"withdrawn": true}'::jsonb AS withdrawn,
          review.policy_decision AS review_policy_decision,
          review.requested_by_actor_type, review.requested_by_actor_id,
          review.requested_by_agent, review.requested_by_model,
@@ -136,7 +272,18 @@ const REVIEW_SELECT = `
     FROM amendment_reviews review
     JOIN skill_versions version
       ON version.id = review.proposed_version_id
-     AND version.workspace_id = review.workspace_id`;
+     AND version.workspace_id = review.workspace_id
+     AND version.skill_id = review.skill_id`;
+
+const WITHDRAWN_PREFIX = "Withdrawn by sender: ";
+
+function noLongerPending(): DomainError {
+  return new DomainError(
+    "SKILL_PUBLISH_CONFLICT",
+    "The amendment review is no longer pending",
+    409,
+  );
+}
 
 function toRecord(row: ReviewRow): AmendmentReviewRecord {
   return {
@@ -197,7 +344,264 @@ export class AmendmentReviewService {
     private readonly storage: R2BundleRepository,
     private readonly idempotency: IdempotencyStore,
     private readonly composition = new CompositionService(pool, storage),
+    private readonly listing?: {
+      readonly controlPool: Pool;
+      readonly appAuthority: string;
+      readonly cursorSecret: string;
+    },
   ) {}
+
+  async listWaiting(options: {
+    readonly principal: Principal;
+    readonly limit?: number;
+    readonly cursor?: string | null;
+  }): Promise<{
+    readonly changes: WaitingChange[];
+    readonly total: number;
+    readonly nextCursor: string | null;
+  }> {
+    const { principal, cursor } = options;
+    authorize(principal, "skills:read");
+    const limit = options.limit ?? 50;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new DomainError(
+        "VALIDATION_FAILED",
+        "limit must be an integer between 1 and 100",
+        400,
+        {
+          field: "limit",
+        },
+      );
+    }
+    if (!this.listing) throw new Error("Waiting change listing is not configured");
+    const { appAuthority, controlPool, cursorSecret } = this.listing;
+    const scope = {
+      purpose: "waiting-changes",
+      workspaceId: principal.workspaceId,
+      filters: { actorType: principal.kind, actorId: principal.actorId },
+    };
+    const boundary =
+      cursor == null ? null : await decodeSignedCursor(cursorSecret, cursor, scope);
+    if (
+      boundary &&
+      (typeof boundary.createdAt !== "string" ||
+        !Number.isFinite(Date.parse(boundary.createdAt)) ||
+        typeof boundary.id !== "string" ||
+        !boundary.id)
+    ) {
+      throw new DomainError("CURSOR_INVALID", "The cursor is invalid", 400);
+    }
+    const [workspace, result] = await Promise.all([
+      controlPool.query<{ slug: string }>("SELECT slug FROM workspaces WHERE id = $1", [
+        principal.workspaceId,
+      ]),
+      this.pool.query<WaitingChangeRow & { total: string }>(
+        `WITH waiting AS (
+           SELECT review.id AS review_id, version.id AS version_id, version.base_version_id,
+                  skill.id AS skill_id, skill.slug, skill.name, version.change_summary,
+                  version.proposed_bump, review.policy_decision->>'reason' AS reason,
+                  review.decision_detail, review.requested_by_actor_type AS actor_type,
+                  review.requested_by_actor_id AS actor_id, review.requested_by_agent AS agent,
+                  review.created_at, review.updated_at,
+                  to_char(review.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_created_at,
+                  (skill.archived_at IS NULL AND head.semantic_version IS NOT NULL
+                   AND version.base_version_id = head.id) IS TRUE AS publishable
+             FROM amendment_reviews review
+             JOIN skill_versions version ON version.id = review.proposed_version_id
+               AND version.workspace_id = review.workspace_id AND version.skill_id = review.skill_id
+             JOIN skills skill ON skill.id = review.skill_id AND skill.workspace_id = review.workspace_id
+             LEFT JOIN skill_versions head ON head.id = skill.current_published_version_id
+               AND head.workspace_id = skill.workspace_id AND head.skill_id = skill.id
+            WHERE review.workspace_id = $1
+              AND review.status = 'pending' AND version.status = 'pending_review'
+         ), page AS (
+           SELECT * FROM waiting
+            WHERE $2::timestamptz IS NULL OR (created_at, review_id) > ($2::timestamptz, $3::text)
+            ORDER BY created_at, review_id
+            LIMIT $4
+         )
+         SELECT counts.total, page.*
+           FROM (SELECT count(*) AS total FROM waiting) counts
+           LEFT JOIN page ON true
+          ORDER BY page.created_at, page.review_id`,
+        [
+          principal.workspaceId,
+          boundary?.createdAt ?? null,
+          boundary?.id ?? null,
+          limit + 1,
+        ],
+      ),
+    ]);
+    const workspaceSlug = workspace.rows[0]?.slug;
+    if (!workspaceSlug) throw new WorkspaceAccessError();
+    const rows = result.rows.filter((row) => row.review_id).slice(0, limit);
+    const userIds = rows
+      .filter((row) => row.actor_type === "user")
+      .map((row) => row.actor_id);
+    const serviceIds = rows
+      .filter((row) => row.actor_type === "service_principal")
+      .map((row) => row.actor_id);
+    const names = await controlPool.query<{
+      actor_type: string;
+      actor_id: string;
+      name: string | null;
+    }>(
+      `SELECT 'user' AS actor_type, account.id AS actor_id, account.metadata->>'displayName' AS name
+         FROM authfn_users account
+         JOIN workspace_memberships member ON member.user_id = account.id
+        WHERE member.workspace_id = $1 AND account.id = ANY($2::text[])
+        UNION ALL
+       SELECT 'service_principal', id, name FROM service_principals
+        WHERE workspace_id = $1 AND id = ANY($3::text[])`,
+      [principal.workspaceId, userIds, serviceIds],
+    );
+    const senderNames = new Map(
+      names.rows.map((row) => [`${row.actor_type}:${row.actor_id}`, row.name]),
+    );
+    const mayPublish =
+      principal.kind === "user" && canPerform(principal, "skills:publish");
+    const changes = rows.map((row): WaitingChange => {
+      const { rule, maxBump, limit } = row.decision_detail ?? {};
+      return {
+        reviewId: row.review_id,
+        versionId: row.version_id,
+        baseVersionId: row.base_version_id,
+        skill: { id: row.skill_id, slug: row.slug, name: row.name },
+        summary: row.change_summary,
+        proposedBump: row.proposed_bump,
+        reason: row.reason,
+        rule: rule ? { source: rule.source, index: rule.index } : null,
+        maxBump: maxBump ?? null,
+        limit: limit
+          ? {
+              scope: limit.scope,
+              used: limit.used,
+              allowed: limit.allowed,
+              resetsAt: limit.resetsAt,
+            }
+          : null,
+        sender: {
+          actorType: row.actor_type,
+          actorId: row.actor_id,
+          agent: row.agent,
+          name: senderNames.get(`${row.actor_type}:${row.actor_id}`) ?? null,
+        },
+        createdAt: row.created_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+        reviewUrl: reviewPageUrl(appAuthority, workspaceSlug, row.slug, row.review_id),
+        canPublish: mayPublish && row.publishable,
+      };
+    });
+    const last = result.rows.length > limit ? rows.at(-1) : undefined;
+    return {
+      changes,
+      total: Number(result.rows[0]?.total ?? 0),
+      nextCursor: last
+        ? await encodeSignedCursor(cursorSecret, scope, {
+            createdAt: last.cursor_created_at,
+            id: last.review_id,
+          })
+        : null,
+    };
+  }
+
+  async withdraw(options: {
+    readonly principal: Principal;
+    readonly skillId?: string;
+    readonly reviewId: string;
+    readonly reason: unknown;
+    readonly idempotencyKey: string;
+    readonly requestId: string;
+    readonly fencingEpoch?: number;
+    readonly auditContext?: MutationAuditContext;
+  }): Promise<AmendmentReviewDetail> {
+    const { principal, reviewId, skillId, fencingEpoch } = options;
+    authorize(principal, "skills:amend");
+    const reason = WITHDRAWN_PREFIX + decisionReason(options.reason);
+    if (reason.length > 2_000) {
+      throw new DomainError(
+        "VALIDATION_FAILED",
+        `A withdrawal reason may contain at most ${String(2_000 - WITHDRAWN_PREFIX.length)} characters`,
+        400,
+        {
+          field: "reason",
+        },
+      );
+    }
+    validateIdempotencyKey(options.idempotencyKey);
+    const notFound = () =>
+      new DomainError("REVIEW_NOT_FOUND", "Review was not found", 404);
+    return withDomainTransaction(
+      this.pool,
+      options.requestId,
+      async ({ client }) => {
+        const values = [principal.workspaceId, reviewId, skillId ?? null];
+        const skill = await client.query(
+          `SELECT skill.id FROM skills skill
+             JOIN amendment_reviews review ON review.skill_id = skill.id
+               AND review.workspace_id = skill.workspace_id
+            WHERE review.workspace_id = $1 AND review.id = $2
+              AND ($3::text IS NULL OR skill.id = $3)
+            FOR UPDATE OF skill`,
+          values,
+        );
+        if (skill.rowCount !== 1) throw notFound();
+        const query = `${REVIEW_SELECT}
+           WHERE review.workspace_id = $1 AND review.id = $2
+             AND ($3::text IS NULL OR review.skill_id = $3)`;
+        const result = await client.query<ReviewRow>(
+          `${query} FOR UPDATE OF review, version`,
+          values,
+        );
+        const row = result.rows[0];
+        if (!row) throw notFound();
+        const actor = principalAuditActor(principal);
+        if (
+          row.requested_by_actor_type !== actor.actorType ||
+          row.requested_by_actor_id !== actor.actorId
+        ) {
+          throw new AuthorizationError();
+        }
+        if (
+          row.withdrawn &&
+          row.review_status === "rejected" &&
+          row.status === "rejected"
+        ) {
+          return toDetail(row);
+        }
+        if (row.review_status !== "pending" || row.status !== "pending_review") {
+          throw noLongerPending();
+        }
+        await recordReviewDecision(
+          client,
+          principal,
+          reviewId,
+          "rejected",
+          reason,
+          true,
+        );
+        await client.query(
+          "UPDATE skill_versions SET status = 'rejected' WHERE id = $1",
+          [row.id],
+        );
+        await insertMutationAudit(client, principal, options.auditContext, {
+          eventType: "amendment.review.withdrawn",
+          action: "skills:amend",
+          requestId: options.requestId,
+          resourceType: "amendment_review",
+          resourceId: reviewId,
+          skillId: row.skill_id,
+          versionId: row.id,
+          metadata: { decisionReasonProvided: true },
+        });
+        const updated = await client.query<ReviewRow>(query, values);
+        const final = updated.rows[0];
+        if (!final) throw notFound();
+        return toDetail(final);
+      },
+      { fencingEpoch },
+    );
+  }
 
   async list(options: {
     readonly skillId: string;
@@ -358,11 +762,7 @@ export class AmendmentReviewService {
           principal: options.principal,
         });
         if (existing.review.status !== "pending") {
-          throw new DomainError(
-            "SKILL_PUBLISH_CONFLICT",
-            "The amendment review is no longer pending",
-            409,
-          );
+          throw noLongerPending();
         }
         const stored = await this.storage.getCanonicalBundle(
           existing.candidate.objectKey,
@@ -381,25 +781,31 @@ export class AmendmentReviewService {
         }
         instructions = new TextDecoder("utf-8", { fatal: true }).decode(markdown);
       }
-      const actor = principalAuditActor(options.principal);
       return await withDomainTransaction(
         this.pool,
         options.requestId,
         async ({ client }) => {
-          const locked = await client.query<
-            ReviewRow & {
-              readonly current_published_version_id: string | null;
-              readonly current_semantic_version: string | null;
-              readonly archived_at: Date | null;
-            }
-          >(
+          const state = await client.query<{
+            current_published_version_id: string | null;
+            current_semantic_version: string | null;
+            archived_at: Date | null;
+          }>(
+            `SELECT skill.current_published_version_id,
+                    current.semantic_version AS current_semantic_version,
+                    skill.archived_at
+               FROM skills skill
+               LEFT JOIN skill_versions current
+                 ON current.id = skill.current_published_version_id
+              WHERE skill.id = $1 AND skill.workspace_id = $2
+              FOR UPDATE OF skill`,
+            [options.skillId, options.principal.workspaceId],
+          );
+          const current = state.rows[0];
+          const locked = await client.query<ReviewRow>(
             `${REVIEW_SELECT}
-              JOIN skills skill ON skill.id = review.skill_id
-              LEFT JOIN skill_versions current
-                ON current.id = skill.current_published_version_id
              WHERE review.workspace_id = $1 AND review.skill_id = $2
                AND review.id = $3
-             FOR UPDATE OF review, version, skill`,
+             FOR UPDATE OF review, version`,
             [options.principal.workspaceId, options.skillId, options.reviewId],
           );
           const row = locked.rows[0];
@@ -407,11 +813,7 @@ export class AmendmentReviewService {
             throw new DomainError("REVIEW_NOT_FOUND", "Review was not found", 404);
           }
           if (row.review_status !== "pending" || row.status !== "pending_review") {
-            throw new DomainError(
-              "SKILL_PUBLISH_CONFLICT",
-              "The amendment review is no longer pending",
-              409,
-            );
+            throw noLongerPending();
           }
           if (
             expectedUpdatedAt !== undefined &&
@@ -426,22 +828,6 @@ export class AmendmentReviewService {
           }
           let semanticVersion: string | null = null;
           if (options.decision === "approved") {
-            const state = await client.query<{
-              current_published_version_id: string | null;
-              current_semantic_version: string | null;
-              archived_at: Date | null;
-            }>(
-              `SELECT skill.current_published_version_id,
-                      current.semantic_version AS current_semantic_version,
-                      skill.archived_at
-                 FROM skills skill
-                 LEFT JOIN skill_versions current
-                   ON current.id = skill.current_published_version_id
-                WHERE skill.id = $1 AND skill.workspace_id = $2
-                FOR UPDATE OF skill`,
-              [options.skillId, options.principal.workspaceId],
-            );
-            const current = state.rows[0];
             if (current?.archived_at) {
               throw new DomainError(
                 "SKILL_ARCHIVED",
@@ -498,21 +884,21 @@ export class AmendmentReviewService {
               [row.id],
             );
           }
-          await client.query(
-            `UPDATE amendment_reviews
-                SET status = $2, decision_reason = $3,
-                    reviewed_by_actor_type = $4, reviewed_by_actor_id = $5,
-                    reviewed_by_user_id = $6, reviewed_at = now(), updated_at = now()
-              WHERE id = $1 AND status = 'pending'`,
-            [
-              options.reviewId,
-              options.decision,
-              options.reason,
-              actor.actorType,
-              actor.actorId,
-              options.principal.kind === "user" ? options.principal.userId : null,
-            ],
+          await recordReviewDecision(
+            client,
+            options.principal,
+            options.reviewId,
+            options.decision,
+            options.reason,
           );
+          if (semanticVersion !== null) {
+            await supersedeOutdatedReviews(client, {
+              workspaceId: options.principal.workspaceId,
+              skillId: options.skillId,
+              currentVersionId: row.id,
+              currentSemanticVersion: semanticVersion,
+            });
+          }
           await insertMutationAudit(client, options.principal, options.auditContext, {
             eventType: `amendment.review.${options.decision}`,
             action: "skills:publish",

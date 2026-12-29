@@ -451,6 +451,11 @@ export async function buildApiServices(
         bundleStorage,
         skillService.idempotency,
         compositionService,
+        {
+          controlPool: controlDatabase.pool,
+          appAuthority: runtime.deployment.topology.public.appAuthority,
+          cursorSecret: tenancySecret,
+        },
       ),
       skillVersionService: new SkillVersionService(
         database.pool,

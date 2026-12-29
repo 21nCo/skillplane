@@ -26,6 +26,7 @@ import { registerSkillSearchRoutes } from "./routes/search.js";
 import { registerSkillVersionRoutes } from "./routes/skill-versions.js";
 import { registerWorkspaceRoutes } from "./routes/workspaces.js";
 import { registerReviewRoutes } from "./routes/reviews.js";
+import { registerWaitingChangeRoutes } from "./routes/waiting-changes.js";
 import { registerOAuthMetadataRoutes } from "./routes/oauth-metadata.js";
 import { registerOAuthConnectionRoutes } from "./routes/oauth-connections.js";
 import { registerPublicStatsRoutes } from "./routes/public-stats.js";
@@ -157,6 +158,7 @@ export function createApiApp(options: ApiOptions = {}) {
   registerCompositionRoutes(app);
   registerAmendmentRoutes(app);
   registerReviewRoutes(app);
+  registerWaitingChangeRoutes(app);
   registerContextRoutes(app);
   registerContextNoteRoutes(app);
 

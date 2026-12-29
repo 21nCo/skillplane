@@ -144,9 +144,8 @@ with these scopes:
 - `contexts:read`
 - `contexts:write`
 
-Candidate approval, rejection, and amendment-policy changes require a user OAuth
-token with `skills:publish` and an `Admin` or `Owner` workspace role. Service
-credentials deliberately cannot publish or change review policy.
+Candidate approval and rejection require a user OAuth
+token with `skills:publish` and an `Admin` or `Owner` workspace role.
 
 The credential is displayed only once. In clients whose request-header field
 uses `key=value` syntax, enter:
@@ -250,7 +249,7 @@ cloud-hosted client can connect to it.
 
 ### Exposed tools
 
-Skillplane currently exposes 39 tools on the live MCP server.
+The MCP server registers 41 tools.
 
 Discover and retrieve:
 
@@ -291,8 +290,10 @@ Improve and review:
 
 - `skill_amend`
 - `skill_candidates_list`
+- `skill_candidates_waiting`
 - `skill_candidate_approve`
 - `skill_candidate_reject`
+- `skill_candidate_withdraw`
 - `skill_amendment_policy_get`
 - `skill_amendment_policy_update`
 
@@ -329,11 +330,22 @@ use `context_knowledge_update` to append a revision and
 The skill lifecycle follows the same discovery-first model. OAuth users with
 `skills:write` can create skills, change visibility, and archive or restore them.
 Agents propose immutable versions through `skill_amend`; authorized reviewers
-use `skill_candidates_list` and approve or reject each proposal. Workspace
-owners can inspect or update per-skill amendment policy, and
+use `skill_candidates_list` to see one skill’s review history or
+`skill_candidates_waiting` to page through waiting changes across a workspace.
+The sender can withdraw a pending change with `skill_candidate_withdraw`.
+Publishing a new version closes waiting changes whose published base it supersedes.
+
+Signed-in workspace members can use
+`GET /api/v1/workspaces/:workspaceId/waiting-changes` and
+`POST /api/v1/workspaces/:workspaceId/waiting-changes/:reviewId/withdraw`.
+Send a `reason` in the withdrawal body and an `Idempotency-Key` header.
+
+An access key with `skills:policy` may use `skill_amendment_policy_update` inside
+the workspace rule. The first version of a new skill is published at once and is outside the rule.
+Workspace owners can inspect or update per-skill amendment policy, and
 `skill_versions_diff` compares any two visible versions without downloading the
-entire bundles. Every state-changing tool requires an idempotency key and the
-latest `updatedAt` concurrency token.
+entire bundles. State-changing tools require an idempotency key. Approval,
+rejection, and policy updates also take the latest `updatedAt` concurrency token.
 
 OAuth refresh requests may omit the RFC 8707 `resource` parameter for clients
 that do not repeat it during refresh, including affected Codex releases. In

@@ -75,6 +75,10 @@ import {
   skillCandidatesListOutputSchema,
   skillCandidateDecisionInputSchema,
   skillCandidateDecisionOutputSchema,
+  skillCandidateWithdrawInputSchema,
+  skillCandidateWithdrawOutputSchema,
+  skillCandidatesWaitingInputSchema,
+  skillCandidatesWaitingOutputSchema,
   skillAmendmentPolicyGetInputSchema,
   skillAmendmentPolicyUpdateInputSchema,
   skillAmendmentPolicyOutputSchema,
@@ -113,6 +117,10 @@ import {
   skillVersionsDiff,
   skillVisibilityUpdate,
 } from "./tools/skill-lifecycle.js";
+import {
+  skillCandidateWithdraw,
+  skillCandidatesWaiting,
+} from "./tools/waiting-changes.js";
 import { workspaceRouteRequiredResult, type McpToolRuntime } from "./tools/shared.js";
 import { skillVersionsList } from "./tools/versions.js";
 import { z, type ZodType } from "zod";
@@ -417,6 +425,16 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       run: skillCandidatesList,
     }),
     tool({
+      name: "skill_candidates_waiting",
+      title: "List waiting changes",
+      description:
+        "List pending amendment reviews across a workspace, oldest first, with review links and a page cursor.",
+      input: skillCandidatesWaitingInputSchema,
+      output: skillCandidatesWaitingOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+      run: skillCandidatesWaiting,
+    }),
+    tool({
       name: "skill_amendment_policy_get",
       title: "Get skill amendment policy",
       description:
@@ -536,6 +554,16 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       output: skillCandidateDecisionOutputSchema,
       annotations: MUTATION_ANNOTATIONS,
       run: skillCandidateReject,
+    }),
+    tool({
+      name: "skill_candidate_withdraw",
+      title: "Withdraw a skill candidate",
+      description:
+        "Withdraw a pending amendment you submitted, recording your reason and preserving the proposed version.",
+      input: skillCandidateWithdrawInputSchema,
+      output: skillCandidateWithdrawOutputSchema,
+      annotations: MUTATION_ANNOTATIONS,
+      run: skillCandidateWithdraw,
     }),
     tool({
       name: "skill_amendment_policy_update",

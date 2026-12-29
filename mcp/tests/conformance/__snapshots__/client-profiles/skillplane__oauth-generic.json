@@ -5,7 +5,7 @@
     "id": "skillplane/oauth-generic",
     "version": "1"
   },
-  "catalogHash": "c71d1b4666275edd4d0084e0fe5d180e4fa785a15bf073e3b895b73edf9466d1",
+  "catalogHash": "c9579e26c43a3ce00332584b0912bb72538e78b46a6839ecd4722c1f4f88099a",
   "tools": [
     {
       "name": "context_archive",
@@ -210,9 +210,10 @@
     },
     {
       "name": "skill_amendment_policy_get",
-      "hash": "72dfd7129afcf889c8181342dba55e8cad58500a7cbfafaf51706209296720b5",
+      "hash": "0e470c9974f86594502db832e8383561075c94375e3df329762ff01ec29d3d23",
       "inputProperties": [
-        "skill"
+        "skill",
+        "includeEffective"
       ],
       "required": [
         "skill"
@@ -221,12 +222,13 @@
     },
     {
       "name": "skill_amendment_policy_update",
-      "hash": "f9026837ab7dfb67288b902a41fc32905fbd61ee4069ea5ae8e3a8949e08756a",
+      "hash": "8c944ced760b68a474ef08105211363d7ef3a3a1b3a06e48e04d92862bdbb586",
       "inputProperties": [
         "skill",
         "policy",
         "expectedUpdatedAt",
-        "idempotencyKey"
+        "idempotencyKey",
+        "includeEffective"
       ],
       "required": [
         "skill",
@@ -306,6 +308,23 @@
       "outputSchema": true
     },
     {
+      "name": "skill_candidate_withdraw",
+      "hash": "bdc125ac955679f004a96b73adc8060518590cbf3969beaee944ef97740bc450",
+      "inputProperties": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey"
+      ],
+      "required": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey"
+      ],
+      "outputSchema": true
+    },
+    {
       "name": "skill_candidates_list",
       "hash": "9ec98b6f93e8a06d85d22c21d5f8290fde665f935955b202cc7a3a250a33ecb8",
       "inputProperties": [
@@ -316,6 +335,19 @@
       ],
       "required": [
         "skill"
+      ],
+      "outputSchema": true
+    },
+    {
+      "name": "skill_candidates_waiting",
+      "hash": "0aaf241f223936d0289be1232333e3a6770950d4fd60c7a20c0885c8db2b0c1f",
+      "inputProperties": [
+        "workspaceId",
+        "limit",
+        "cursor"
+      ],
+      "required": [
+        "workspaceId"
       ],
       "outputSchema": true
     },
@@ -671,5 +703,5 @@
       "outputSchema": true
     }
   ],
-  "catalogBytes": 171525
+  "catalogBytes": 184773
 }

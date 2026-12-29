@@ -5,7 +5,7 @@
     "id": "skillplane/service-principal",
     "version": "1"
   },
-  "catalogHash": "1b15d7907e8b0914baa8c3fc28eec15220cdf9c037dde929be58a1bfdabcac94",
+  "catalogHash": "3d8fb12c6a12cc88ce7f5259bd8cacea7a02f67f9cc41da5492806055d294cf3",
   "tools": [
     {
       "name": "context_archive",
@@ -232,9 +232,10 @@
     },
     {
       "name": "skill_amendment_policy_get",
-      "hash": "8f2b02a703f78dfe57f061ff0d750e625bc46517d356f33aa64f77e24f41988e",
+      "hash": "19dd6e1e319b77b0663589d0f78db77c0d696bc8e1aeddd07da7ca76fd27269a",
       "inputProperties": [
         "skill",
+        "includeEffective",
         "caller"
       ],
       "required": [
@@ -245,12 +246,13 @@
     },
     {
       "name": "skill_amendment_policy_update",
-      "hash": "d03bc18ec9b2d85de60d937ece8341de9c36fd4aa207694c56372001ec26c50a",
+      "hash": "f03565b3e32d15d39f07fd750d6a58d9428f010c645abd8a456ea21e8a72116c",
       "inputProperties": [
         "skill",
         "policy",
         "expectedUpdatedAt",
         "idempotencyKey",
+        "includeEffective",
         "caller"
       ],
       "required": [
@@ -340,6 +342,25 @@
       "outputSchema": true
     },
     {
+      "name": "skill_candidate_withdraw",
+      "hash": "fbd348d9a4b202bb246e3277c0df29c955202a55fa9e0ba2dbd44f6866c1ae66",
+      "inputProperties": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey",
+        "caller"
+      ],
+      "required": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey",
+        "caller"
+      ],
+      "outputSchema": true
+    },
+    {
       "name": "skill_candidates_list",
       "hash": "025c90467762004fbd945eadab3644d498057bb52fc70bfe36c7de0780daeafb",
       "inputProperties": [
@@ -351,6 +372,21 @@
       ],
       "required": [
         "skill",
+        "caller"
+      ],
+      "outputSchema": true
+    },
+    {
+      "name": "skill_candidates_waiting",
+      "hash": "36b20ca8b6a2618c7810a39e67d7d42794c9c4cac60b406d5b140177cbbf5c6a",
+      "inputProperties": [
+        "workspaceId",
+        "limit",
+        "cursor",
+        "caller"
+      ],
+      "required": [
+        "workspaceId",
         "caller"
       ],
       "outputSchema": true
@@ -750,5 +786,5 @@
       "outputSchema": true
     }
   ],
-  "catalogBytes": 204103
+  "catalogBytes": 219021
 }
