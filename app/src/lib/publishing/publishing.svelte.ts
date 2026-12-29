@@ -221,7 +221,7 @@ export class Publishing {
     field: "dailyLimit" | "newSkillLimit",
     input: Pick<HTMLInputElement, "value" | "validity">,
   ) {
-    this.draft[field] = input.value;
+    if (!input.validity.badInput) this.draft[field] = input.value;
     this.draft[`${field}BadInput`] = input.validity.badInput;
   }
 

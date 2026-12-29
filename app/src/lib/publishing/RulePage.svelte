@@ -137,6 +137,9 @@
           options={startOptions}
           disabled={page.busy}
           bind:value={page.draft.newSkill}
+          onchange={() => {
+            page.draft.newSkillLimitBadInput = false;
+          }}
         />
       </div>
       {#if page.draft.newSkill === "own"}

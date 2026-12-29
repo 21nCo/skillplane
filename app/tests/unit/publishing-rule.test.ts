@@ -137,13 +137,16 @@ it.each(["dailyLimit", "newSkillLimit"] as const)(
     await page.load();
     page.edit();
     page.draft.newSkill = "own";
+    const previousLimit = page.draft[field];
     const input = { value: "", validity: { badInput: true } as ValidityState };
     page.setLimit(field, input);
+    expect(page.draft[field]).toBe(previousLimit);
     expect(page.canSave).toBe(false);
     await page.save();
     expect(api.putRule).not.toHaveBeenCalled();
 
     page.setLimit(field, { ...input, validity: { badInput: false } as ValidityState });
+    expect(page.draft[field]).toBe("");
     expect(page.canSave).toBe(true);
     await page.save();
     expect(api.putRule).toHaveBeenCalledOnce();
