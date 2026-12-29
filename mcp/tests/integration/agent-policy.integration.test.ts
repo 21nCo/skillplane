@@ -239,6 +239,22 @@ it("gives a viewer's policy-only key a committed timestamp and the legacy MCP sh
   expect(explained.workspaceRule?.dailyLimit).toBe(20);
 });
 
+it("refuses a wish outside the frame with the values a key may set", async () => {
+  const wish = await updateCall("test-mcp-outside-frame", viewer, { dailyLimit: 21 });
+  const refused = parseToolError(
+    await result(await environment.rawMcp(viewer.credential, wish)),
+  );
+  expect(refused.error).toMatchObject({
+    code: "AMENDMENT_POLICY_DENIED",
+    retryable: false,
+    details: {
+      allowedMaxBump: "minor",
+      allowedDailyLimit: 20,
+      allowedCredentialId: viewer.servicePrincipal.id,
+    },
+  });
+});
+
 it("requires all bearer scopes for a batch and keeps publishing tools person-only", async () => {
   const update = await updateCall("test-mcp-batch-update", allScopes);
   const read = rpc("skill_amendment_policy_get", "test-mcp-batch-read", {
@@ -247,7 +263,9 @@ it("requires all bearer scopes for a batch and keeps publishing tools person-onl
   });
   const missing = await environment.rawMcp(otherScopes.credential, [read, update]);
   expect(missing.status).toBe(403);
-  expect(missing.headers.get("www-authenticate")).toContain('scope="skills:policy"');
+  expect(missing.headers.get("www-authenticate")).toContain(
+    'scope="skills:policy skills:read"',
+  );
   const batch = await environment.rawMcp(allScopes.credential, [read, update]);
   expect(batch.status).toBe(200);
   const messages = (await batch.json()) as ToolEnvelope[];
@@ -280,6 +298,9 @@ it("requires all bearer scopes for a batch and keeps publishing tools person-onl
 
 it("uses the same access-key scope at the gateway and on forwarded requests", async () => {
   const workspaceId = environment.owner.workspaceId;
+  await environment.services.controlDatabase.pool.query(
+    "INSERT INTO workspace_regions (region_id) VALUES ('in-south') ON CONFLICT DO NOTHING",
+  );
   await environment.services.controlDatabase.pool.query(
     `INSERT INTO workspace_placements (workspace_id, region_id, epoch, state)
      VALUES ($1, 'in-south', 1, 'active')

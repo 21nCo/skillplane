@@ -562,7 +562,7 @@ export function skillAmendmentPolicyUpdate(
       const skill = await resolveSkill(runtime, execution, input.skill, {
         action: amendmentPolicyWriteAction(runtime.identity.kind),
         allowPublic: false,
-      } as Parameters<typeof resolveSkill>[3]);
+      });
       const skillPrincipal = principal(skill.principal);
       if (skillPrincipal.kind === "user" && skillPrincipal.role !== "owner") {
         throw new McpToolError(

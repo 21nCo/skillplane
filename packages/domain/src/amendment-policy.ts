@@ -356,7 +356,7 @@ function policyExplanation(
 
 function denied(credentialId: string, rule: WorkspacePublishingRule | null): never {
   throw new DomainError(
-    "AMENDMENT_POLICY_DENIED" as DomainError["code"],
+    "AMENDMENT_POLICY_DENIED",
     "The requested change is outside the rules this credential may set",
     403,
     {
@@ -574,7 +574,7 @@ export class AmendmentPolicyService {
             rows: [current],
           } = await client.query<{
             updated_at: Date;
-            amendment_policy: AmendmentPolicy;
+            amendment_policy: unknown;
           }>(
             `SELECT updated_at, amendment_policy
                FROM skills
@@ -588,7 +588,7 @@ export class AmendmentPolicyService {
           const policy =
             principal.kind === "service"
               ? mergeCredentialPolicy(
-                  current.amendment_policy,
+                  parseAmendmentPolicy(current.amendment_policy),
                   requested,
                   principal.servicePrincipalId,
                   rule,
