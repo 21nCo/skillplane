@@ -3,8 +3,13 @@ import {
   assertAuthfnCoreSchemaContract,
   assertAuthfnPluginSchemaContract,
 } from "./authfn.js";
-import { listDatafnTables, loadMigrations, migrationHashMatches } from "./migrate.js";
+import { loadMigrations, migrationHashMatches } from "./migrate.js";
 import type { MigrationRole } from "./migrate.js";
+import {
+  assertOnlyKeptRegionalTables,
+  listDatafnTables,
+  readTopologyMove,
+} from "./topology-kept-tables.js";
 import {
   GLOBAL_CONTROL_TABLES,
   REGIONAL_WORKSPACE_TABLES,
@@ -112,13 +117,15 @@ export async function verifyDatabase(
     if (missingTables.length > 0) {
       throw new Error(`Missing required tables: ${missingTables.join(", ")}`);
     }
+    const move = role === "control" ? await readTopologyMove(pool) : null;
     if (role !== "combined") {
-      const expected = new Set(requiredTables);
+      const expected = new Set([...requiredTables, ...(move?.keptTables ?? [])]);
       const unexpectedTables = tables.filter((table) => !expected.has(table));
       if (unexpectedTables.length > 0) {
         throw new Error(`Unexpected ${role} tables: ${unexpectedTables.join(", ")}`);
       }
     }
+    if (role === "control") await assertOnlyKeptRegionalTables(pool, move);
 
     const constraintResult = await pool.query<{ conname: string }>(
       `SELECT conname FROM pg_constraint ORDER BY conname`,

@@ -189,9 +189,87 @@ version of every currently public skill from the regional bucket to the global
 public bucket. Source and destination SHA-256 digests must both match before
 the metadata row becomes visible. Only after all placements are active in the
 declared cell and all public projection copies succeed does the command mark
-the cutover complete and prune regional tables from the control database. A
-retry verifies already-promoted workspaces instead of trusting placement state
-alone.
+the cutover complete. A retry verifies already-promoted workspaces instead of
+trusting placement state alone.
+
+The conversion has two steps, and the first never removes data.
+
+### Step 1: move and keep the old tables
+
+`pnpm db:migrate:topology` ends with the old regional tables still in the
+control database. One transaction closes them for writing, records them, and
+sets `topology_cutover_state` to `complete`. The record holds the source
+commit, the database fingerprints, the completion time, and the exact list of
+kept tables.
+
+- A trigger on every kept table refuses `INSERT`, `UPDATE`, `DELETE`, and
+  `TRUNCATE` with SQLSTATE `55000` for every role, including the table owner
+  and sessions with `session_replication_role = replica`. The table owner or a
+  superuser can still disable or drop that trigger, or alter or drop a table.
+  The ownership check reports a missing table or a disabled trigger.
+- Running the command again, or a later release, copies nothing and keeps the
+  tables. The ownership check of a release accepts exactly the recorded tables
+  and refuses every other regional table (`CONTROL_TABLE_PRESENT`).
+- No migration drops a regional table that holds rows from a control database
+  (`CONTROL_REGIONAL_TABLE_HAS_ROWS`), and none prunes it while the state is
+  `copying` (`TOPOLOGY_CUTOVER_IN_PROGRESS`). While the tables are kept, the
+  control database accepts only control migrations.
+
+### Step 2: compare, then remove the old tables
+
+Compare the databases from before and after the move with the independent
+comparison, which lives outside this repository. After it has passed, a person
+removes the old tables. No workflow runs this command:
+
+```bash
+pnpm db:remove-old-tables:topology --comparison /path/to/comparison.json
+```
+
+It uses the same database variables as the move. The file is the result of the
+comparison:
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "skillplane-topology-comparison",
+  "result": "pass",
+  "differences": 0,
+  "comparedAt": "2026-12-30T00:00:00.000Z",
+  "sourceCommit": "<cutover.sourceCommit>",
+  "cutover": { "id": "legacy-to-cells", "completedAt": "<cutover.completedAt>" },
+  "databaseFingerprints": {
+    "control": "<sha256>",
+    "cells": { "<region>": "<sha256>" }
+  },
+  "before": { "sha256": "<sha256>" },
+  "after": { "sha256": "<sha256>" }
+}
+```
+
+Take `sourceCommit`, `cutover`, and `databaseFingerprints` from the safety
+record of the move, `.data/production/topology-migration.json`. Its `cutover`
+entry always names the move. Its `applicationCommit` names the release that
+wrote the record, so the two commits differ after a later release. Times are
+UTC with milliseconds, exactly as shown.
+
+The command removes nothing when the file is missing, has an unknown or missing
+field, reports a difference, or names another commit, cutover, or database. It
+also refuses when a workspace is not active in a declared cell, when a cell
+lacks a regional table, or when the kept tables are not exactly the recorded,
+closed ones. Otherwise one transaction drops exactly the recorded tables,
+without `CASCADE`, and records the removal and the checksums of the comparison.
+From then on the control database may hold no regional table at all. Running the
+command again reports `alreadyRemoved` and changes nothing.
+
+If either command stops in the middle, fix the cause and run the same command
+again:
+
+| Stopped                                    | State                                         | Next run                                     |
+| ------------------------------------------ | --------------------------------------------- | -------------------------------------------- |
+| During the copy                            | `copying`, old tables untouched               | Verifies the copied workspaces and continues |
+| After completion, before the safety record | `complete`, old tables kept and closed        | Copies nothing and writes the safety record  |
+| During the removal                         | Unchanged, because the transaction rolls back | Checks everything again, then removes        |
+| After the removal                          | Tables removed and recorded                   | Reports `alreadyRemoved`                     |
 
 ## Regional outage and control-plane outage
 

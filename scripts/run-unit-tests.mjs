@@ -38,6 +38,7 @@ const localRuntimeTests = spawnSync(
     "scripts/test-local-oauth.test.mjs",
     "scripts/production-smoke.test.mjs",
     "scripts/production-topology-safety.test.mjs",
+    "scripts/topology-comparison.test.mjs",
     "scripts/release-tags.test.mjs",
     "scripts/rollback.test.mjs",
     "scripts/topology-manifest.test.mjs",

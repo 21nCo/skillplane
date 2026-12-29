@@ -7,6 +7,20 @@ import {
   prepareLegacyControlDatabase,
 } from "./migrate-topology-databases.mjs";
 
+const move = {
+  sourceCommit: "a".repeat(40),
+  databaseFingerprints: { control: "control", cells: { "in-south": "in-south" } },
+};
+
+// What the catalog queries of a control database with one old table return.
+function catalogRows(sql) {
+  if (sql.includes("to_regclass")) return [{ relation: "topology_cutover_state" }];
+  if (sql.includes("to_jsonb")) return [{ record: { state: "copying" } }];
+  if (sql.includes("__datafn_")) return [];
+  if (sql.includes("information_schema.tables")) return [{ table_name: "skills" }];
+  return undefined;
+}
+
 describe("topology cutover preparation", () => {
   it("applies combined source migrations before control ownership", async () => {
     const calls = [];
@@ -87,6 +101,8 @@ describe("topology cutover completion", () => {
     const client = {
       async query(sql, values) {
         calls.push({ sql, values });
+        const rows = catalogRows(sql);
+        if (rows) return { rows };
         if (sql.includes("SELECT state")) return { rows: [{ state: "copying" }] };
         if (sql.includes("SELECT count")) return { rows: [{ count: "0" }] };
         if (sql.includes("RETURNING id"))
@@ -98,16 +114,33 @@ describe("topology cutover completion", () => {
       },
     };
 
-    await completeTopologyCutover({ connect: async () => client }, "in-south");
+    await completeTopologyCutover({ connect: async () => client }, "in-south", move);
 
-    assert.equal(calls[0].sql, "BEGIN");
-    assert.match(calls[1].sql, /FOR UPDATE/u);
-    assert.match(calls[2].sql, /LEFT JOIN workspace_placements/u);
-    assert.deepEqual(calls[2].values, ["in-south"]);
-    assert.match(calls[3].sql, /rollbackTested/u);
-    assert.match(calls[4].sql, /state = 'complete'/u);
-    assert.equal(calls[5].sql, "COMMIT");
-    assert.equal(calls[6].sql, "RELEASE");
+    const order = [
+      /^BEGIN$/u,
+      /pg_advisory_xact_lock/u,
+      /LOCK TABLE public\."skills"/u,
+      /CREATE TRIGGER refuse_kept_table_write/u,
+      /ENABLE ALWAYS TRIGGER/u,
+      /FOR UPDATE/u,
+      /LEFT JOIN workspace_placements/u,
+      /rollbackTested/u,
+      /state = 'complete'/u,
+      /^COMMIT$/u,
+      /^RELEASE$/u,
+    ].map((pattern) => calls.findIndex(({ sql }) => pattern.test(sql)));
+    assert.equal(order.includes(-1), false);
+    assert.deepEqual(
+      order,
+      [...order].sort((left, right) => left - right),
+    );
+    assert.deepEqual(calls[order[6]].values, ["in-south"]);
+    assert.deepEqual(calls[order[8]].values, [
+      "in-south",
+      move.sourceCommit,
+      JSON.stringify(move.databaseFingerprints),
+      ["skills"],
+    ]);
   });
 
   it("rolls back without completing when a workspace is not placed", async () => {
@@ -115,6 +148,8 @@ describe("topology cutover completion", () => {
     const client = {
       async query(sql) {
         calls.push(sql);
+        const rows = catalogRows(sql);
+        if (rows) return { rows };
         if (sql.includes("SELECT state")) return { rows: [{ state: "copying" }] };
         if (sql.includes("SELECT count")) return { rows: [{ count: "1" }] };
         return { rows: [] };
@@ -125,7 +160,7 @@ describe("topology cutover completion", () => {
     };
 
     await assert.rejects(
-      completeTopologyCutover({ connect: async () => client }, "in-south"),
+      completeTopologyCutover({ connect: async () => client }, "in-south", move),
       /TOPOLOGY_CUTOVER_PLACEMENTS_INCOMPLETE/u,
     );
     assert.equal(calls.at(-2), "ROLLBACK");

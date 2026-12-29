@@ -59,6 +59,7 @@ const controlRewound = [
   "0062_control_oauth_provider.sql",
   "0063_control_oauth_cutover.sql",
   "0065_control_policy_scope.sql",
+  "0068_control_kept_topology_tables.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -165,6 +166,11 @@ async function rewind() {
     await pool.query(entryFromRollback);
     await pool.query(signupFromRollback);
     await pool.query(`BEGIN;
+      ALTER TABLE topology_cutover_state
+        DROP COLUMN source_commit, DROP COLUMN database_fingerprints,
+        DROP COLUMN kept_tables, DROP COLUMN kept_tables_removed_at,
+        DROP COLUMN kept_tables_comparison;
+      DROP FUNCTION skillplane_refuse_kept_table_write();
       ALTER TABLE public_skill_version_lifecycle
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
@@ -185,7 +191,8 @@ async function rewind() {
                     '0057_control_authfn_otp_email_index.sql',
                     '0059_control_atomic_kv.sql',
                     '0062_control_oauth_provider.sql',
-                    '0063_control_oauth_cutover.sql');
+                    '0063_control_oauth_cutover.sql',
+                    '0068_control_kept_topology_tables.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(

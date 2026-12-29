@@ -5,6 +5,11 @@ import {
   REGIONAL_WORKSPACE_TABLES,
 } from "../../packages/control-plane/dist/table-ownership.js";
 import {
+  assertOnlyKeptRegionalTables,
+  readTopologyMove,
+  TOPOLOGY_CUTOVER_ID,
+} from "../../packages/db/dist/src/topology-kept-tables.js";
+import {
   parseDirectPostgresUrl,
   postgresTlsEvidence,
   productionDatabase,
@@ -40,7 +45,7 @@ export function topologyCellEnvironment(regionId, suffix) {
   return `SKILLPLANE_CELL_${regionId.replaceAll("-", "_").toUpperCase()}_${suffix}`;
 }
 
-function fingerprints(databases) {
+export function topologyFingerprints(databases) {
   return {
     control: databases.control.fingerprint,
     cells: Object.fromEntries(
@@ -156,7 +161,7 @@ export function createTopologyMigrationSafetyState(input) {
     createdAt: input.createdAt ?? new Date().toISOString(),
     applicationCommit: input.sourceRevision.commit,
     topologySha256: sha256(JSON.stringify(input.manifest)),
-    databaseFingerprints: fingerprints(input.databases),
+    databaseFingerprints: topologyFingerprints(input.databases),
     bucketIdentities: bucketEvidence(input.manifest, input.buckets),
     backups: backupEvidence(input.backups),
     controlRole: input.control.role,
@@ -164,6 +169,17 @@ export function createTopologyMigrationSafetyState(input) {
       Object.entries(input.cells).map(([regionId, result]) => [regionId, result.role]),
     ),
     cutoverComplete: input.cutoverComplete,
+    // The move itself. A later release writes its own applicationCommit above,
+    // while the comparison of before and after stays bound to these values.
+    ...(input.move
+      ? {
+          cutover: {
+            id: TOPOLOGY_CUTOVER_ID,
+            completedAt: input.move.completedAt,
+            sourceCommit: input.move.sourceCommit,
+          },
+        }
+      : {}),
   };
 }
 
@@ -171,7 +187,7 @@ export function assertRecentTopologyMigrationState(input) {
   const { state, backups, manifest, databases, sourceRevision } = input;
   const now = input.now ?? Date.now();
   const createdAt = Date.parse(state?.createdAt);
-  const expectedFingerprints = fingerprints(databases);
+  const expectedFingerprints = topologyFingerprints(databases);
   const expectedCells = Object.fromEntries(
     manifest.cells.map((cell) => [cell.regionId, "regional"]),
   );
@@ -199,7 +215,7 @@ export function assertRecentTopologyMigrationState(input) {
   return state;
 }
 
-async function databaseRelations(database, applicationName) {
+async function databaseRelations(database, applicationName, tlsEvidence) {
   const pool = new Pool({
     connectionString: database.url,
     application_name: applicationName,
@@ -223,7 +239,7 @@ async function databaseRelations(database, applicationName) {
       return {
         pool,
         tables: new Set(tables.rows.map((row) => row.table_name)),
-        tls: postgresTlsEvidence(client, ssl.rows[0]),
+        tls: tlsEvidence(client, ssl.rows[0]),
       };
     } finally {
       client.release();
@@ -246,14 +262,42 @@ function forbidTables(tables, forbidden, label) {
   }
 }
 
-export async function verifyProductionTopologyDatabaseOwnership(manifest, databases) {
+export async function assertWorkspacesPlaced(client, allowedRegions) {
+  const placements = await client.query(
+    `SELECT count(*)::integer AS count
+       FROM workspaces AS workspace
+       LEFT JOIN workspace_placements AS placement
+         ON placement.workspace_id = workspace.id
+      WHERE placement.workspace_id IS NULL
+         OR placement.state <> 'active'
+         OR NOT (placement.region_id = ANY($1::text[]))`,
+    [allowedRegions],
+  );
+  if (Number(placements.rows[0]?.count ?? 0) !== 0) {
+    throw new Error("TOPOLOGY_WORKSPACE_PLACEMENT_INVALID");
+  }
+}
+
+// The control database holds no regional table, except the old tables that the
+// move recorded: those must all be there, closed for writing, until
+// `db:remove-old-tables:topology` has dropped them.
+export async function verifyProductionTopologyDatabaseOwnership(
+  manifest,
+  databases,
+  options = {},
+) {
+  const tlsEvidence = options.tlsEvidence ?? postgresTlsEvidence;
+  let keptTableCount;
   const control = await databaseRelations(
     databases.control,
     "skillplane-production-topology-control-preflight",
+    tlsEvidence,
   );
   try {
     requireTables(control.tables, GLOBAL_CONTROL_TABLES, "CONTROL");
-    forbidTables(control.tables, REGIONAL_WORKSPACE_TABLES, "CONTROL");
+    const move = await readTopologyMove(control.pool);
+    await assertOnlyKeptRegionalTables(control.pool, move);
+    keptTableCount = move?.keptTables.length ?? 0;
     const allowedRegions = manifest.cells.map((cell) => cell.regionId);
     const cutover = await control.pool.query(
       `SELECT state, target_region_id
@@ -266,19 +310,7 @@ export async function verifyProductionTopologyDatabaseOwnership(manifest, databa
     ) {
       throw new Error("TOPOLOGY_CUTOVER_INCOMPLETE");
     }
-    const placements = await control.pool.query(
-      `SELECT count(*)::integer AS count
-         FROM workspaces AS workspace
-         LEFT JOIN workspace_placements AS placement
-           ON placement.workspace_id = workspace.id
-        WHERE placement.workspace_id IS NULL
-           OR placement.state <> 'active'
-           OR NOT (placement.region_id = ANY($1::text[]))`,
-      [allowedRegions],
-    );
-    if (Number(placements.rows[0]?.count ?? 0) !== 0) {
-      throw new Error("TOPOLOGY_WORKSPACE_PLACEMENT_INVALID");
-    }
+    await assertWorkspacesPlaced(control.pool, allowedRegions);
   } finally {
     await control.pool.end();
   }
@@ -288,6 +320,7 @@ export async function verifyProductionTopologyDatabaseOwnership(manifest, databa
     const regional = await databaseRelations(
       databases.cells[cell.regionId],
       `skillplane-production-topology-${cell.regionId}-preflight`,
+      tlsEvidence,
     );
     try {
       requireTables(
@@ -305,7 +338,11 @@ export async function verifyProductionTopologyDatabaseOwnership(manifest, databa
     }
   }
   return {
-    control: { tableCount: control.tables.size, tls: control.tls },
+    control: {
+      tableCount: control.tables.size,
+      keptTableCount,
+      tls: control.tls,
+    },
     cells,
   };
 }

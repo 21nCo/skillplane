@@ -5,6 +5,12 @@ import { packageRoot } from "./database-url.js";
 
 import { resolve } from "node:path";
 import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
+import {
+  assertOnlyKeptRegionalTables,
+  listDatafnTables,
+  readTopologyMove,
+  SCHEMA_MIGRATION_LOCK,
+} from "./topology-kept-tables.js";
 
 export { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
 
@@ -114,27 +120,35 @@ async function ensureLedger(client: PoolClient): Promise<void> {
   `);
 }
 
-export async function listDatafnTables(
-  client: Pool | PoolClient,
+// A control database may only lose regional tables that never held a row, such
+// as the ones the shared early migrations create in a new database. Tables the
+// move kept stay until the separate removal command drops them.
+async function pruneRegionalTables(
+  client: PoolClient,
+  unowned: readonly string[],
 ): Promise<readonly string[]> {
-  const result = await client.query<{ table_name: string }>(
-    `SELECT table_name
-         FROM information_schema.tables AS candidate
-        WHERE table_schema = 'public'
-          AND table_type = 'BASE TABLE'
-          AND (
-            left(table_name, 9) = '__datafn_'
-            OR EXISTS (
-              SELECT 1
-                FROM information_schema.columns AS column_definition
-               WHERE column_definition.table_schema = candidate.table_schema
-                 AND column_definition.table_name = candidate.table_name
-                 AND column_definition.column_name = '__ns'
-            )
-          )
-        ORDER BY table_name`,
-  );
-  return result.rows.map((row) => row.table_name);
+  const move = await readTopologyMove(client);
+  if (move?.state === "copying") {
+    throw new Error("TOPOLOGY_CUTOVER_IN_PROGRESS");
+  }
+  const kept = move?.keptTables ?? [];
+  for (const table of unowned) {
+    if (kept.includes(table)) continue;
+    const relation = `public.${quoteIdentifier(table)}`;
+    const present = await client.query<{ relation: string | null }>(
+      "SELECT to_regclass($1)::text AS relation",
+      [relation],
+    );
+    if (!present.rows[0]?.relation) continue;
+    await client.query(`LOCK TABLE ${relation} IN ACCESS EXCLUSIVE MODE`);
+    const rows = await client.query(`SELECT 1 FROM ${relation} LIMIT 1`);
+    if (rows.rows.length > 0) {
+      throw new Error(`CONTROL_REGIONAL_TABLE_HAS_ROWS:${table}`);
+    }
+    await client.query(`DROP TABLE ${relation} CASCADE`);
+  }
+  await assertOnlyKeptRegionalTables(client, move);
+  return kept;
 }
 
 async function enforcePhysicalOwnership(
@@ -142,6 +156,7 @@ async function enforcePhysicalOwnership(
   role: Exclude<MigrationRole, "combined">,
 ): Promise<void> {
   const plan = physicalOwnershipPlan(role, await listDatafnTables(client));
+  let kept: readonly string[] = [];
   if (role === "regional") {
     await client.query(
       "DROP TRIGGER IF EXISTS audit_events_public_stats_counter_insert ON audit_events",
@@ -150,10 +165,14 @@ async function enforcePhysicalOwnership(
       "DROP FUNCTION IF EXISTS skillplane_increment_public_agent_skill_uses()",
     );
   }
-  for (const table of plan.unowned) {
-    await client.query(`DROP TABLE IF EXISTS ${quoteIdentifier(table)} CASCADE`);
+  if (role === "control") {
+    kept = await pruneRegionalTables(client, plan.unowned);
+  } else {
+    for (const table of plan.unowned) {
+      await client.query(`DROP TABLE IF EXISTS ${quoteIdentifier(table)} CASCADE`);
+    }
   }
-  const expected = new Set<string>(plan.expected);
+  const expected = new Set<string>([...plan.expected, ...kept]);
   const actual = await client.query<{ table_name: string }>(
     `SELECT table_name
          FROM information_schema.tables
@@ -241,8 +260,19 @@ export async function migrateDatabase(
       );
     }
     await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-      "skillplane-schema-migrations-v1",
+      SCHEMA_MIGRATION_LOCK,
     ]);
+    // Regional migrations would change the old tables that the move kept, and
+    // the regional role would drop the control tables beside them.
+    if (
+      role === "regional" ||
+      (role === "combined" && !options.skipRegionalAfterCutover)
+    ) {
+      const move = await readTopologyMove(client);
+      if (move && move.keptTables.length > 0) {
+        throw new Error(`TOPOLOGY_KEPT_TABLES_REQUIRE_CONTROL_ROLE:${role}`);
+      }
+    }
     // Decide under the same lock used by physical ownership pruning. A caller
     // waiting behind another cutover must observe its completed state here.
     if (role === "combined" && options.skipRegionalAfterCutover) {
@@ -409,9 +439,7 @@ export async function migrateDatabase(
     return { role, applied, alreadyApplied };
   } finally {
     await client
-      .query("SELECT pg_advisory_unlock(hashtext($1))", [
-        "skillplane-schema-migrations-v1",
-      ])
+      .query("SELECT pg_advisory_unlock(hashtext($1))", [SCHEMA_MIGRATION_LOCK])
       .catch(() => undefined);
     client.release();
     await pool.end();

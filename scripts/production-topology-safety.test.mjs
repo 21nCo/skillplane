@@ -77,6 +77,27 @@ describe("production topology safety evidence", () => {
     );
   });
 
+  it("names the completed move beside the commit of this release", () => {
+    const cutover = {
+      id: "legacy-to-cells",
+      completedAt: "2026-08-01T00:00:00.000Z",
+      sourceCommit: "c".repeat(40),
+    };
+    const record = createTopologyMigrationSafetyState({
+      sourceRevision,
+      manifest,
+      databases,
+      buckets,
+      backups,
+      control: { role: "control" },
+      cells: {},
+      cutoverComplete: true,
+      move: cutover,
+    });
+    assert.equal(record.applicationCommit, sourceRevision.commit);
+    assert.deepEqual(record.cutover, cutover);
+  });
+
   it("rejects a migration from another application commit", () => {
     assert.throws(
       () =>

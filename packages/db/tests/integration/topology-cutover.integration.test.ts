@@ -8,7 +8,12 @@ import {
 } from "@skillplane/control-plane";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { migrateDatabase, resolveTestDatabaseUrl } from "../../src/index.js";
+import {
+  closeRegionalTables,
+  migrateDatabase,
+  recordCompletedMove,
+  resolveTestDatabaseUrl,
+} from "../../src/index.js";
 
 class MemoryObjects implements CutoverObjectStore {
   readonly objects = new Map<string, Uint8Array>();
@@ -207,7 +212,7 @@ describe("combined database topology cutover", () => {
     await admin.end();
   }, 30_000);
 
-  it("copies and verifies populated workspaces before pruning the control source", async () => {
+  it("copies and verifies populated workspaces and keeps the control source", async () => {
     await migrateDatabase(legacyUrl, {
       role: "control",
       initialWorkspaceRegion: "legacy",
@@ -487,11 +492,20 @@ describe("combined database topology cutover", () => {
           entry.checks.every((check) => check.matched),
         ),
       ).toBe(true);
-      await control.query(
-        `UPDATE topology_cutover_state
-            SET state = 'complete', completed_at = now(), updated_at = now()
-          WHERE id = 'legacy-to-cells'`,
-      );
+      const completion = await control.connect();
+      try {
+        await completion.query("BEGIN");
+        const keptTables = await closeRegionalTables(completion);
+        await recordCompletedMove(completion, {
+          targetRegionId: "in-south",
+          sourceCommit: "a".repeat(40),
+          databaseFingerprints: { control: "control", cells: { "in-south": "cell" } },
+          keptTables,
+        });
+        await completion.query("COMMIT");
+      } finally {
+        completion.release();
+      }
       await expect(
         control.query(
           `INSERT INTO workspaces (id, workspace_id, slug, name)
@@ -544,12 +558,12 @@ describe("combined database topology cutover", () => {
     try {
       await expect(
         finalControl.query<{
-          regional_table: string | null;
+          old_skills: string;
           region_id: string;
           cutover_state: string;
           projected: string;
         }>(
-          `SELECT to_regclass('public.skills')::text AS regional_table,
+          `SELECT (SELECT count(*)::text FROM skills WHERE id = $2) AS old_skills,
                   placement.region_id,
                   cutover.state AS cutover_state,
                   (SELECT count(*)::text FROM public_skill_projections
@@ -558,12 +572,12 @@ describe("combined database topology cutover", () => {
              JOIN topology_cutover_state cutover
                ON cutover.id = 'legacy-to-cells'
             WHERE placement.workspace_id = $1`,
-          [workspaceId],
+          [workspaceId, skillId],
         ),
       ).resolves.toMatchObject({
         rows: [
           {
-            regional_table: null,
+            old_skills: "1",
             region_id: "in-south",
             cutover_state: "complete",
             projected: "1",

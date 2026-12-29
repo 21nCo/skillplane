@@ -9,6 +9,7 @@ import {
   REGIONAL_WORKSPACE_TABLES,
 } from "../../packages/control-plane/dist/table-ownership.js";
 import { loadMigrations } from "../../packages/db/dist/src/migrate.js";
+import { readTopologyMove } from "../../packages/db/dist/src/topology-kept-tables.js";
 import { renderDevelopmentTopologyConfigs } from "../render-development-topology-config.mjs";
 import {
   developmentDatabase,
@@ -315,7 +316,10 @@ async function relations(database) {
         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
         ORDER BY table_name`,
     );
-    return new Set(result.rows.map((row) => row.table_name));
+    return {
+      tables: new Set(result.rows.map((row) => row.table_name)),
+      kept: (await readTopologyMove(pool))?.keptTables ?? [],
+    };
   } finally {
     await pool.end();
   }
@@ -439,7 +443,8 @@ async function migrationState(database) {
           ).rows[0].count,
         )
       : 0;
-    return { tables, applied };
+    const kept = (await readTopologyMove(pool))?.keptTables ?? [];
+    return { tables, applied, kept };
   } finally {
     await pool.end();
   }
@@ -469,24 +474,26 @@ export async function assertDevelopmentTopologyPrepared(databases) {
   for (const [label, database, forbiddenTables] of targets) {
     const state = await migrationState(database);
     if (state.applied === 0) throw notPrepared(label, "empty");
-    const forbidden = forbiddenTables.find((table) => state.tables.has(table));
+    const forbidden = forbiddenTables.find(
+      (table) => state.tables.has(table) && !state.kept.includes(table),
+    );
     if (forbidden) throw notPrepared(label, forbidden);
   }
 }
 
 export async function verifyDevelopmentTopologyDatabaseOwnership(databases) {
-  const control = await relations(databases.control);
+  const { tables: control, kept } = await relations(databases.control);
   for (const required of GLOBAL_CONTROL_TABLES) {
     if (!control.has(required)) throw new Error(`CONTROL_TABLE_MISSING:${required}`);
   }
   for (const forbidden of REGIONAL_WORKSPACE_TABLES) {
-    if (control.has(forbidden)) {
+    if (control.has(forbidden) && !kept.includes(forbidden)) {
       throw new Error(`CONTROL_REGIONAL_TABLE_PRESENT:${forbidden}`);
     }
   }
   const cells = {};
   for (const [regionId, database] of Object.entries(databases.cells)) {
-    const tables = await relations(database);
+    const { tables } = await relations(database);
     for (const required of REGIONAL_WORKSPACE_TABLES) {
       if (!tables.has(required)) {
         throw new Error(`CELL_TABLE_MISSING:${regionId}:${required}`);

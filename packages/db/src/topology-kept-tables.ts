@@ -1,0 +1,250 @@
+import type { Pool, PoolClient } from "pg";
+import {
+  GLOBAL_CONTROL_TABLES,
+  physicalOwnershipPlan,
+} from "@skillplane/control-plane/table-ownership";
+
+type Queryable = Pick<Pool | PoolClient, "query">;
+
+const writeGuard = "refuse_kept_table_write";
+const writeGuardFunction = "skillplane_refuse_kept_table_write";
+
+export const TOPOLOGY_CUTOVER_ID = "legacy-to-cells";
+
+// Held by every schema migration, by the completion of the move and by the
+// removal of the old tables, so none of them sees another one half done.
+export const SCHEMA_MIGRATION_LOCK = "skillplane-schema-migrations-v1";
+
+export interface TopologyDatabaseFingerprints {
+  readonly control: string;
+  readonly cells: Readonly<Record<string, string>>;
+}
+
+export interface TopologyMove {
+  readonly state: "inactive" | "copying" | "complete";
+  readonly completedAt: string | null;
+  readonly sourceCommit: string | null;
+  readonly databaseFingerprints: TopologyDatabaseFingerprints | null;
+  /** Every table the move kept, also after their removal; null if it kept none. */
+  readonly recordedTables: readonly string[] | null;
+  /** The tables that must still be there: empty before the move and after the removal. */
+  readonly keptTables: readonly string[];
+  readonly removedAt: string | null;
+}
+
+interface TopologyMoveRecord {
+  readonly state: TopologyMove["state"];
+  readonly completed_at?: string | null;
+  readonly source_commit?: string | null;
+  readonly database_fingerprints?: TopologyDatabaseFingerprints | null;
+  readonly kept_tables?: readonly string[] | null;
+  readonly kept_tables_removed_at?: string | null;
+}
+
+function publicTable(name: string): string {
+  return `public."${name.replaceAll('"', '""')}"`;
+}
+
+function isoTimestamp(value: string | null | undefined): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
+/**
+ * Reads the move from the control database. The row is read as JSON so that a
+ * database from before migration 0068 reports a move without kept tables
+ * instead of failing on a missing column.
+ */
+export async function readTopologyMove(
+  client: Queryable,
+): Promise<TopologyMove | null> {
+  const relation = await client.query<{ relation: string | null }>(
+    "SELECT to_regclass('public.topology_cutover_state')::text AS relation",
+  );
+  if (!relation.rows[0]?.relation) return null;
+  const result = await client.query<{ record: TopologyMoveRecord }>(
+    `SELECT to_jsonb(cutover) AS record
+       FROM public.topology_cutover_state AS cutover
+      WHERE id = $1`,
+    [TOPOLOGY_CUTOVER_ID],
+  );
+  const record = result.rows[0]?.record;
+  if (!record) return null;
+  const recordedTables = record.kept_tables ?? null;
+  const removedAt = isoTimestamp(record.kept_tables_removed_at);
+  return {
+    state: record.state,
+    completedAt: isoTimestamp(record.completed_at),
+    sourceCommit: record.source_commit ?? null,
+    databaseFingerprints: record.database_fingerprints ?? null,
+    recordedTables,
+    keptTables: recordedTables && !removedAt ? recordedTables : [],
+    removedAt,
+  };
+}
+
+async function publicTables(client: Queryable): Promise<readonly string[]> {
+  const result = await client.query<{ table_name: string }>(
+    `SELECT table_name
+       FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+      ORDER BY table_name`,
+  );
+  return result.rows.map((row) => row.table_name);
+}
+
+/** Dynamic DataFn tables: internal ones and those with a namespace column. */
+export async function listDatafnTables(client: Queryable): Promise<readonly string[]> {
+  const result = await client.query<{ table_name: string }>(
+    `SELECT table_name
+         FROM information_schema.tables AS candidate
+        WHERE table_schema = 'public'
+          AND table_type = 'BASE TABLE'
+          AND (
+            left(table_name, 9) = '__datafn_'
+            OR EXISTS (
+              SELECT 1
+                FROM information_schema.columns AS column_definition
+               WHERE column_definition.table_schema = candidate.table_schema
+                 AND column_definition.table_name = candidate.table_name
+                 AND column_definition.column_name = '__ns'
+            )
+          )
+        ORDER BY table_name`,
+  );
+  return result.rows.map((row) => row.table_name);
+}
+
+/** The regional tables that are in the control database right now. */
+export async function listRegionalTablesInControl(
+  client: Queryable,
+): Promise<readonly string[]> {
+  const present = new Set(await publicTables(client));
+  const plan = physicalOwnershipPlan("control", await listDatafnTables(client));
+  return plan.unowned.filter((table) => present.has(table)).sort();
+}
+
+/**
+ * Refuses a control database whose regional tables are not exactly the ones
+ * the move kept, or where one of those can be written to. Without kept tables
+ * this is the strict rule: no regional table at all.
+ */
+export async function assertOnlyKeptRegionalTables(
+  client: Queryable,
+  move: TopologyMove | null,
+): Promise<void> {
+  const kept = move?.keptTables ?? [];
+  const present = await listRegionalTablesInControl(client);
+  const other = present.find((table) => !kept.includes(table));
+  if (other) throw new Error(`CONTROL_TABLE_PRESENT:${other}`);
+  if (kept.length === 0) return;
+  const tables = await publicTables(client);
+  const missing = kept.find((table) => !tables.includes(table));
+  if (missing) throw new Error(`CONTROL_KEPT_TABLE_MISSING:${missing}`);
+  // tgtype 62: BEFORE, per statement, for INSERT, DELETE, UPDATE and TRUNCATE.
+  // tgenabled 'A': also when replication triggers are switched off.
+  const guarded = await client.query<{ table_name: string }>(
+    `SELECT relation.relname AS table_name
+       FROM pg_trigger AS guard
+       JOIN pg_class AS relation ON relation.oid = guard.tgrelid
+      WHERE relation.relnamespace = 'public'::regnamespace
+        AND guard.tgname = $1
+        AND guard.tgfoid = to_regproc($2)
+        AND guard.tgenabled = 'A'
+        AND guard.tgtype = 62`,
+    [writeGuard, `public.${writeGuardFunction}`],
+  );
+  const names = new Set(guarded.rows.map((row) => row.table_name));
+  const writable = kept.find((table) => !names.has(table));
+  if (writable) throw new Error(`CONTROL_KEPT_TABLE_WRITABLE:${writable}`);
+}
+
+/**
+ * Blocks writes to every regional table in the control database. Call it at
+ * the start of the transaction that completes the move: the locks wait for
+ * writers that are still running.
+ */
+export async function closeRegionalTables(
+  client: PoolClient,
+): Promise<readonly string[]> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+    SCHEMA_MIGRATION_LOCK,
+  ]);
+  const move = await readTopologyMove(client);
+  if (move?.state !== "copying") throw new Error("TOPOLOGY_CUTOVER_NOT_COPYING");
+  const tables = await listRegionalTablesInControl(client);
+  if (tables.length === 0) throw new Error("TOPOLOGY_OLD_TABLES_MISSING");
+  await client.query(
+    `LOCK TABLE ${tables.map(publicTable).join(", ")} IN SHARE ROW EXCLUSIVE MODE`,
+  );
+  for (const table of tables) {
+    await client.query(
+      `CREATE TRIGGER ${writeGuard}
+         BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${publicTable(table)}
+         FOR EACH STATEMENT EXECUTE FUNCTION ${writeGuardFunction}()`,
+    );
+    await client.query(
+      `ALTER TABLE ${publicTable(table)} ENABLE ALWAYS TRIGGER ${writeGuard}`,
+    );
+  }
+  return tables;
+}
+
+/** Marks the move complete and records it, in the caller's transaction. */
+export async function recordCompletedMove(
+  client: PoolClient,
+  move: {
+    readonly targetRegionId: string;
+    readonly sourceCommit: string;
+    readonly databaseFingerprints: TopologyDatabaseFingerprints;
+    readonly keptTables: readonly string[];
+  },
+): Promise<void> {
+  // Whole milliseconds, so the ISO 8601 text of completed_at identifies it.
+  const completed = await client.query(
+    `UPDATE topology_cutover_state
+        SET state = 'complete', target_region_id = $1,
+            completed_at = date_trunc('milliseconds', now()), updated_at = now(),
+            source_commit = $2, database_fingerprints = $3::jsonb, kept_tables = $4
+      WHERE id = '${TOPOLOGY_CUTOVER_ID}' AND state = 'copying'
+      RETURNING id`,
+    [
+      move.targetRegionId,
+      move.sourceCommit,
+      JSON.stringify(move.databaseFingerprints),
+      move.keptTables,
+    ],
+  );
+  if (completed.rowCount !== 1) {
+    throw new Error("TOPOLOGY_CUTOVER_COMPLETION_CONFLICT");
+  }
+}
+
+/**
+ * Drops exactly the tables the move recorded, in the caller's transaction.
+ * There is no CASCADE: anything else that depends on them stops the removal.
+ */
+export async function dropKeptTables(
+  client: PoolClient,
+  move: TopologyMove,
+  comparison: Readonly<Record<string, string>>,
+): Promise<readonly string[]> {
+  const tables = move.keptTables;
+  const control = new Set<string>([
+    ...GLOBAL_CONTROL_TABLES,
+    "skillplane_schema_migrations",
+  ]);
+  const owned = tables.find((table) => control.has(table));
+  if (owned) throw new Error(`TOPOLOGY_KEPT_TABLE_IS_CONTROL:${owned}`);
+  if (tables.length === 0) throw new Error("TOPOLOGY_KEPT_TABLES_NOT_RECORDED");
+  await client.query(`DROP TABLE ${tables.map(publicTable).join(", ")}`);
+  const recorded = await client.query(
+    `UPDATE topology_cutover_state
+        SET kept_tables_removed_at = now(), kept_tables_comparison = $1::jsonb,
+            updated_at = now()
+      WHERE id = '${TOPOLOGY_CUTOVER_ID}' AND kept_tables_removed_at IS NULL
+      RETURNING id`,
+    [JSON.stringify(comparison)],
+  );
+  if (recorded.rowCount !== 1) throw new Error("TOPOLOGY_KEPT_TABLES_NOT_RECORDED");
+  return tables;
+}
