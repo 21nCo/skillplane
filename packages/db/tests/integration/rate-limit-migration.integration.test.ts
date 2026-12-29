@@ -247,6 +247,32 @@ it.each(
   30_000,
 );
 
+async function waitForConnectionsToClose(admin: Pool, databaseName: string) {
+  // pool.end() can resolve before PostgreSQL sees the client disconnect.
+  const deadline = performance.now() + 2_000;
+  const waitError = (cause?: unknown) =>
+    new Error(`Could not confirm that connections to "${databaseName}" closed within 2 seconds`, {
+      cause,
+    });
+  while (true) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw waitError();
+    const poll = {
+      text: `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE datname = $1 AND backend_type = 'client backend') AS connected`,
+      values: [databaseName],
+      query_timeout: Math.ceil(remaining),
+    };
+    const { rows } = await admin.query<{ connected: boolean }>(poll).catch((cause: unknown) => {
+      throw waitError(cause);
+    });
+    const remainingAfterPoll = deadline - performance.now();
+    if (remainingAfterPoll <= 0) throw waitError();
+    if (rows[0]?.connected === false) break;
+    await delay(Math.min(20, remainingAfterPoll));
+  }
+}
+
 it("backfills the last legacy charge committed while a repeatable-read connection waits for the lock", async () => {
   const testUrl = new URL(await resolveTestDatabaseUrl());
   testUrl.pathname = "/postgres";
@@ -316,29 +342,7 @@ it("backfills the last legacy charge committed while a repeatable-read connectio
     await migration?.catch(() => undefined);
     await pool.end();
     try {
-      // pool.end() can resolve before PostgreSQL sees the client disconnect.
-      const deadline = performance.now() + 2_000;
-      const waitError = (cause?: unknown) =>
-        new Error(`Could not confirm that connections to "${databaseName}" closed within 2 seconds`, {
-          cause,
-        });
-      while (true) {
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) throw waitError();
-        const poll = {
-          text: `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                  WHERE datname = $1 AND backend_type = 'client backend') AS connected`,
-          values: [databaseName],
-          query_timeout: Math.ceil(remaining),
-        };
-        const { rows } = await admin.query<{ connected: boolean }>(poll).catch((cause: unknown) => {
-          throw waitError(cause);
-        });
-        const remainingAfterPoll = deadline - performance.now();
-        if (remainingAfterPoll <= 0) throw waitError();
-        if (rows[0]?.connected === false) break;
-        await delay(Math.min(20, remainingAfterPoll));
-      }
+      await waitForConnectionsToClose(admin, databaseName);
     } finally {
       try {
         await admin.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
