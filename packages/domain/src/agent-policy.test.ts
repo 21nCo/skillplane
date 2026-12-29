@@ -206,7 +206,8 @@ describe("publishing policy access", () => {
     const client = { query, release: vi.fn() } as unknown as PoolClient;
     const pool = { connect: async () => client } as Pool;
     const rules = new WorkspacePublishingRuleService(pool, new IdempotencyStore(pool));
-    const first = await rules.listSkills({ principal: owner, limit: 2 });
+    const cursorSecret = "test-usage-cursor-secret-for-unit-tests";
+    const first = await rules.listSkills({ principal: owner, cursorSecret, limit: 2 });
     expect(first).toMatchObject({
       total: 4,
       aboveTotal: 0,
@@ -225,8 +226,27 @@ describe("publishing policy access", () => {
       query.mock.calls.filter(([sql]) => sql.includes("FROM skill_versions")),
     ).toHaveLength(1);
     if (!first.nextCursor) throw new Error("Expected a second page");
+    const [body = "", ...signature] = first.nextCursor.split(".");
+    const forged = btoa(
+      atob(body.replaceAll("-", "+").replaceAll("_", "/")).replace(
+        '"usedToday":0',
+        '"usedToday":9',
+      ),
+    )
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/u, "");
+    expect(forged).not.toBe(body);
+    for (const [options, code] of [
+      [{ cursor: [forged, ...signature].join(".") }, "CURSOR_INVALID"],
+      [{ cursor: first.nextCursor, view: "above" }, "CURSOR_FILTER_MISMATCH"],
+    ] as const)
+      await expect(
+        rules.listSkills({ principal: owner, cursorSecret, ...options }),
+      ).rejects.toMatchObject({ code });
     const second = await rules.listSkills({
       principal: owner,
+      cursorSecret,
       cursor: first.nextCursor,
       limit: 2,
     });

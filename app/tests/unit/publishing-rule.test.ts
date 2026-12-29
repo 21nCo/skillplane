@@ -319,6 +319,7 @@ it("lowers every above-page skill in sequence, keeps the shown policies and name
   await page.load();
   await page.ask("lower");
   expect(page.questionRows).toEqual(rows);
+  expect(api.getSkills).toHaveBeenLastCalledWith("above", "test-next", 100);
 
   let finishFirst: () => void = () => undefined;
   api.putPolicy
@@ -344,6 +345,7 @@ it("lowers every above-page skill in sequence, keeps the shown policies and name
   expect(page.lowered).toEqual([rows[0]?.name, rows[3]?.name]);
   expect(page.leftAlone).toEqual([rows[1]?.name]);
   expect(page.failed).toEqual([rows[2]?.name]);
+  expect(page.questionRows).toEqual([rows[2]]);
   expect(page.question).toBe("lower");
 
   await page.lower();
@@ -395,6 +397,41 @@ it("provides the waiting total, oldest-first rows, service review URLs and recor
   await page.load();
   expect(page.waiting).toEqual(emptyWaiting);
   expect(render(RulePage, { props: { page } }).body).toContain("Nothing waits.");
+});
+
+it("starts a list from the top when the mark for its next rows has ended", async () => {
+  const [old, fresh] = [skill("test-old", 5, 5), skill("test-fresh", 5, 5)];
+  const api = mockApi();
+  const page = new Publishing(api, "admin");
+  api.getSkills.mockResolvedValueOnce(skillPage([old], 2, "test-ended"));
+  await page.load();
+  api.getSkills
+    .mockRejectedValueOnce(fault(400, "CURSOR_INVALID"))
+    .mockResolvedValueOnce(skillPage([fresh], 2, "test-new"));
+  await page.more("use");
+  expect(page.use).toEqual(skillPage([fresh], 2, "test-new"));
+  expect(page.listError?.text).toContain("starts from the top again");
+  api.getSkills.mockResolvedValueOnce(skillPage([old], 2));
+  await page.more("use");
+  expect(api.getSkills).toHaveBeenLastCalledWith("use", "test-new");
+  expect(page.use.skills).toEqual([fresh, old]);
+  expect(page.listError).toBeNull();
+});
+
+it("asks for 100 skills at a time only when a question needs all of them", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(
+      async () => new Response(JSON.stringify({ ok: true, data: skillPage([]) })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const api = publishingApi("test-workspace");
+  await api.getSkills("use", null);
+  await api.getSkills("above", "test-next", 100);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/v1/workspaces/test-workspace/publishing-rule/skills?view=use",
+    "/api/v1/workspaces/test-workspace/publishing-rule/skills?view=above&limit=100&cursor=test-next",
+  ]);
 });
 
 it("reads key names from agent credentials and exposes no credential mutation", async () => {

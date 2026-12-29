@@ -13,11 +13,16 @@ import {
   workspaceUser,
 } from "./shared.js";
 
-function ruleService(context: Context<ApiEnvironment>) {
+function apiServices(context: Context<ApiEnvironment>) {
   const services = context.get("services");
   if (!services) {
     throw new DomainError("AUTHENTICATION_REQUIRED", "Authentication is required", 401);
   }
+  return services;
+}
+
+function ruleService(context: Context<ApiEnvironment>) {
+  const services = apiServices(context);
   return new WorkspacePublishingRuleService(
     services.database.pool,
     services.skillService.idempotency,
@@ -38,6 +43,7 @@ export function registerPublishingRuleRoutes(app: Hono<ApiEnvironment>): void {
     const { view, limit, cursor } = context.req.query();
     const page = await ruleService(context).listSkills({
       principal,
+      cursorSecret: apiServices(context).tenancySecret,
       ...(view !== undefined ? { view } : {}),
       ...(limit !== undefined ? { limit: Number(limit) } : {}),
       ...(cursor !== undefined ? { cursor } : {}),

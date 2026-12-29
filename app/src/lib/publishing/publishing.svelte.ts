@@ -289,8 +289,24 @@ export class Publishing {
       }
     } catch (error) {
       this.listError = { list, text: message(error, "More rows could not be loaded.") };
+      if (error instanceof SkillplaneApiError && error.code === "CURSOR_INVALID")
+        await this.startAgain(list);
     } finally {
       this.loadingList = null;
+    }
+  }
+
+  /** The mark for the next rows ends after a while. The list then starts with new rows. */
+  private async startAgain(list: List) {
+    try {
+      if (list === "waiting") this.waiting = await this.api.getWaiting(null);
+      else this[list] = await this.api.getSkills(list, null);
+      this.listError = {
+        list,
+        text: "The list was open for a long time. It starts from the top again.",
+      };
+    } catch {
+      // The first message stays, and the button can be used again.
     }
   }
 
@@ -298,7 +314,7 @@ export class Publishing {
     let skills: readonly SkillUse[] = [];
     let cursor: string | null = null;
     do {
-      const page = await this.api.getSkills(view, cursor);
+      const page = await this.api.getSkills(view, cursor, 100);
       skills = mergeRows(skills, page.skills, (row) => row.skillId);
       cursor = page.nextCursor;
     } while (cursor);
@@ -442,6 +458,7 @@ export class Publishing {
     this.leftAlone = leftAlone;
     this.failed = failed.map(({ row }) => row.name);
     this.pendingLower = failed;
+    this.questionRows = failed.map(({ row }) => row);
     if (this.ruleConflict) {
       this.error = "Somebody else changed the workspace rule.";
     } else if (failed.length) {

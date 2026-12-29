@@ -32,7 +32,7 @@ export interface RuleWrite {
 export interface PublishingApi {
   getRule(): Promise<StoredWorkspaceRule | null>;
   getKeys(): Promise<readonly AccessKey[]>;
-  getSkills(view: SkillView, cursor: string | null): Promise<SkillPage>;
+  getSkills(view: SkillView, cursor: string | null, limit?: number): Promise<SkillPage>;
   getWaiting(cursor: string | null): Promise<WaitingPage>;
   putRule(body: RuleWrite, idempotencyKey: string): Promise<StoredWorkspaceRule | null>;
   putPolicy(
@@ -57,8 +57,9 @@ export function publishingApi(workspaceId: string): PublishingApi {
       }>(workspaceId, "service-principals");
       return servicePrincipals;
     },
-    getSkills(view, cursor) {
+    getSkills(view, cursor, limit) {
       const query = new URLSearchParams({ view });
+      if (limit) query.set("limit", String(limit));
       if (cursor) query.set("cursor", cursor);
       return workspaceResourceRequest<SkillPage>(
         workspaceId,

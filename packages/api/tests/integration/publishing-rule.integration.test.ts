@@ -16,6 +16,7 @@ import {
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { buildApiServices, createApiApp, type ApiServices } from "../../src/index.js";
+import { answer, fault } from "../support/api-answer.test.support.js";
 
 const database = `skillplane_rule_api_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}_test`;
 const reviewRequired = { mode: "review_required" } as const;
@@ -63,16 +64,6 @@ async function request(
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-}
-
-async function answer<T>(response: Response, status = 200): Promise<T> {
-  expect(response.status).toBe(status);
-  return ((await response.json()) as { data: T }).data;
-}
-
-async function fault(response: Response, status: number, code: string) {
-  expect(response.status).toBe(status);
-  expect(await response.json()).toMatchObject({ error: { code } });
 }
 
 function getRule(token?: string) {

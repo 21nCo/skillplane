@@ -44,6 +44,7 @@ import {
   type AmendmentReviewRecord,
 } from "./reviews.js";
 import { lockWorkspaceReviewNotice, queueReviewNotice } from "./review-notice.js";
+import { insertSkillVersionFiles } from "./skill-version-files.js";
 import { parseSemanticBump } from "./skill-versions.js";
 import {
   mapSkillInfrastructureError,
@@ -594,25 +595,12 @@ export class AmendmentService {
             options.principal.workspaceId,
             prepared,
           );
-          await client.query(
-            `INSERT INTO skill_version_files
-               (id, workspace_id, skill_version_id, path, content_type,
-                byte_size, sha256, r2_object_key)
-             SELECT *
-             FROM unnest(
-               $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
-               $6::bigint[], $7::text[], $8::text[]
-             )`,
-            [
-              canonical.manifest.files.map(() => id("skill-file")),
-              canonical.manifest.files.map(() => options.principal.workspaceId),
-              canonical.manifest.files.map(() => versionId),
-              canonical.manifest.files.map((file) => file.path),
-              canonical.manifest.files.map((file) => file.mediaType),
-              canonical.manifest.files.map((file) => file.byteSize),
-              canonical.manifest.files.map((file) => file.sha256),
-              canonical.manifest.files.map(() => storedBundle.key),
-            ],
+          await insertSkillVersionFiles(
+            client,
+            options.principal.workspaceId,
+            versionId,
+            canonical.manifest.files,
+            storedBundle.key,
           );
           await client.query(
             `INSERT INTO amendment_reviews

@@ -10,6 +10,11 @@ import { AuthorizationError, DomainError } from "./errors.js";
 import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
 import { insertPrincipalAudit, type MutationAuditContext } from "./mutation-audit.js";
 import type { Principal } from "./principal.js";
+import {
+  decodeSignedCursor,
+  encodeSignedCursor,
+  type SignedCursorBoundary,
+} from "./signed-cursor.js";
 import { SEMANTIC_BUMPS, type SemanticBump } from "./skill-versions.js";
 import { withDomainTransaction } from "./transactions.js";
 
@@ -186,11 +191,6 @@ interface UsageSortKey {
   readonly allowedToday: number | null;
 }
 
-interface UsageCursor extends UsageSortKey {
-  readonly workspaceId: string;
-  readonly view: ListView;
-}
-
 function compareUsage(a: UsageSortKey, b: UsageSortKey): number {
   if (a.allowedToday !== null && b.allowedToday !== null) {
     const fullness = (key: UsageSortKey, allowed: number) =>
@@ -206,54 +206,19 @@ function compareUsage(a: UsageSortKey, b: UsageSortKey): number {
   return a.skillId < b.skillId ? -1 : 1;
 }
 
-function decodeUsageCursor(
-  value: string,
-  workspaceId: string,
-  view: ListView,
-): UsageCursor {
-  try {
-    if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(value)) throw new Error();
-    const bytes = Uint8Array.from(
-      atob(value.replaceAll("-", "+").replaceAll("_", "/")),
-      (character) => character.charCodeAt(0),
-    );
-    const cursor = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    ) as Partial<UsageCursor> | null;
-    if (
-      cursor?.workspaceId === workspaceId &&
-      cursor.view === view &&
-      typeof cursor.skillId === "string" &&
-      typeof cursor.name === "string" &&
-      typeof cursor.usedToday === "number" &&
-      Number.isSafeInteger(cursor.usedToday) &&
-      cursor.usedToday >= 0 &&
-      (cursor.allowedToday === null ||
-        (typeof cursor.allowedToday === "number" &&
-          Number.isSafeInteger(cursor.allowedToday) &&
-          cursor.allowedToday >= 0))
-    ) {
-      return {
-        workspaceId,
-        view,
-        skillId: cursor.skillId,
-        name: cursor.name,
-        usedToday: cursor.usedToday,
-        allowedToday: cursor.allowedToday,
-      };
-    }
-  } catch {
-    // Invalid encodings use the same fault as invalid cursor fields.
+function usageBoundary(boundary: SignedCursorBoundary): UsageSortKey {
+  const { skillId, name, usedToday, allowedToday } = boundary;
+  const count = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if (
+    typeof skillId !== "string" ||
+    typeof name !== "string" ||
+    !count(usedToday) ||
+    (allowedToday !== null && !count(allowedToday))
+  ) {
+    throw new DomainError("CURSOR_INVALID", "The cursor is invalid", 400);
   }
-  throw new DomainError("CURSOR_INVALID", "Publishing rule cursor is invalid", 400);
-}
-
-function encodeUsageCursor(cursor: UsageCursor): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(cursor));
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/u, "");
+  return { skillId, name, usedToday, allowedToday };
 }
 
 const UPDATE_OPERATION = "workspace.publishing_rule.update";
@@ -272,11 +237,12 @@ export class WorkspacePublishingRuleService {
 
   async listSkills(options: {
     readonly principal: Principal;
+    readonly cursorSecret: string;
     readonly view?: string;
     readonly limit?: number;
     readonly cursor?: string;
   }) {
-    const { principal, view = "use", limit = 20 } = options;
+    const { principal, cursorSecret, view = "use", limit = 20 } = options;
     authorize(principal, "skills:read");
     if (view !== "use" && view !== "above") {
       throw new DomainError("VALIDATION_FAILED", "view must be use or above", 400, {
@@ -289,10 +255,17 @@ export class WorkspacePublishingRuleService {
       });
     }
     const { workspaceId } = principal;
+    const cursorScope = {
+      purpose: "publishing-rule-skills",
+      workspaceId,
+      filters: { view },
+    };
     const cursor =
       options.cursor === undefined
         ? null
-        : decodeUsageCursor(options.cursor, workspaceId, view);
+        : usageBoundary(
+            await decodeSignedCursor(cursorSecret, options.cursor, cursorScope),
+          );
     return withDomainTransaction(
       this.pool,
       "workspace.publishing_rule.list_skills",
@@ -372,9 +345,7 @@ export class WorkspacePublishingRuleService {
           total: selected.length,
           aboveTotal: above.length,
           nextCursor: boundary
-            ? encodeUsageCursor({
-                workspaceId,
-                view,
+            ? await encodeSignedCursor(cursorSecret, cursorScope, {
                 skillId: boundary.skillId,
                 name: boundary.name,
                 usedToday: boundary.usedToday,
