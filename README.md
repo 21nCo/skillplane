@@ -44,7 +44,7 @@ skillplane amend ./example --summary "Clarify setup" --why "The first step was a
 ```
 
 Amend a fully fetched skill in the project's primary cloud workspace using an
-access key with `skills:amend`. Add the key with `skillplane profile add`.
+access key with `skills:read` and `skills:amend`. Add the key with `skillplane profile add`.
 The CLI compares the folder with its fetch note and submits additions,
 replacements, and deletions. Use `--evidence TEXT`, `--checked TEXT`,
 `--step patch|minor|major`, `--agent NAME`, and `--model NAME` for attribution
