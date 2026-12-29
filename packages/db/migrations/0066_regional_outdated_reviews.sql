@@ -27,7 +27,8 @@ BEGIN
   END IF;
 
   -- decide() can approve only while the candidate's base is the current published version.
-  -- A different, already-published base cannot become current again through any publication path.
+  -- Every publication path only sets a higher version, so a base below it cannot become current again.
+  -- Versions are compared as numbers; one with a suffix gives null, so the change keeps waiting.
   FOR workspace, review_ids IN
     SELECT review.workspace_id, array_agg(review.id)
       FROM amendment_reviews review
@@ -40,8 +41,11 @@ BEGIN
         AND head.skill_id = skill.id AND head.workspace_id = skill.workspace_id
      WHERE review.status = 'pending' AND version.status = 'pending_review'
        AND base.status = 'published' AND base.published_at IS NOT NULL
-       AND head.status = 'published' AND head.semantic_version IS NOT NULL
-       AND base.id IS DISTINCT FROM head.id AND base.published_at <= head.published_at
+       AND head.status = 'published'
+       AND CASE WHEN base.semantic_version ~ '^[0-9]+[.][0-9]+[.][0-9]+$'
+             THEN string_to_array(base.semantic_version, '.')::numeric[] END
+         < CASE WHEN head.semantic_version ~ '^[0-9]+[.][0-9]+[.][0-9]+$'
+             THEN string_to_array(head.semantic_version, '.')::numeric[] END
        AND NOT COALESCE(review.decision_detail ? 'outdatedBy0066', false)
      GROUP BY review.workspace_id
      ORDER BY review.workspace_id

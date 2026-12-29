@@ -110,6 +110,18 @@ export function reviewPageUrl(
   return `${new URL(appAuthority).origin}/${encodeURIComponent(workspaceSlug)}/skills/${encodeURIComponent(skillSlug)}/candidates/${encodeURIComponent(reviewId)}`;
 }
 
+/**
+ * SQL test, true only when a newer version than `base` is published. Versions are compared as
+ * numbers; one with a suffix gives null, so the change keeps waiting. Same test as migration 0066.
+ */
+export function outdatedBaseSql(base: string, head: string): string {
+  const numbers = (version: string) =>
+    `CASE WHEN ${version}.semantic_version ~ '^[0-9]+[.][0-9]+[.][0-9]+$'
+       THEN string_to_array(${version}.semantic_version, '.')::numeric[] END`;
+  return `(${base}.status = 'published' AND ${base}.published_at IS NOT NULL
+    AND ${head}.status = 'published' AND ${numbers(base)} < ${numbers(head)})`;
+}
+
 export async function supersedeOutdatedReviews(
   client: PoolClient,
   options: {
@@ -132,9 +144,7 @@ export async function supersedeOutdatedReviews(
            AND head.skill_id = skill.id AND head.workspace_id = skill.workspace_id
         WHERE skill.workspace_id = $1 AND skill.id = $2 AND head.id = $3
           AND review.status = 'pending' AND version.status = 'pending_review'
-          AND base.status = 'published' AND base.published_at IS NOT NULL
-          AND head.status = 'published' AND head.semantic_version IS NOT NULL
-          AND base.id IS DISTINCT FROM head.id AND base.published_at <= head.published_at
+          AND ${outdatedBaseSql("base", "head")}
           AND NOT COALESCE(review.decision_detail ? 'outdatedBy0066', false)
      ), marked AS (
        UPDATE amendment_reviews review

@@ -7,6 +7,7 @@ import { AuthorizationError, DomainError } from "./errors.js";
 import { hashIdempotentRequest, type IdempotencyStore } from "./idempotency.js";
 import { insertPrincipalAudit, type MutationAuditContext } from "./mutation-audit.js";
 import type { Principal } from "./principal.js";
+import { outdatedBaseSql } from "./reviews.js";
 import type { SemanticBump } from "./skill-versions.js";
 import { withDomainTransaction } from "./transactions.js";
 
@@ -388,9 +389,7 @@ async function waitingReviews(
       WHERE d.workspace_id = $1 AND d.batch_id = $2 AND d.state = 'queued'
         AND d.created_at >= $3::timestamptz AND r.status = 'pending'
         AND v.status = 'pending_review' AND s.archived_at IS NULL
-        AND (base.status = 'published' AND base.published_at IS NOT NULL
-          AND published.status = 'published' AND published.semantic_version IS NOT NULL
-          AND base.id <> published.id AND base.published_at <= published.published_at) IS NOT TRUE
+        AND ${outdatedBaseSql("base", "published")} IS NOT TRUE
       ORDER BY d.created_at, d.review_id`,
     [workspaceId, batchId, activeSince],
   );

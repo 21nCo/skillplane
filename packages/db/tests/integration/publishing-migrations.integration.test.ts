@@ -287,12 +287,8 @@ async function seedReview(fixture: ReviewFixture): Promise<void> {
       1,
       null,
       basePublished ? "published" : "draft",
-      basePublished ? "1.0.0" : null,
-      basePublished
-        ? fixture.base === "newer"
-          ? "2026-12-28T00:00:00Z"
-          : "2026-12-01T00:00:00Z"
-        : null,
+      basePublished ? (fixture.base === "newer" ? "2.0.0" : "1.0.0") : null,
+      basePublished ? "2026-12-01T00:00:00Z" : null,
     );
     await version(head, 2, oldest, "published", "1.5.0", "2026-12-15T00:00:00Z");
   }
