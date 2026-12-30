@@ -16,6 +16,7 @@ import {
   renameSync,
   unlinkSync,
   writeFileSync,
+  type BigIntStats,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, dirname } from "node:path";
@@ -32,24 +33,16 @@ import { projectionLinked, type LocalStore } from "./store.js";
 import {
   afterFileReplacement,
   directoryIdentity,
-  fileRevision,
   hash,
   inventory,
-  linkedRevision,
   readSafe,
-  renameSource,
+  renameLeftSource,
   safeDirectory,
-  sameFile,
-  sameFileRevision,
   syncDirectory,
   writeAtomic,
   type AtomicWriteTemp,
   type DirectoryIdentity,
-  type FileIdentity,
-  type FileRevision,
   type GuardedWrite,
-  type StagedFile,
-  type StagedTemp,
 } from "./files.js";
 import {
   RuntimeError,
@@ -660,7 +653,7 @@ type InstructionHistory = InstructionRecord & { sequence?: number };
 interface InstructionCleanup {
   temp: string;
   directory?: DirectoryIdentity;
-  staged?: StagedTemp;
+  staged?: { file: FileIdentity; digest: string };
   /** When the entry was retired. Recovery adds it to entries stored without it. */
   retiredAt?: string;
   writer?: { pid: number; startedAt: string };
@@ -685,8 +678,6 @@ interface InstructionJournal {
    * target that is this file was installed by the write.
    */
   file?: FileIdentity;
-  /** Cleanup proof for a retired write whose journal can no longer commit. */
-  cleanup?: StagedFile;
   /**
    * The project a committed write claims, or null for a write that claims
    * none (a rollback), so recovery commits the same owner set as the writer
@@ -702,6 +693,15 @@ interface InstructionJournal {
   release?: string | null;
   pid: number;
   startedAt: string;
+}
+interface FileIdentity {
+  dev: string;
+  ino: string;
+}
+interface FileRevision extends FileIdentity {
+  ctimeNs: string;
+  mtimeNs: string;
+  size: string;
 }
 type BackupDirectoryIdentity = DirectoryIdentity & { birthtimeNs?: string };
 export type InstructionState =
@@ -880,14 +880,13 @@ function openInstruction(
   path: string,
   flags: number,
   expected?: FileIdentity | null,
-  singleLink = true,
 ): number {
   const fd = openSync(path, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd, { bigint: true });
     if (!stat.isFile() || stat.size > BigInt(MAX_INSTRUCTIONS_BYTES))
       throw new RuntimeError("UNSAFE_FILE");
-    if (singleLink) assertSingleLink(stat.nlink, path);
+    assertSingleLink(stat.nlink, path);
     if (
       expected &&
       !sameFile({ dev: String(stat.dev), ino: String(stat.ino) }, expected)
@@ -956,22 +955,36 @@ function assertFile(
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
   return observed;
 }
+function fileRevision(stat: BigIntStats): FileRevision {
+  return {
+    dev: String(stat.dev),
+    ino: String(stat.ino),
+    ctimeNs: String(stat.ctimeNs),
+    mtimeNs: String(stat.mtimeNs),
+    size: String(stat.size),
+  };
+}
+function sameFileRevision(a: FileRevision, b: FileRevision | null | undefined): boolean {
+  return (
+    b != null &&
+    sameFile(a, b) &&
+    a.ctimeNs === b.ctimeNs &&
+    a.mtimeNs === b.mtimeNs &&
+    a.size === b.size
+  );
+}
 /** The revision of the regular file now at path, or null. */
 function revisionAt(path: string): FileRevision | null {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
   return stat?.isFile() ? fileRevision(stat) : null;
 }
 /** Checks for replacements and in-place edits without another digest read. */
-function assertFileRevision(
-  path: string,
-  expected: FileRevision | null,
-  singleLink = true,
-): void {
+function assertFileRevision(path: string, expected: FileRevision | null): void {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
   if (!stat && !expected) return;
   if (!stat?.isFile())
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
-  if (singleLink) assertSingleLink(stat.nlink, path);
+  assertSingleLink(stat.nlink, path);
   if (!sameFileRevision(fileRevision(stat), expected))
     throw new RuntimeError("PROJECTION_CHANGED", "Projection changed; try again");
 }
@@ -1009,6 +1022,23 @@ function readInstruction(path: string): { bytes: Buffer; mode: number } {
   } finally {
     closeSync(fd);
   }
+}
+/** Refuses unless a rename put the staged file, with its bytes, at path. */
+function assertInstalled(path: string, file: FileIdentity, digest: string): void {
+  let installed = false;
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
+    const fd = openInstruction(path, constants.O_RDONLY, file);
+    try {
+      installed = `sha256:${hash(readFileSync(fd))}` === digest;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  if (!installed)
+    throw new RuntimeError(
+      "PROJECTION_CHANGED",
+      `${path} was changed while Skillplane was replacing it; try again`,
+    );
 }
 function stateOf(record: InstructionRecord, observed: Observed): InstructionState {
   if (observed.kind === "absent") return "missing";
@@ -1129,17 +1159,20 @@ function generationDirectory(path: string, id: string, versionId: string): strin
     encodeURIComponent(versionId),
   );
 }
-/** Syncs through parent, or through every directory owned by this user. */
-function syncDirectoryChain(directory: string, parent?: string): void {
+/** Makes every directory entry below the target directory durable. */
+function syncDirectoryChain(directory: string, parent: string): void {
+  for (let dir = directory; dir !== parent; dir = dirname(dir)) syncDirectory(dir);
+  syncDirectory(parent);
+}
+/**
+ * Makes the directories above directory durable, up to the first one this user
+ * does not own. An earlier run may have created them without syncing.
+ */
+function syncOwnedAncestors(directory: string): void {
   const uid = process.getuid?.();
-  for (let dir = directory; ; dir = dirname(dir)) {
-    if (parent === undefined) {
-      const stat = lstatSync(dir);
-      if (uid === undefined || stat.uid !== uid) return;
-      if (!stat.isDirectory()) throw new RuntimeError("SYMLINK_FORBIDDEN");
-    }
+  for (let dir = dirname(directory); lstatSync(dir).uid === uid; dir = dirname(dir)) {
     syncDirectory(dir);
-    if (dir === parent || dir === dirname(dir)) return;
+    if (dir === dirname(dir)) return;
   }
 }
 /**
@@ -1169,17 +1202,20 @@ function setMode(path: string, mode: number, expected?: FileIdentity | null): vo
   }
 }
 /**
- * Whether the journaled write's rename landed: the temp name no longer points
- * to the staged inode and the target does. Matching bytes alone are not proof, since a
+ * Whether the journaled write's rename landed: its staged temp file is gone
+ * and the target is that file. Matching bytes alone are not proof, since a
  * user may have written the planned content themselves. A failed read throws.
  */
 function installed(journal: InstructionJournal): boolean {
   const { file } = journal;
-  return (
-    !!file &&
-    !renameSource(journal.temp, file) &&
-    sameFile(identity(journal.record.path, true), file)
-  );
+  if (!file) return false;
+  try {
+    lstatSync(journal.temp);
+    return false;
+  } catch (error) {
+    if (!confirmedLoss(error)) throw error;
+  }
+  return sameFile(identity(journal.record.path, true), file);
 }
 /** The identity of the regular file at path, or null; retryReads throws failed reads. */
 function identity(path: string, retryReads = false): FileIdentity | null {
@@ -1191,32 +1227,8 @@ function identity(path: string, retryReads = false): FileIdentity | null {
     return null;
   }
 }
-/** A no-op rename may leave two links. Only its exact staged revision can go. */
-function assertLinkedTemp(
-  path: string,
-  staged: StagedFile,
-  linked: NonNullable<StagedFile["linked"]>,
-): FileRevision {
-  const fd = openInstruction(path, constants.O_RDONLY, staged.file, false);
-  try {
-    const current = linkedRevision(fstatSync(fd, { bigint: true }));
-    // Removing the other name changes ctime. In that case also require the
-    // original birth time, a decreased link count and the same data revision.
-    const linkRemoved =
-      linked.birthtimeNs !== "0" &&
-      current.birthtimeNs === linked.birthtimeNs &&
-      BigInt(current.links) < BigInt(linked.links) &&
-      current.mtimeNs === linked.mtimeNs &&
-      current.size === linked.size;
-    if (
-      (!sameFileRevision(current, linked) && !linkRemoved) ||
-      `sha256:${hash(readFileSync(fd))}` !== staged.digest
-    )
-      throw new RuntimeError("PROJECTION_CHANGED");
-    return current;
-  } finally {
-    closeSync(fd);
-  }
+function sameFile(a: FileIdentity | null, b: FileIdentity | null): boolean {
+  return a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
 }
 /**
  * Projects one published instructions artifact into a single user-level file.
@@ -1635,12 +1647,11 @@ export class InstructionProjections {
     // Set once the target may be replaced. Until then nothing reached the
     // target, so the journal and temp file go; after it they stay for
     // recover(), which needs the temp file's absence as proof of the rename.
-    const progress = { renaming: false, foreign: false };
+    const progress = { renaming: false, foreign: false, linked: false };
     const prepared: WrittenFile = { path: temp, digest: record.digest };
-    let failedRename: StagedFile | undefined;
     let result: InstructionRecord;
     unchanged();
-    syncDirectoryChain(dirname(parent));
+    syncOwnedAncestors(parent);
     unchanged();
     try {
       // The journal is committed before the temp file exists, so recover()
@@ -1676,10 +1687,7 @@ export class InstructionProjections {
               "Projection changed; run sync again",
             );
           if (owner) this.claim(id, owner);
-          this.retire(journalKey, cleanupKey, temp, directory, {
-            file: requireValue(journal.file),
-            digest: record.digest,
-          });
+          this.retire(journalKey, cleanupKey, temp, directory);
           return current;
         }
         const observed = observe(path, directory !== undefined);
@@ -1706,21 +1714,25 @@ export class InstructionProjections {
           throw error;
         }
         renameSync(temp, path);
-        const file = requireValue(prepared.file);
-        const source = renameSource(temp, file);
-        if (source) {
+        if (renameLeftSource(temp, path)) {
           unchanged();
           progress.renaming = false;
-          failedRename = { file, digest: record.digest, linked: linkedRevision(source) };
+          progress.linked = true;
           throw new RuntimeError("UNSAFE_FILE");
         }
-        afterFileReplacement(path, () => {
-          this.fault?.("after-rename");
-          syncDirectory(parent);
-          this.fault?.("after-swap");
-          unchanged();
-          checkGeneration();
-        });
+        afterFileReplacement(
+          path,
+          () => {
+            this.fault?.("after-rename");
+            syncDirectory(parent);
+            this.fault?.("after-swap");
+            assertInstalled(path, requireValue(prepared.file), record.digest);
+          },
+          () => {
+            unchanged();
+            checkGeneration();
+          },
+        );
         if (current) this.archive(current);
         this.store.set(`instruction:${id}`, record);
         if (owner) this.claim(id, owner);
@@ -1731,38 +1743,18 @@ export class InstructionProjections {
       if (!progress.renaming) {
         // Cleanup failures never replace the original error. A journal left
         // behind is rolled back by recover(), as is a cleanup entry.
-        const staged = failedRename ??
-          (prepared.file ? { file: prepared.file, digest: record.digest } : undefined);
         try {
           this.store.transaction(() => {
             if (progress.foreign) this.store.delete(journalKey);
-            else this.retire(journalKey, cleanupKey, temp, directory, staged);
+            else this.retire(journalKey, cleanupKey, temp, directory);
           });
         } catch {
-          if (directory) {
-            try {
-              this.store.transaction(() => {
-                const journal = this.store.get<InstructionJournal>(journalKey);
-                if (!journal) return;
-                if (staged) journal.cleanup = staged;
-                delete journal.file;
-                this.store.set(journalKey, journal);
-              });
-            } catch {
-              // Recovery still needs the temp name to tell whether it can commit.
-              throw error;
-            }
-          }
+          // The journal stays; the temp file is still removed below.
         }
         try {
-          if (!progress.foreign)
-            this.discard(
-              cleanupKey,
-              temp,
-              directory,
-              failedRename ? undefined : prepared,
-              failedRename,
-            );
+          // A temp file still linked to the target is left to recover().
+          if (!progress.foreign && !progress.linked)
+            this.discard(cleanupKey, temp, directory, prepared);
         } catch (found) {
           if (found instanceof RuntimeError) throw found;
           // recover() removes the temp file its cleanup entry names.
@@ -1835,8 +1827,8 @@ export class InstructionProjections {
    * Unlinks a retired temp file, then forgets it. An unlink that fails keeps
    * the cleanup entry for the next recover() and never fails the caller: the
    * entry is not project-scoped, so throwing would stop every sync, resolve
-   * and doctor that shares the store. A replaced file is left alone. If the
-   * revision of a linked or partially written stage is uncertain, retry later.
+   * and doctor that shares the store. A file that is no longer the prepared
+   * one stays without an entry, and the command that prepared it is refused.
    */
   private discard(
     cleanupKey: string,
@@ -1864,38 +1856,24 @@ export class InstructionProjections {
       if (prepared?.file && lstatSync(temp, { throwIfNoEntry: false }))
         assertWritten(prepared);
       if (staged) {
-        let revision: FileRevision | null;
+        const revision = revisionAt(temp);
         directoryAway = true;
         try {
-          const source = renameSource(temp, staged.file);
-          if (!source) revision = null;
-          else if (staged.linked) revision = assertLinkedTemp(temp, staged, staged.linked);
-          else if (staged.digest === undefined) revision = staged.file;
-          else {
-            revision = fileRevision(source);
-            assertWritten({ path: temp, file: staged.file, digest: staged.digest }, true);
-          }
+          assertWritten({ path: temp, ...staged }, true);
         } finally {
           directoryIdentity(parent, found);
           directoryAway = false;
         }
-        if (!revision) {
-          this.store.delete(cleanupKey);
-          return;
-        }
         // The name can change while the directory is being checked.
-        assertFileRevision(temp, revision, !staged.linked);
+        assertFileRevision(temp, revision);
       }
       rmSync(temp, { force: true });
     } catch (error) {
-      if (
-        (staged && (staged.linked || staged.digest === undefined)) ||
-        !(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED"
-      ) {
+      // A consumed or replaced staged file needs no further cleanup.
+      if (!(error instanceof RuntimeError) || error.code !== "PROJECTION_CHANGED") {
         this.keepCleanup(cleanupKey, directoryAway && confirmedLoss(error));
         return;
       }
-      // A consumed or replaced staged file needs no further cleanup.
       this.store.delete(cleanupKey);
       if (!staged) throw error;
       return;
@@ -1910,10 +1888,7 @@ export class InstructionProjections {
   ): T {
     const nonce = randomUUID();
     const key = `${GUARDED_CLEANUP_PREFIX}${nonce}`;
-    const temp: AtomicWriteTemp = {
-      path: join(parent, `.skillplane-write-${nonce}`),
-      pending: false,
-    };
+    const temp = { path: join(parent, `.skillplane-write-${nonce}`), pending: false };
     const cleanup = { temp: temp.path, directory };
     this.store.set(key, {
       ...cleanup,
@@ -1927,10 +1902,9 @@ export class InstructionProjections {
         else {
           this.store.set(key, {
             ...cleanup,
-            ...(temp.staged && { staged: temp.staged }),
             retiredAt: new Date().toISOString(),
           } satisfies InstructionCleanup);
-          this.discard(key, temp.path, directory, undefined, temp.staged);
+          this.discard(key, temp.path, directory);
         }
       } catch {
         // Recovery retries cleanup once this writer is no longer active.
@@ -2479,10 +2453,9 @@ export class InstructionProjections {
             "BACKUP_INVALID",
             `The backup of ${path} at ${adoption.original.path} changed; nothing was restored`,
           );
-        const parent = dirname(path);
-        assertDirectory(parent, directory);
-        syncDirectoryChain(dirname(parent));
-        assertDirectory(parent, directory);
+        assertDirectory(dirname(path), directory);
+        syncOwnedAncestors(dirname(path));
+        assertDirectory(dirname(path), directory);
       }
       const marker: InstructionUninstall = {
         id,
@@ -2542,8 +2515,7 @@ export class InstructionProjections {
     if (prior && directory)
       this.discard(this.uninstallCleanupKey(prior), prior.temp, directory);
     this.fault?.("after-mark");
-    const progress = { replacing: false };
-    let failedRename: StagedFile | undefined;
+    const progress = { replacing: false, restored: false, linked: false };
     const unchanged = () => {
       assertDirectory(dirname(marker.path), directory);
     };
@@ -2623,37 +2595,37 @@ export class InstructionProjections {
           targetUnchanged();
           setMode(path, adoption.original.mode, requireValue(marker.file));
           syncDirectory(parent);
-          unchanged();
         } else if (adoption) {
           replace("before-swap", () => {
             renameSync(marker.temp, path);
-            const file = requireValue(marker.file);
-            const source = renameSource(marker.temp, file);
-            if (source) {
-              unchanged();
-              progress.replacing = false;
-              failedRename = {
-                file,
-                digest: adoption.original.digest,
-                linked: linkedRevision(source),
-              };
-              throw new RuntimeError("UNSAFE_FILE");
-            }
-          });
-          afterFileReplacement(path, () => {
-            this.fault?.("after-rename");
-            syncDirectory(parent);
+            if (!renameLeftSource(marker.temp, path)) return;
             unchanged();
+            progress.replacing = false;
+            progress.linked = true;
+            throw new RuntimeError("UNSAFE_FILE");
           });
-        } else {
-          if (observed.kind !== "absent") {
-            replace("before-unlink", () => {
-              unlinkSync(path);
-            });
-            syncDirectory(parent);
-          }
-          unchanged();
+          afterFileReplacement(
+            path,
+            () => {
+              this.fault?.("after-rename");
+              syncDirectory(parent);
+              assertInstalled(
+                path,
+                requireValue(marker.file),
+                adoption.original.digest,
+              );
+            },
+            unchanged,
+          );
+          progress.restored = true;
+        } else if (observed.kind !== "absent") {
+          replace("before-unlink", () => {
+            unlinkSync(path);
+          });
+          syncDirectory(parent);
         }
+        // The directory synced above is the one that holds the change.
+        if (!progress.restored) unchanged();
         this.forget(id);
         // The target now holds the original bytes, so its copy goes with the
         // adoption, under the lock so a concurrent adopt's copy is never lost.
@@ -2667,21 +2639,11 @@ export class InstructionProjections {
             const current = this.store.get<InstructionUninstall>(
               `${UNINSTALL_PREFIX}${id}`,
             );
-            if (current?.temp === marker.temp)
-              this.abandon(
-                marker.file === undefined ? current : { ...current, file: marker.file },
-                failedRename,
-              );
+            if (current?.temp === marker.temp) this.abandon(current);
           });
           const key = this.uninstallCleanupKey(marker);
-          if (directory)
-            this.discard(
-              key,
-              marker.temp,
-              directory,
-              failedRename ? undefined : prepared(),
-              failedRename,
-            );
+          if (directory && !progress.linked)
+            this.discard(key, marker.temp, directory, prepared());
         } catch (found) {
           if (found instanceof RuntimeError) throw found;
           // recover() removes the marker and its temp file.
@@ -2729,16 +2691,10 @@ export class InstructionProjections {
    * directory it staged none. What a marker it replaced left unconfirmed still
    * is, so that one is put back.
    */
-  private abandon(
-    marker: InstructionUninstall,
-    staged: StagedFile | undefined = marker.file && marker.restore !== null
-      ? { file: marker.file, digest: marker.restore }
-      : undefined,
-  ): void {
+  private abandon(marker: InstructionUninstall): void {
     const { id, temp, directory, prior } = marker;
     const key = `${UNINSTALL_PREFIX}${id}`;
-    if (directory)
-      this.retire(key, this.uninstallCleanupKey(marker), temp, directory, staged);
+    if (directory) this.retire(key, this.uninstallCleanupKey(marker), temp, directory);
     else this.store.delete(key);
     if (prior) this.store.set(key, prior);
   }
@@ -2801,8 +2757,6 @@ export class InstructionProjections {
           // or kept is at the path: matching bytes alone may be a hand-edit.
           const landed = () => {
             assertDirectory(parent, directory);
-            if (marker.restore !== null && renameSource(current.temp, current.file ?? undefined))
-              return false;
             const observed = observeLinked(marker.path, current.file);
             return marker.restore === null
               ? observed.kind === "absent"
@@ -2829,20 +2783,7 @@ export class InstructionProjections {
             // As uninstall does: the target holds the original bytes, so its
             // copy goes, under the lock. Edited files backed up by force stay.
             if (adoption && !marker.keep) removeCopy(adoption.original);
-          } else {
-            const source =
-              marker.restore !== null &&
-              current.file &&
-              sameFile(identity(marker.path), current.file)
-                ? renameSource(current.temp, current.file)
-                : undefined;
-            this.abandon(
-              current,
-              source && current.file && marker.restore !== null
-                ? { file: current.file, digest: marker.restore, linked: linkedRevision(source) }
-                : undefined,
-            );
-          }
+          } else this.abandon(current);
           return done;
         });
         if (finished) recovered.push(marker.id);
@@ -2863,18 +2804,18 @@ export class InstructionProjections {
    */
   recover(): string[] {
     const recovered: string[] = this.recoverUninstalls();
-    for (const [key, candidate] of this.journals()) {
-      if (writerAlive(candidate)) continue;
-      const { record, directory, generationDirectory } = candidate;
+    for (const [key, journal] of this.journals()) {
+      if (writerAlive(journal)) continue;
+      const { record, directory, generationDirectory } = journal;
       const cleanupPrefix = directory ? GUARDED_CLEANUP_PREFIX : CLEANUP_PREFIX;
       const cleanupKey = `${cleanupPrefix}${record.id}:${record.eventId}`;
-      let staged: InstructionCleanup["staged"];
+      const staged = directory &&
+        journal.file && { file: journal.file, digest: record.digest };
       let outcome: "gone" | "committed" | "retired";
       try {
         outcome = this.store.transaction(() => {
-          // Another process may have removed the journal or disabled its commit.
-          const journal = this.store.get<InstructionJournal>(key);
-          if (!journal) return "gone";
+          // Another recovery handled it first.
+          if (!this.store.get(key)) return "gone";
           const current = this.store.get<InstructionRecord>(`instruction:${record.id}`);
           const checkTarget = () => {
             directoryIdentity(dirname(record.path), directory);
@@ -2947,17 +2888,6 @@ export class InstructionProjections {
             this.store.delete(key);
             return "committed";
           }
-          staged = journal.cleanup;
-          if (directory && journal.file) {
-            const source = sameFile(identity(record.path), journal.file)
-              ? renameSource(journal.temp, journal.file)
-              : undefined;
-            staged = {
-              file: journal.file,
-              digest: record.digest,
-              ...(source && { linked: linkedRevision(source) }),
-            };
-          }
           this.retire(key, cleanupKey, journal.temp, directory, staged);
           return "retired";
         });
@@ -2970,7 +2900,7 @@ export class InstructionProjections {
       // Removed only once the journal is gone, so the temp file's inode cannot
       // be reused by another file while a journal still names it.
       if (outcome === "retired")
-        this.discard(cleanupKey, candidate.temp, directory, undefined, staged);
+        this.discard(cleanupKey, journal.temp, directory, undefined, staged);
     }
     // Temp files of writes that will never commit, whose process stopped
     // before unlinking them, or whose unlink failed. Removal is by path and

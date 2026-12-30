@@ -1,7 +1,6 @@
 import {
   constants,
   existsSync,
-  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -12,7 +11,6 @@ import {
   renameSync,
   readdirSync,
   rmSync,
-  type BigIntStats,
 } from "node:fs";
 import { dirname, resolve, parse, join, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -135,57 +133,10 @@ export function syncDirectory(path: string): void {
     closeSync(fd);
   }
 }
-export interface FileIdentity {
-  dev: string;
-  ino: string;
-}
-export interface FileRevision extends FileIdentity {
-  ctimeNs: string;
-  mtimeNs: string;
-  size: string;
-}
-export function fileRevision(stat: BigIntStats): FileRevision {
-  return {
-    dev: String(stat.dev),
-    ino: String(stat.ino),
-    ctimeNs: String(stat.ctimeNs),
-    mtimeNs: String(stat.mtimeNs),
-    size: String(stat.size),
-  };
-}
-export function sameFile(a: FileIdentity | null, b: FileIdentity | null): boolean {
-  return a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
-}
-export function sameFileRevision(a: FileRevision, b: FileRevision | null | undefined): boolean {
-  return (
-    b != null &&
-    sameFile(a, b) &&
-    a.ctimeNs === b.ctimeNs &&
-    a.mtimeNs === b.mtimeNs &&
-    a.size === b.size
-  );
-}
-export interface StagedFile {
-  file: FileIdentity;
-  digest: string;
-  linked?: FileRevision & { birthtimeNs: string; links: string };
-}
-/** A copy may fail before the complete contents can be recorded. */
-export type StagedTemp = StagedFile | { file: FileRevision; digest?: never; linked?: never };
-
-export function linkedRevision(stat: BigIntStats): NonNullable<StagedFile["linked"]> {
-  return {
-    ...fileRevision(stat),
-    birthtimeNs: String(stat.birthtimeNs),
-    links: String(stat.nlink),
-  };
-}
-
 export interface AtomicWriteTemp {
   path: string;
   /** True once exclusive creation succeeds, until the rename consumes it. */
   pending: boolean;
-  staged?: StagedTemp;
 }
 
 export interface GuardedWrite {
@@ -194,23 +145,33 @@ export interface GuardedWrite {
   check: () => void;
 }
 
-/** A rename of two names for the same inode can leave the source in place. */
-export function renameSource(temp: string, file?: FileIdentity): BigIntStats | undefined {
+/** Whether a rename left temp in place because both names already were one file. */
+export function renameLeftSource(temp: string, path: string): boolean {
   try {
-    const stat = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
-    return stat && (!file || (stat.isFile() && sameFile(fileRevision(stat), file)))
-      ? stat
-      : undefined;
+    const source = lstatSync(temp, { bigint: true });
+    const target = lstatSync(path, { bigint: true });
+    return source.dev === target.dev && source.ino === target.ino;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
     throw error;
   }
 }
-
-/** Reports directory refusals raised once the file has already been replaced. */
-export function afterFileReplacement(path: string, check: () => void): void {
+/**
+ * Runs the steps that follow a rename onto path. check always runs, and its
+ * refusal says that the file was already replaced.
+ */
+export function afterFileReplacement(
+  path: string,
+  steps: () => void,
+  check: () => void,
+): void {
   try {
-    check();
+    try {
+      steps();
+    } finally {
+      check();
+    }
   } catch (error) {
     if (error instanceof RuntimeError && error.code === "SYMLINK_FORBIDDEN")
       throw new RuntimeError(
@@ -235,9 +196,6 @@ export function writeAtomic(
     throw new RuntimeError("UNSAFE_FILE");
   const temp = guard?.temp.path ?? join(parent, `.skillplane-write-${randomUUID()}`);
   guard?.check();
-  let staged: FileIdentity | undefined;
-  let linked: FileRevision | undefined;
-  let pending = false;
   try {
     const fd = openSync(
       temp,
@@ -245,52 +203,25 @@ export function writeAtomic(
       0o600,
     );
     try {
-      const stat = fstatSync(fd, { bigint: true });
-      staged = { dev: String(stat.dev), ino: String(stat.ino) };
-      pending = true;
-      if (guard) {
-        guard.temp.pending = true;
-        guard.temp.staged = { file: fileRevision(stat) };
-      }
-      try {
-        writeFileSync(fd, data);
-      } catch (error) {
-        if (guard) {
-          try {
-            guard.temp.staged = { file: fileRevision(fstatSync(fd, { bigint: true })) };
-          } catch {
-            // Keep the last verified revision if the descriptor cannot be read.
-          }
-        }
-        throw error;
-      }
-      if (guard) guard.temp.staged = { file: staged, digest: `sha256:${hash(data)}` };
+      if (guard) guard.temp.pending = true;
+      writeFileSync(fd, data);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
     guard?.check();
     renameSync(temp, path);
-    const source = renameSource(temp, staged);
-    if (source) {
-      guard?.check();
-      linked = fileRevision(source);
-      if (guard?.temp.staged?.digest !== undefined)
-        guard.temp.staged.linked = linkedRevision(source);
-      throw new RuntimeError("UNSAFE_FILE");
-    }
-    pending = false;
+    if (renameLeftSource(temp, path)) throw new RuntimeError("UNSAFE_FILE");
     if (guard) guard.temp.pending = false;
-    afterFileReplacement(path, () => {
-      syncDirectory(parent);
-      guard?.check();
-    });
+    afterFileReplacement(
+      path,
+      () => {
+        syncDirectory(parent);
+      },
+      () => guard?.check(),
+    );
   } finally {
-    if (!guard && pending && staged) {
-      const source = renameSource(temp, staged);
-      if (source && (!linked || sameFileRevision(fileRevision(source), linked)))
-        rmSync(temp, { force: true });
-    }
+    if (!guard) rmSync(temp, { force: true });
   }
 }
 export function inventory(root: string): Record<string, string> {

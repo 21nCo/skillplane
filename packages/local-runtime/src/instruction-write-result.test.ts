@@ -7,7 +7,6 @@ const descriptors = new Map<number, string>();
 let beforeRename: ((from: string, to: string) => void) | undefined;
 let afterRename: ((from: string, to: string) => void) | undefined;
 let beforeFsync: ((path: string) => void) | undefined;
-let beforeWrite: ((fd: number, path: string) => void) | undefined;
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof NodeFs>();
   return {
@@ -23,11 +22,6 @@ vi.mock("node:fs", async (importOriginal) => {
       events.push(`fsync ${path}`);
       beforeFsync?.(path);
       real.fsyncSync(fd);
-    },
-    writeFileSync: (...args: Parameters<typeof real.writeFileSync>) => {
-      const [file] = args;
-      if (typeof file === "number") beforeWrite?.(file, descriptors.get(file) ?? "");
-      real.writeFileSync(...args);
     },
     renameSync: (from: string, to: string) => {
       beforeRename?.(from, to);
@@ -53,7 +47,7 @@ const uninstalls = "instruction-uninstall:";
 const replacedMessage = /was replaced, but the directory check failed afterwards/;
 
 afterEach(() => {
-  beforeRename = afterRename = beforeFsync = beforeWrite = undefined;
+  beforeRename = afterRename = beforeFsync = undefined;
   events.length = 0;
   descriptors.clear();
   vi.restoreAllMocks();
@@ -77,44 +71,57 @@ function linkStagedTo(path: string): void {
 
 const foreign = "A different program's file\n";
 
-function moveParentAfterRename(path: string): string {
+const parentStates = ["replaced", "gone", "a file"] as const;
+
+/** Moves the target's directory away right after the rename. */
+function moveParentAfterRename(
+  path: string,
+  state: (typeof parentStates)[number],
+): string {
   const parent = dirname(path);
   const moved = `${parent}.moved`;
-  afterRename = (from, to) => {
+  afterRename = (_from, to) => {
     if (to !== path) return;
     fs.renameSync(parent, moved);
-    fs.mkdirSync(parent);
-    fs.writeFileSync(from, foreign);
+    if (state === "replaced") fs.mkdirSync(parent);
+    if (state === "a file") fs.writeFileSync(parent, foreign);
   };
   return moved;
 }
 
+/** Puts another program's file at the staged name right before the rename. */
+function replaceStagedBeforeRename(path: string, as: "file" | "symlink"): void {
+  beforeRename = (from, to) => {
+    if (to !== path) return;
+    const other = join(dirname(path), "other.md");
+    fs.writeFileSync(other, foreign);
+    fs.rmSync(from);
+    if (as === "file") fs.renameSync(other, from);
+    else fs.symlinkSync(other, from);
+  };
+}
+
 describe.skipIf(process.platform === "win32")("same-file renames", () => {
-  it.each([false, true])("refuses the sync and cleans its staged name after interruption (link removed: %s)", async (removeLink) => {
+  it("refuses the sync and leaves its staged name to the next recovery", async () => {
     const f = fixture();
     const skillId = await created(f, original);
     await publish(f.provider, skillId, latest);
     const previous = f.store.get(`instruction:${f.id}`);
     const snapshot = await f.provider.retrieve(skillId);
     linkStagedTo(f.claude);
-    const writer = new InstructionProjections(f.store, (point) => {
-      if (point === "before-discard") throw new Error("interrupted cleanup");
-    });
-    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
-      expect.objectContaining({ code: "UNSAFE_FILE" }),
-    );
+    expect(() =>
+      new InstructionProjections(f.store).sync(snapshot, target, f.project),
+    ).toThrow(expect.objectContaining({ code: "UNSAFE_FILE" }));
     expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
     expect(f.store.entries(journals)).toEqual([]);
     expect(f.store.entries(cleanups)).toHaveLength(1);
     expect(tempNames(f.claude)).toHaveLength(1);
-    if (removeLink) fs.unlinkSync(f.claude);
 
     expect(new InstructionProjections(f.store).recover()).toEqual([]);
     expect(tempNames(f.claude)).toEqual([]);
     expect(f.store.entries(cleanups)).toEqual([]);
     expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
-    if (removeLink) expect(fs.existsSync(f.claude)).toBe(false);
-    else expect(fs.readFileSync(f.claude, "utf8")).toBe(latest);
+    expect(fs.readFileSync(f.claude, "utf8")).toBe(latest);
   });
 
   it("refuses an atomic copy and removes its staged name", () => {
@@ -125,38 +132,6 @@ describe.skipIf(process.platform === "win32")("same-file renames", () => {
     );
     expect(fs.readdirSync(dirname(claude))).toEqual(["CLAUDE.md"]);
     expect(fs.readFileSync(claude, "utf8")).toBe(latest);
-  });
-
-  it("retains cleanup when the remaining link cannot be verified", async () => {
-    const f = fixture();
-    const skillId = await created(f, original);
-    await publish(f.provider, skillId, latest);
-    const snapshot = await f.provider.retrieve(skillId);
-    linkStagedTo(f.claude);
-    const writer = new InstructionProjections(f.store, (point) => {
-      if (point === "before-discard") throw new Error("interrupted cleanup");
-    });
-    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
-      expect.objectContaining({ code: "UNSAFE_FILE" }),
-    );
-    const [key, entry] = requireValue(f.store.entries<{
-      temp: string;
-      staged: { linked: { birthtimeNs: string } };
-    }>(cleanups)[0]);
-    entry.staged.linked.birthtimeNs = "0";
-    f.store.set(key, entry);
-    fs.unlinkSync(f.claude);
-
-    const recovery = new InstructionProjections(f.store);
-    expect(recovery.recover()).toEqual([]);
-    expect(f.store.get(key)).toEqual(entry);
-    expect(fs.readFileSync(entry.temp, "utf8")).toBe(latest);
-
-    fs.renameSync(entry.temp, join(f.root, "previous-stage"));
-    fs.writeFileSync(entry.temp, foreign);
-    expect(recovery.recover()).toEqual([]);
-    expect(f.store.get(key)).toBeUndefined();
-    expect(fs.readFileSync(entry.temp, "utf8")).toBe(foreign);
   });
 
   it("refuses an uninstall restore and preserves the record and backup", async () => {
@@ -177,63 +152,129 @@ describe.skipIf(process.platform === "win32")("same-file renames", () => {
   });
 });
 
-it("says a sync replaced the file before its directory check failed", async () => {
+it.each(parentStates)(
+  "says a sync replaced the file before its directory check failed (directory %s)",
+  async (state) => {
+    const f = fixture();
+    const skillId = await created(f, original);
+    await publish(f.provider, skillId, latest);
+    const snapshot = await f.provider.retrieve(skillId);
+    const moved = moveParentAfterRename(f.claude, state);
+    expect(() =>
+      new InstructionProjections(f.store).sync(snapshot, target, f.project),
+    ).toThrow(
+      expect.objectContaining({
+        code: "SYMLINK_FORBIDDEN",
+        message: expect.stringMatching(replacedMessage),
+      }),
+    );
+    expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
+    expect(f.store.entries(journals)).toHaveLength(1);
+  },
+);
+
+it.each(parentStates)(
+  "says a guarded copy replaced the file before its directory check failed (directory %s)",
+  (state) => {
+    const { claude } = fixture();
+    const parent = dirname(claude);
+    const expected = directoryIdentity(parent);
+    const moved = moveParentAfterRename(claude, state);
+    const temp = { path: join(parent, "staged-copy"), pending: false };
+    expect(() =>
+      writeAtomic(claude, latest, {
+        temp,
+        check: () => {
+          directoryIdentity(parent, expected);
+        },
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "SYMLINK_FORBIDDEN",
+        message: expect.stringMatching(replacedMessage),
+      }),
+    );
+    expect(temp.pending).toBe(false);
+    expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
+  },
+);
+
+it.each(parentStates)(
+  "says the uninstall restored the file before its directory check failed (directory %s)",
+  async (state) => {
+    const f = fixture();
+    await publish(f.provider, await managed(f), latest);
+    await f.runtime.sync(f.project);
+    const moved = moveParentAfterRename(f.claude, state);
+    expect(() => new InstructionProjections(f.store).uninstall(f.id)).toThrow(
+      expect.objectContaining({
+        code: "SYMLINK_FORBIDDEN",
+        message: expect.stringMatching(replacedMessage),
+      }),
+    );
+    expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(original);
+    expect(f.store.entries(uninstalls)).toHaveLength(1);
+  },
+);
+
+it.each(["file", "symlink"] as const)(
+  "refuses a sync whose staged file was replaced by a %s before the rename",
+  async (as) => {
+    const f = fixture();
+    const skillId = await created(f, original);
+    await publish(f.provider, skillId, latest);
+    const previous = f.store.get(`instruction:${f.id}`);
+    const snapshot = await f.provider.retrieve(skillId);
+    replaceStagedBeforeRename(f.claude, as);
+    const writer = new InstructionProjections(f.store);
+    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
+      expect.objectContaining({ code: "PROJECTION_CHANGED" }),
+    );
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(f.store.entries(journals)).toHaveLength(1);
+    beforeRename = undefined;
+    expect(writer.recover()).toEqual([]);
+    expect(f.store.entries(journals)).toEqual([]);
+    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+    expect(fs.readFileSync(f.claude, "utf8")).toBe(foreign);
+  },
+);
+
+it("refuses a sync whose staged file was edited before the rename", async () => {
   const f = fixture();
   const skillId = await created(f, original);
   await publish(f.provider, skillId, latest);
+  const previous = f.store.get(`instruction:${f.id}`);
   const snapshot = await f.provider.retrieve(skillId);
-  const moved = moveParentAfterRename(f.claude);
-  expect(() =>
-    new InstructionProjections(f.store).sync(snapshot, target, f.project),
-  ).toThrow(
-    expect.objectContaining({
-      code: "SYMLINK_FORBIDDEN",
-      message: expect.stringMatching(replacedMessage),
-    }),
+  beforeRename = (from, to) => {
+    if (to === f.claude) fs.writeFileSync(from, foreign);
+  };
+  const writer = new InstructionProjections(f.store);
+  expect(() => writer.sync(snapshot, target, f.project)).toThrow(
+    expect.objectContaining({ code: "PROJECTION_CHANGED" }),
   );
-  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
-  expect(f.store.entries(journals)).toHaveLength(1);
-  expect(fs.readFileSync(requireValue(tempNames(f.claude)[0]), "utf8")).toBe(foreign);
+  expect(writer.recover()).toEqual([]);
+  expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
 });
 
-it("says a guarded copy replaced the file before its directory check failed", () => {
-  const { claude } = fixture();
-  const parent = dirname(claude);
-  const expected = directoryIdentity(parent);
-  const moved = moveParentAfterRename(claude);
-  const temp = { path: join(parent, "staged-copy"), pending: false };
-  expect(() =>
-    writeAtomic(claude, latest, {
-      temp,
-      check: () => {
-        directoryIdentity(parent, expected);
-      },
-    }),
-  ).toThrow(
-    expect.objectContaining({
-      code: "SYMLINK_FORBIDDEN",
-      message: expect.stringMatching(replacedMessage),
-    }),
-  );
-  expect(temp.pending).toBe(false);
-  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(latest);
-  expect(fs.readFileSync(temp.path, "utf8")).toBe(foreign);
-});
-
-it("says the uninstall restored the file before its directory check failed", async () => {
+it("keeps the saved original when the uninstall's staged file was replaced", async () => {
   const f = fixture();
   await publish(f.provider, await managed(f), latest);
   await f.runtime.sync(f.project);
-  const moved = moveParentAfterRename(f.claude);
-  expect(() => new InstructionProjections(f.store).uninstall(f.id)).toThrow(
-    expect.objectContaining({
-      code: "SYMLINK_FORBIDDEN",
-      message: expect.stringMatching(replacedMessage),
-    }),
+  const previous = f.store.get(`instruction:${f.id}`);
+  const writer = new InstructionProjections(f.store);
+  const saved = requireValue(writer.adoption(f.id)).original.path;
+  replaceStagedBeforeRename(f.claude, "file");
+  expect(() => writer.uninstall(f.id)).toThrow(
+    expect.objectContaining({ code: "PROJECTION_CHANGED" }),
   );
-  expect(fs.readFileSync(join(moved, "CLAUDE.md"), "utf8")).toBe(original);
-  expect(f.store.entries(uninstalls)).toHaveLength(1);
-  expect(fs.readFileSync(requireValue(tempNames(f.claude)[0]), "utf8")).toBe(foreign);
+  beforeRename = undefined;
+  expect(writer.recover()).toEqual([]);
+  expect(f.store.entries(uninstalls)).toEqual([]);
+  expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
+  expect(writer.adoption(f.id)).toBeDefined();
+  expect(fs.readFileSync(saved, "utf8")).toBe(original);
+  expect(fs.readFileSync(f.claude, "utf8")).toBe(foreign);
 });
 
 it.each([".skillplane-write-", ".skillplane-instructions-"])(
@@ -258,100 +299,6 @@ it.each([".skillplane-write-", ".skillplane-instructions-"])(
   },
 );
 
-it.each(["unchanged", "replaced", "edited"])("cleans an interrupted copy only while the stage is unchanged (%s)", async (state) => {
-  const f = fixture();
-  const snapshot = await f.provider.retrieve(await created(f, latest, false));
-  let staged: string | undefined;
-  const failure = new Error("interrupted copy write");
-  beforeWrite = (fd, path) => {
-    if (!basename(path).startsWith(".skillplane-write-")) return;
-    staged = path;
-    fs.writeFileSync(fd, "incomplete copy\n");
-    if (state === "replaced") {
-      fs.renameSync(path, join(f.root, "previous-copy"));
-      fs.writeFileSync(path, foreign);
-    }
-    throw failure;
-  };
-  const writer = new InstructionProjections(f.store, (point) => {
-    if (point === "before-discard" && state === "edited")
-      fs.writeFileSync(requireValue(staged), foreign);
-  });
-  expect(() => writer.sync(snapshot, target, f.project)).toThrow(failure);
-  new InstructionProjections(f.store).recover();
-  expect(f.store.get(`instruction:${f.id}`)).toBeUndefined();
-  expect(f.store.entries(cleanups)).toHaveLength(state === "edited" ? 1 : 0);
-  if (state === "unchanged") expect(fs.existsSync(requireValue(staged))).toBe(false);
-  else expect(fs.readFileSync(requireValue(staged), "utf8")).toBe(foreign);
-});
-
-it.each(["sync", "uninstall"])("recovers an interrupted %s after its temp name was reused", async (operation) => {
-  const f = fixture();
-  const skillId = operation === "uninstall" ? await managed(f) : await created(f, original);
-  await publish(f.provider, skillId, latest);
-  if (operation === "uninstall") await f.runtime.sync(f.project);
-  const snapshot = await f.provider.retrieve(skillId);
-  let reused: string | undefined;
-  afterRename = (from, to) => {
-    if (to !== f.claude) return;
-    reused = from;
-    fs.writeFileSync(from, foreign);
-  };
-  const interrupted = new InstructionProjections(f.store, (point) => {
-    if (point === "after-rename") throw new Error("interrupted after rename");
-  });
-  expect(() => {
-    if (operation === "uninstall") interrupted.uninstall(f.id);
-    else interrupted.sync(snapshot, target, f.project);
-  }).toThrow("interrupted after rename");
-  const recovery = new InstructionProjections(f.store);
-  expect(recovery.recover()).toEqual([f.id]);
-  expect(fs.readFileSync(requireValue(reused), "utf8")).toBe(foreign);
-  expect(f.store.entries(uninstalls)).toEqual([]);
-  expect(f.store.entries(journals)).toEqual([]);
-  if (operation === "uninstall") {
-    expect(fs.readFileSync(f.claude, "utf8")).toBe(original);
-    expect(recovery.records()).toEqual([]);
-    expect(recovery.adoption(f.id)).toBeUndefined();
-  } else {
-    expect(fs.readFileSync(f.claude, "utf8")).toBe(latest);
-    expect(recovery.records()).toEqual([
-      expect.objectContaining({ id: f.id, version: snapshot.version }),
-    ]);
-  }
-});
-
-it("preserves a foreign staged name when only the fallback journal update succeeds", async () => {
-  const f = fixture();
-  const skillId = await created(f, original);
-  await publish(f.provider, skillId, latest);
-  const previous = f.store.get(`instruction:${f.id}`);
-  const snapshot = await f.provider.retrieve(skillId);
-  const writer = new InstructionProjections(f.store, (point) => {
-    if (point !== "before-swap") return;
-    const temp = requireValue(tempNames(f.claude)[0]);
-    fs.renameSync(temp, join(f.root, "original-stage"));
-    fs.writeFileSync(temp, foreign);
-  });
-  const remove = f.store.delete.bind(f.store);
-  const deleting = vi.spyOn(f.store, "delete").mockImplementation((key) => {
-    if (key.startsWith(journals)) throw new Error("journal delete failed");
-    remove(key);
-  });
-  expect(() => writer.sync(snapshot, target, f.project)).toThrow(
-    expect.objectContaining({ code: "PROJECTION_CHANGED" }),
-  );
-  deleting.mockRestore();
-  const [, journal] = requireValue(
-    f.store.entries<{ file?: unknown; temp: string }>(journals)[0],
-  );
-  expect(journal.file).toBeUndefined();
-  expect(writer.recover()).toEqual([]);
-  expect(fs.readFileSync(journal.temp, "utf8")).toBe(foreign);
-  expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
-  expect(f.store.entries(journals)).toEqual([]);
-});
-
 it("reports an overlapping guarded write before updating the uninstall marker", async () => {
   const f = fixture();
   await publish(f.provider, await managed(f), latest);
@@ -360,52 +307,16 @@ it("reports an overlapping guarded write before updating the uninstall marker", 
     if (point === "after-mark")
       f.store.set(`${journals}${f.id}:test-event`, { pid: process.pid });
   });
-  expect(() => writer.uninstall(f.id)).toThrow(expect.objectContaining({
-    code: "RECOVERY_PENDING",
-    message: expect.stringContaining(f.claude),
-  }));
+  expect(() => writer.uninstall(f.id)).toThrow(
+    expect.objectContaining({
+      code: "RECOVERY_PENDING",
+      message: expect.stringContaining(f.claude),
+    }),
+  );
   expect(fs.readFileSync(f.claude, "utf8")).toBe(latest);
   expect(f.store.entries(uninstalls)).toEqual([]);
   expect(tempNames(f.claude)).toEqual([]);
 });
-
-it.each([false, true])(
-  "keeps the temp only if both retirement writes fail (%s)",
-  async (bothFail) => {
-    const f = fixture();
-    const skillId = await created(f, original);
-    await publish(f.provider, skillId, latest);
-    const previous = f.store.get(`instruction:${f.id}`);
-    const snapshot = await f.provider.retrieve(skillId);
-    const writer = new InstructionProjections(f.store, (point) => {
-      if (point === "before-write") fs.writeFileSync(f.claude, "My edits\n");
-    });
-    const set = f.store.set.bind(f.store);
-    let originalJournalWrites = 0;
-    const failing = vi.spyOn(f.store, "set").mockImplementation((key, value) => {
-      if (key.startsWith(`${cleanups}${f.id}:`))
-        throw new Error("cleanup write failed");
-      if (key.startsWith(journals) && ++originalJournalWrites > 2 && bothFail)
-        throw new Error("journal update failed");
-      set(key, value);
-    });
-
-    expect(() => writer.sync(snapshot, target, f.project)).toThrow(
-      "it was not overwritten",
-    );
-    failing.mockRestore();
-    const [, journal] = requireValue(
-      f.store.entries<{ file?: unknown; temp: string }>(journals)[0],
-    );
-    expect(fs.existsSync(journal.temp)).toBe(bothFail);
-    expect(journal.file !== undefined).toBe(bothFail);
-    expect(new InstructionProjections(f.store).recover()).toEqual([]);
-    expect(f.store.entries(journals)).toEqual([]);
-    expect(tempNames(f.claude)).toEqual([]);
-    expect(f.store.get(`instruction:${f.id}`)).toEqual(previous);
-    expect(fs.readFileSync(f.claude, "utf8")).toBe("My edits\n");
-  },
-);
 
 it.skipIf(!process.getuid)(
   "syncs the directories above a new target before journaling, including on retry",
@@ -444,6 +355,27 @@ it.skipIf(!process.getuid)(
         .filter((event) => chain.some((path) => event === `fsync ${path}`)),
     ).toEqual(chain.map((path) => `fsync ${path}`));
     expect(events.indexOf(`rename ${nested}`)).toBeGreaterThan(firstJournal);
+  },
+);
+
+it.skipIf(!process.getuid)(
+  "syncs the directories above an uninstall's restore before its marker",
+  async () => {
+    const f = fixture();
+    await publish(f.provider, await managed(f), latest);
+    await f.runtime.sync(f.project);
+    fs.unlinkSync(f.claude);
+    const set = f.store.set.bind(f.store);
+    vi.spyOn(f.store, "set").mockImplementation((key, value) => {
+      if (key.startsWith(uninstalls)) events.push("marker");
+      set(key, value);
+    });
+    events.length = 0;
+    new InstructionProjections(f.store).uninstall(f.id);
+    const above = events.indexOf(`fsync ${dirname(dirname(f.claude))}`);
+    expect(above).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("marker")).toBeGreaterThan(above);
+    expect(fs.readFileSync(f.claude, "utf8")).toBe(original);
   },
 );
 
