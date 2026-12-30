@@ -18,6 +18,25 @@ import {
   writeJsonAtomic,
 } from "./lib/production-deployment.mjs";
 
+// The database provider adds HypoPG in a schema of its own. Nothing depends on
+// it, and a PostgreSQL without it could not restore the backup.
+export const extensionsNotBackedUp = ["hypopg"];
+
+/** The extensions of this database that its backup leaves out, by exact name. */
+export async function extensionsLeftOut(client, serverMajor) {
+  const installed = await client.query(
+    "SELECT extname FROM pg_extension WHERE extname = ANY($1::text[]) ORDER BY extname",
+    [extensionsNotBackedUp],
+  );
+  const names = installed.rows.map((row) => row.extname);
+  if (names.length > 0 && serverMajor < 17) {
+    throw new Error(
+      `pg_dump ${serverMajor} cannot leave out the extension ${names.join(", ")}`,
+    );
+  }
+  return names;
+}
+
 async function openBackupSnapshot(database) {
   const pool = new Pool({
     connectionString: database.url,
@@ -43,6 +62,7 @@ async function openBackupSnapshot(database) {
     if (!Number.isInteger(serverMajor) || serverMajor < 15 || serverMajor > 18) {
       throw new Error("The PostgreSQL server major version is not supported");
     }
+    const excludedExtensions = await extensionsLeftOut(client, serverMajor);
     const relations = await client.query(
       `SELECT to_regclass('public.skillplane_schema_migrations')::text AS migrations,
               to_regclass('public.skill_versions')::text AS versions`,
@@ -77,6 +97,7 @@ async function openBackupSnapshot(database) {
       snapshot: snapshot.rows[0]?.snapshot,
       inventory: {
         ssl: tls,
+        excludedExtensions,
         migrations,
         bundleReferences,
         bundleReferenceDigest: sha256(
@@ -102,7 +123,7 @@ async function openBackupSnapshot(database) {
   }
 }
 
-function dumpPostgres(database, snapshot, clientImage) {
+export function dumpPostgres(database, snapshot, clientImage, excludedExtensions) {
   if (typeof snapshot !== "string" || !/^[0-9A-Fa-f-]+$/u.test(snapshot)) {
     throw new Error("Postgres did not provide a valid exported backup snapshot");
   }
@@ -136,6 +157,7 @@ function dumpPostgres(database, snapshot, clientImage) {
       snapshot,
       "--no-owner",
       "--no-privileges",
+      ...excludedExtensions.map((name) => `--exclude-extension=${name}`),
     ],
     {
       input: `${database.password}\n`,
@@ -252,6 +274,7 @@ export async function backupProductionDatabase(options = {}) {
       database,
       source.snapshot,
       source.inventory.postgres.clientImage,
+      source.inventory.excludedExtensions,
     );
   } finally {
     await source.close();
@@ -304,6 +327,7 @@ export async function backupProductionDatabase(options = {}) {
       postgresClientImage: inventory.postgres.clientImage,
       restoreListVerified: true,
       restoreEntryCount,
+      excludedExtensions: inventory.excludedExtensions,
     },
     migrations: inventory.migrations,
     r2: {

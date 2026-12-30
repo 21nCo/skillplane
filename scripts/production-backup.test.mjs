@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { listBackupArchive } from "./production-backup.mjs";
+import { parseDirectPostgresUrl } from "./lib/production-deployment.mjs";
+import {
+  dumpPostgres,
+  extensionsLeftOut,
+  listBackupArchive,
+} from "./production-backup.mjs";
+import { restoreProductionBackup } from "./restore-production-backup.mjs";
 
 const image = "postgres:18-alpine";
 // Far more than a pipe holds, so an early exit closes it while it is written.
@@ -82,6 +88,65 @@ exit ${code}
         () => listBackupArchive(dump, image),
         /archive inventory is invalid/u,
         JSON.stringify(list),
+      );
+    }
+  });
+
+  it("leaves out HypoPG by its exact name and no other extension", async () => {
+    const database = parseDirectPostgresUrl(
+      "postgresql://test:test-password@127.0.0.1:5432/made_up?sslmode=require",
+    );
+    const extensionArguments = async (excludedExtensions) => {
+      await client({ list: "archive", readAll: true });
+      dumpPostgres(database, "00000003-00000001-1", image, excludedExtensions);
+      const given = await readFile(join(directory, "arguments"), "utf8");
+      return given.split("\n").filter((argument) => argument.includes("extension"));
+    };
+    assert.deepEqual(await extensionArguments([]), []);
+    assert.deepEqual(await extensionArguments(["hypopg"]), [
+      "--exclude-extension=hypopg",
+    ]);
+  });
+
+  it("finds HypoPG in the database that is backed up", async () => {
+    const installed = (...names) => ({
+      query: async (_sql, [wanted]) => ({
+        rows: names
+          .filter((name) => wanted.includes(name))
+          .map((name) => ({ extname: name })),
+      }),
+    });
+    assert.deepEqual(await extensionsLeftOut(installed("plpgsql"), 18), []);
+    assert.deepEqual(await extensionsLeftOut(installed("hypopg", "other"), 18), [
+      "hypopg",
+    ]);
+    // pg_dump learned to leave an extension out in version 17.
+    assert.deepEqual(await extensionsLeftOut(installed("plpgsql"), 16), []);
+    await assert.rejects(
+      extensionsLeftOut(installed("hypopg"), 16),
+      /cannot leave out the extension hypopg/u,
+    );
+  });
+
+  it("refuses to restore a backup that left out anything else", async () => {
+    const manifest = join(directory, "made-up.manifest.json");
+    for (const excludedExtensions of [["hypopg", "postgis"], ["HypoPG"], "hypopg"]) {
+      await writeFile(
+        manifest,
+        JSON.stringify({
+          formatVersion: 1,
+          source: { databaseFingerprint: "a".repeat(64) },
+          dump: { postgresClientImage: image, excludedExtensions },
+          migrations: [],
+          r2: { bundleReferenceCount: 0, bundleReferenceDigest: "b".repeat(64) },
+        }),
+      );
+      await assert.rejects(
+        restoreProductionBackup(
+          ["--manifest", manifest, "--confirm-empty-database", "made_up"],
+          { database: null },
+        ),
+        /leaves out an unknown extension/u,
       );
     }
   });
