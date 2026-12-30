@@ -168,6 +168,7 @@ jobs:
           packages/api/tests/integration/rate-limit.integration.test.ts
           packages/auth/tests/integration/auth-otp.integration.test.ts
           packages/db/tests/integration/rate-limit-migration.integration.test.ts
+          packages/db/tests/integration/rate-limit-retention.integration.test.ts
 
       - name: Verify Postgres skill groups
         env:
