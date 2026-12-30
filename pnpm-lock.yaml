@@ -284,6 +284,9 @@ importers:
       '@skillplane/datafn':
         specifier: workspace:*
         version: link:../packages/datafn
+      '@skillplane/shared-domain':
+        specifier: workspace:*
+        version: link:../packages/shared-domain
       '@skillplane/ui':
         specifier: workspace:*
         version: link:../packages/ui
@@ -961,6 +964,9 @@ importers:
       '@skillplane/domain':
         specifier: workspace:*
         version: link:../packages/domain
+      '@skillplane/email':
+        specifier: workspace:*
+        version: link:../packages/email
       pg:
         specifier: 'catalog:'
         version: 8.22.0

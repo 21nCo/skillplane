@@ -1,5 +1,5 @@
 import { stableJson } from "@skillplane/storage";
-import { DomainError } from "./errors.js";
+import { DomainError, ValidationFaults } from "./errors.js";
 
 export const LEARNING_CONFIDENCES = ["low", "medium", "high"] as const;
 export type LearningConfidence = (typeof LEARNING_CONFIDENCES)[number];
@@ -106,212 +106,332 @@ function requiredText(value: unknown, field: string, maximum: number): string {
   return result;
 }
 
-function strictKeys(
-  value: Record<string, unknown>,
-  allowed: ReadonlySet<string>,
+function fault(
+  faults: ValidationFaults,
   field: string,
+  message: string,
+  expected: string,
 ): void {
-  const unknown = Object.keys(value).find((key) => !allowed.has(key));
-  if (unknown) invalid(`${field}.${unknown} is not supported`, `${field}.${unknown}`);
+  faults.add(
+    new DomainError("LEARNING_METADATA_INVALID", message, 400),
+    field,
+    expected,
+  );
 }
 
-function validateExtraValue(
+function collectText(
+  faults: ValidationFaults,
+  value: unknown,
+  field: string,
+  maximum: number,
+  required: true,
+): string;
+function collectText(
+  faults: ValidationFaults,
+  value: unknown,
+  field: string,
+  maximum: number,
+  required: false,
+): string | null | undefined;
+function collectText(
+  faults: ValidationFaults,
+  value: unknown,
+  field: string,
+  maximum: number,
+  required: boolean,
+): string | null | undefined {
+  const parsed = faults.check(field, `Text up to ${String(maximum)} characters`, () =>
+    required ? requiredText(value, field, maximum) : text(value, field, maximum, false),
+  );
+  return required ? (parsed ?? "") : parsed;
+}
+
+function entries<T>(
+  faults: ValidationFaults,
+  value: unknown,
+  field: string,
+  maximum: number,
+  read: (entry: unknown, path: string) => T,
+  noun = "entries",
+): T[] | undefined {
+  if (!Array.isArray(value) || value.length > maximum) {
+    fault(
+      faults,
+      field,
+      `${field} must contain at most ${String(maximum)} ${noun}`,
+      `An array of at most ${String(maximum)} ${noun}`,
+    );
+    return undefined;
+  }
+  return value.map((entry, index) => read(entry, `${field}[${String(index)}]`));
+}
+
+function collectExtra(
+  faults: ValidationFaults,
   value: unknown,
   field: string,
   depth: number,
   keyCounter: { count: number },
 ): unknown {
-  if (depth > 8) invalid("learning.extra exceeds the maximum depth of 8", field);
+  if (depth > 8) {
+    fault(
+      faults,
+      field,
+      "learning.extra exceeds the maximum depth of 8",
+      "At most 8 levels",
+    );
+    return null;
+  }
   if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) invalid(`${field} must contain finite numbers`, field);
-    return value;
+    fault(faults, field, `${field} must contain finite numbers`, "A finite number");
+    return null;
   }
   if (typeof value === "string") {
-    if (value.length > 4_000) invalid(`${field} contains an oversized string`, field);
-    if (SECRET_VALUE.test(value)) {
-      invalid(`${field} appears to contain a secret and was not stored`, field);
+    if (value.length > 4_000) {
+      fault(
+        faults,
+        field,
+        `${field} contains an oversized string`,
+        "Text up to 4000 characters",
+      );
+    } else if (SECRET_VALUE.test(value)) {
+      fault(
+        faults,
+        field,
+        `${field} appears to contain a secret and was not stored`,
+        "Text without secrets",
+      );
     }
     return value;
   }
   if (Array.isArray(value)) {
-    if (value.length > 100) invalid(`${field} contains too many entries`, field);
-    return value.map((entry, index) =>
-      validateExtraValue(entry, `${field}[${String(index)}]`, depth + 1, keyCounter),
+    return (
+      entries(faults, value, field, 100, (entry, path) =>
+        collectExtra(faults, entry, path, depth + 1, keyCounter),
+      ) ?? null
     );
   }
   if (!value || typeof value !== "object") {
-    invalid(`${field} contains an unsupported value`, field);
+    fault(faults, field, `${field} contains an unsupported value`, "A JSON value");
+    return null;
   }
-  return validateExtraObject(value, field, depth, keyCounter);
-}
-
-function validateExtraObject(
-  value: object,
-  field: string,
-  depth: number,
-  keyCounter: { count: number },
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  const result: [string, unknown][] = [];
+  for (const [key, entry] of Object.entries(value)) {
     keyCounter.count += 1;
     if (keyCounter.count > 200) {
-      invalid("learning.extra contains more than 200 keys", field);
+      if (keyCounter.count === 201) {
+        fault(
+          faults,
+          field,
+          "learning.extra contains more than 200 keys",
+          "At most 200 keys",
+        );
+      }
+      break;
     }
-    if (key.length > 120) invalid(`${field} contains an oversized key`, field);
-    if (SECRET_KEY.test(key)) {
-      invalid(`${field}.${key} is secret-like and was not stored`, `${field}.${key}`);
+    const child = `${field}.[unknown]`;
+    if (key.length > 120) {
+      fault(
+        faults,
+        child,
+        `${field} contains an oversized key`,
+        "A key up to 120 characters",
+      );
+    } else if (SECRET_KEY.test(key) || SECRET_VALUE.test(key)) {
+      fault(
+        faults,
+        child,
+        `${child} is secret-like and was not stored`,
+        "A key without secrets",
+      );
     }
-    result[key] = validateExtraValue(entry, `${field}.${key}`, depth + 1, keyCounter);
+    result.push([key, collectExtra(faults, entry, child, depth + 1, keyCounter)]);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 
-function evidence(value: unknown): readonly LearningEvidence[] {
-  if (!Array.isArray(value) || value.length > 50) {
-    invalid("learning.evidence must contain at most 50 entries", "learning.evidence");
-  }
-  const allowed = new Set(["kind", "reference", "description"]);
-  return value.map((entry, index) => {
-    const field = `learning.evidence[${String(index)}]`;
-    const row = object(entry, field);
-    strictKeys(row, allowed, field);
-    return {
-      kind: requiredText(row.kind, `${field}.kind`, 80),
-      reference: requiredText(row.reference, `${field}.reference`, 2_000),
-      description: requiredText(row.description, `${field}.description`, 2_000),
-    };
-  });
-}
+const EVIDENCE_KEYS = new Set(["kind", "reference", "description"]);
+const VALIDATION_KEYS = new Set(["kind", "status", "description"]);
+const REFERENCE_KEYS = new Set(["label", "url"]);
 
-function validation(value: unknown): readonly LearningValidation[] {
-  if (!Array.isArray(value) || value.length > 50) {
-    invalid(
-      "learning.validation must contain at most 50 entries",
-      "learning.validation",
-    );
-  }
-  const allowed = new Set(["kind", "status", "description"]);
-  return value.map((entry, index) => {
-    const field = `learning.validation[${String(index)}]`;
-    const row = object(entry, field);
-    strictKeys(row, allowed, field);
-    if (!["passed", "failed", "not_run"].includes(String(row.status))) {
-      invalid(`${field}.status must be passed, failed, or not_run`, `${field}.status`);
-    }
-    return {
-      kind: requiredText(row.kind, `${field}.kind`, 80),
-      status: row.status as LearningValidation["status"],
-      description: requiredText(row.description, `${field}.description`, 2_000),
-    };
-  });
-}
-
-function externalReferences(value: unknown): readonly LearningExternalReference[] {
-  if (!Array.isArray(value) || value.length > 20) {
-    invalid(
-      "learning.externalReferences must contain at most 20 entries",
-      "learning.externalReferences",
-    );
-  }
-  const allowed = new Set(["label", "url"]);
-  return value.map((entry, index) => {
-    const field = `learning.externalReferences[${String(index)}]`;
-    const row = object(entry, field);
-    strictKeys(row, allowed, field);
-    const url = requiredText(row.url, `${field}.url`, 2_000);
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return invalid(`${field}.url must be an absolute URL`, `${field}.url`);
-    }
-    if (!["https:", "http:"].includes(parsed.protocol)) {
-      invalid(`${field}.url must use http or https`, `${field}.url`);
-    }
-    return {
-      label: requiredText(row.label, `${field}.label`, 160),
-      url: parsed.toString(),
-    };
-  });
-}
-
-export function parseLearningMetadata(value: unknown): LearningMetadata {
-  const row = object(value, "learning");
-  strictKeys(row, TOP_LEVEL_KEYS, "learning");
+export function collectLearningMetadata(
+  value: unknown,
+  faults: ValidationFaults,
+): LearningMetadata | undefined {
+  const row = faults.check("learning", "A learning object", () =>
+    object(value, "learning"),
+  );
+  if (!row) return undefined;
+  faults.keys(row, TOP_LEVEL_KEYS, "learning", "LEARNING_METADATA_INVALID");
   if (
     typeof row.confidence !== "string" ||
     !(LEARNING_CONFIDENCES as readonly string[]).includes(row.confidence)
   ) {
-    invalid("learning.confidence must be low, medium, or high", "learning.confidence");
-  }
-  const parsedEvidence = evidence(row.evidence ?? []);
-  const evidenceUnavailableReason = text(
-    row.evidenceUnavailableReason,
-    "learning.evidenceUnavailableReason",
-    2_000,
-    false,
-  );
-  if (parsedEvidence.length === 0 && !evidenceUnavailableReason) {
-    invalid(
-      "learning.evidence requires an entry or an explicit unavailable reason",
-      "learning.evidence",
+    fault(
+      faults,
+      "learning.confidence",
+      "learning.confidence must be low, medium, or high",
+      "low, medium, or high",
     );
   }
-  const parsedValidation = validation(row.validation ?? []);
-  const validationNotRunReason = text(
-    row.validationNotRunReason,
-    "learning.validationNotRunReason",
-    2_000,
-    false,
-  );
-  if (parsedValidation.length === 0 && !validationNotRunReason) {
-    invalid(
-      "learning.validation requires an entry or an explicit not-run reason",
-      "learning.validation",
-    );
-  }
-  const tagsValue = row.tags ?? [];
-  if (!Array.isArray(tagsValue) || tagsValue.length > 30) {
-    invalid("learning.tags must contain at most 30 tags", "learning.tags");
-  }
-  const tags = [
-    ...new Set(
-      tagsValue.map((tag, index) =>
-        text(tag, `learning.tags[${String(index)}]`, 80),
-      ) as string[],
-    ),
-  ].sort((left, right) => left.localeCompare(right, "en"));
-  const extra = validateExtraValue(row.extra ?? {}, "learning.extra", 1, {
-    count: 0,
-  }) as Record<string, unknown>;
-  if (new TextEncoder().encode(stableJson(extra)).byteLength > 32 * 1024) {
-    invalid("learning.extra exceeds 32 KiB", "learning.extra");
-  }
-  return {
-    summary: requiredText(row.summary, "learning.summary", 2_000),
-    observation: requiredText(row.observation, "learning.observation", 10_000),
-    rationale: requiredText(row.rationale, "learning.rationale", 10_000),
-    confidence: row.confidence as LearningConfidence,
-    evidence: parsedEvidence,
-    evidenceUnavailableReason,
-    validation: parsedValidation,
-    validationNotRunReason,
-    sourceContextId: text(row.sourceContextId, "learning.sourceContextId", 240, false),
-    sourceContextRevisionId: text(
-      row.sourceContextRevisionId,
-      "learning.sourceContextRevisionId",
-      240,
-      false,
-    ),
-    sourceContextDigest: text(
-      row.sourceContextDigest,
-      "learning.sourceContextDigest",
-      80,
-      false,
-    ),
-    tags,
-    externalReferences: externalReferences(row.externalReferences ?? []),
-    extra,
+
+  const entryObject = (entry: unknown, field: string, keys: ReadonlySet<string>) => {
+    const item = faults.check(field, "An object", () => object(entry, field));
+    if (item) faults.keys(item, keys, field, "LEARNING_METADATA_INVALID");
+    return item;
   };
+  const readText = (input: unknown, field: string, maximum: number) =>
+    collectText(faults, input, field, maximum, true);
+  const optionalText = (name: string, maximum: number) =>
+    collectText(faults, row[name], `learning.${name}`, maximum, false);
+
+  const evidence = entries(
+    faults,
+    row.evidence ?? [],
+    "learning.evidence",
+    50,
+    (entry, field) => {
+      const item = entryObject(entry, field, EVIDENCE_KEYS);
+      if (!item) return [];
+      return [
+        {
+          kind: readText(item.kind, `${field}.kind`, 80),
+          reference: readText(item.reference, `${field}.reference`, 2_000),
+          description: readText(item.description, `${field}.description`, 2_000),
+        },
+      ];
+    },
+  );
+  const evidenceUnavailableReason = optionalText("evidenceUnavailableReason", 2_000);
+  if (evidence?.length === 0 && evidenceUnavailableReason === null) {
+    fault(
+      faults,
+      "learning.evidence",
+      "learning.evidence requires an entry or an explicit unavailable reason",
+      "An evidence entry or evidenceUnavailableReason",
+    );
+  }
+
+  const validation = entries(
+    faults,
+    row.validation ?? [],
+    "learning.validation",
+    50,
+    (entry, field) => {
+      const item = entryObject(entry, field, VALIDATION_KEYS);
+      if (!item) return [];
+      if (
+        item.status !== "passed" &&
+        item.status !== "failed" &&
+        item.status !== "not_run"
+      ) {
+        fault(
+          faults,
+          `${field}.status`,
+          `${field}.status must be passed, failed, or not_run`,
+          "passed, failed, or not_run",
+        );
+      }
+      return [
+        {
+          kind: readText(item.kind, `${field}.kind`, 80),
+          status: item.status as LearningValidation["status"],
+          description: readText(item.description, `${field}.description`, 2_000),
+        },
+      ];
+    },
+  );
+  const validationNotRunReason = optionalText("validationNotRunReason", 2_000);
+  if (validation?.length === 0 && validationNotRunReason === null) {
+    fault(
+      faults,
+      "learning.validation",
+      "learning.validation requires an entry or an explicit not-run reason",
+      "A validation entry or validationNotRunReason",
+    );
+  }
+
+  const tagsValue = entries(
+    faults,
+    row.tags ?? [],
+    "learning.tags",
+    30,
+    (tag, field) => readText(tag, field, 80),
+    "tags",
+  );
+  const tags = [...new Set(tagsValue)].sort((left, right) =>
+    left.localeCompare(right, "en"),
+  );
+  const extra = collectExtra(faults, row.extra ?? {}, "learning.extra", 1, {
+    count: 0,
+  });
+  if (
+    extra !== undefined &&
+    new TextEncoder().encode(stableJson(extra)).byteLength > 32 * 1024
+  ) {
+    fault(faults, "learning.extra", "learning.extra exceeds 32 KiB", "At most 32 KiB");
+  }
+
+  return {
+    summary: readText(row.summary, "learning.summary", 2_000),
+    observation: readText(row.observation, "learning.observation", 10_000),
+    rationale: readText(row.rationale, "learning.rationale", 10_000),
+    confidence: row.confidence as LearningConfidence,
+    evidence: evidence?.flat() ?? [],
+    evidenceUnavailableReason: evidenceUnavailableReason ?? null,
+    validation: validation?.flat() ?? [],
+    validationNotRunReason: validationNotRunReason ?? null,
+    sourceContextId: optionalText("sourceContextId", 240) ?? null,
+    sourceContextRevisionId: optionalText("sourceContextRevisionId", 240) ?? null,
+    sourceContextDigest: optionalText("sourceContextDigest", 80) ?? null,
+    tags,
+    externalReferences:
+      entries(
+        faults,
+        row.externalReferences ?? [],
+        "learning.externalReferences",
+        20,
+        (entry, field) => {
+          const item = entryObject(entry, field, REFERENCE_KEYS);
+          if (!item) return [];
+          const urlField = `${field}.url`;
+          const url = readText(item.url, urlField, 2_000);
+          if (!faults.has(urlField)) {
+            try {
+              const parsed = new URL(url);
+              if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                const label = readText(item.label, `${field}.label`, 160);
+                return [{ label, url: parsed.toString() }];
+              }
+              fault(
+                faults,
+                urlField,
+                `${urlField} must use http or https`,
+                "An absolute HTTP or HTTPS URL",
+              );
+            } catch {
+              fault(
+                faults,
+                urlField,
+                `${urlField} must be an absolute URL`,
+                "An absolute HTTP or HTTPS URL",
+              );
+            }
+          }
+          readText(item.label, `${field}.label`, 160);
+          return [];
+        },
+      )?.flat() ?? [],
+    extra: extra as Record<string, unknown>,
+  };
+}
+
+export function parseLearningMetadata(value: unknown): LearningMetadata {
+  const faults = new ValidationFaults();
+  const learning = collectLearningMetadata(value, faults);
+  faults.finish();
+  if (!learning) throw new Error("Validated learning metadata was not parsed");
+  return learning;
 }

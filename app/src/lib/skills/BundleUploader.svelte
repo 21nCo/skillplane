@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, FileInput } from "@skillplane/ui";
-  import { FileZipIcon, UploadSimpleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { inspectSkillBundle, type InspectedSkillBundle } from "./bundle.js";
 
   let {
@@ -51,7 +51,7 @@
     aria-describedby={error ? "bundle-error" : undefined}
   >
     <span class="upload-icon" aria-hidden="true">
-      <UploadSimpleIcon weight="bold" />
+      <Icon name="ph-upload-simple-bold" />
     </span>
     <span>
       <strong>Choose a ZIP skill bundle</strong>
@@ -61,7 +61,7 @@
 
   {#if summary}
     <div class="summary" role="status">
-      <FileZipIcon weight="duotone" aria-hidden="true" />
+      <Icon name="ph-file-zip-duotone" aria-hidden="true" />
       <span>
         <strong>{summary.name}</strong>
         <small>

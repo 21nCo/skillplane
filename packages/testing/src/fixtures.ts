@@ -198,6 +198,9 @@ export async function purgeTenantFixture(
     await client.query("SET LOCAL session_replication_role = replica");
     for (const table of [
       "background_jobs",
+      "workspace_publishing_rules",
+      "workspace_review_notices",
+      "review_notice_deliveries",
       "github_installation_states",
       "github_installations",
       "skill_version_git_provenance",

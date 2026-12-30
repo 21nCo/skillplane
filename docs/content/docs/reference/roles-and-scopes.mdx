@@ -14,13 +14,14 @@ description: Workspace roles, agent credential scopes, and the effective access 
 
 ## Agent credential roles
 
-Agent credentials can be Viewer, Editor, or Admin; they cannot be Owner. Their effective access is the intersection of the selected role and explicit scopes.
+Agent credentials can have the Viewer, Editor, or Admin role. Their effective access is the intersection of the selected role and explicit scopes. The `skills:policy` scope works with any agent credential role.
 
 | Scope            | Allows                                                         |
 | ---------------- | -------------------------------------------------------------- |
 | `skills:read`    | Discover and retrieve skills and versions                      |
 | `skills:write`   | Create skills and manage visibility or lifecycle               |
 | `skills:amend`   | Propose candidate improvements                                 |
+| `skills:policy`  | Set a skill’s publishing rule inside the workspace rule        |
 | `contexts:read`  | Discover and retrieve context knowledge and notes              |
 | `contexts:write` | Create, update, archive, restore, and append context knowledge |
 | `members:read`   | Read workspace membership                                      |
@@ -28,7 +29,9 @@ Agent credentials can be Viewer, Editor, or Admin; they cannot be Owner. Their e
 | `analytics:read` | Read analytics                                                 |
 | `audit:read`     | Read audit events                                              |
 
-Agent credentials do not have a `skills:publish` scope. Approval, rejection, and amendment-policy updates require an authorized user OAuth token. Updating policy is restricted to the workspace Owner.
+Approval, rejection, and version lifecycle changes require a person with publishing rights. In MCP, only the workspace owner can update a skill’s policy using user OAuth.
+
+With `skills:policy`, an access key can set its own rule on a skill when the workspace publishing rule names that key. The workspace rule caps the version bump and daily publication count. Any context and scope restrictions a person set on the key’s rule continue to apply. The first version of a new skill is published at once and is outside the rule.
 
 ## Recommended sets
 

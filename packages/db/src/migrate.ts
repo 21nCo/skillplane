@@ -51,6 +51,18 @@ export interface MigrationResult {
   readonly alreadyApplied: readonly string[];
 }
 
+export interface MigrationNotice {
+  readonly migration: string;
+  readonly role: MigrationRole;
+  readonly message: string;
+}
+
+// Standard output carries the JSON result of the migration scripts, so notices
+// go to standard error.
+function reportMigrationNotice({ migration, role, message }: MigrationNotice): void {
+  process.stderr.write(`[migration ${migration}] [${role}] ${message}\n`);
+}
+
 export function parseWorkspaceRegions(
   value: string | undefined,
 ): readonly string[] | undefined {
@@ -170,9 +182,11 @@ export async function migrateDatabase(
     readonly workspaceRegions?: readonly string[];
     readonly finalizePhysicalOwnership?: boolean;
     readonly skipRegionalAfterCutover?: boolean;
+    readonly onNotice?: (notice: MigrationNotice) => void;
   } = {},
 ): Promise<MigrationResult> {
   const role = options.role ?? "combined";
+  const onNotice = options.onNotice ?? reportMigrationNotice;
   const initialWorkspaceRegion =
     options.initialWorkspaceRegion ?? (role === "combined" ? "legacy" : undefined);
   if (
@@ -309,7 +323,15 @@ export async function migrateDatabase(
             )
           ).rows[0]?.relation === null;
         if (!skipMissingRegionalControlSeed) {
-          await client.query(migration.sql);
+          const listener = ({ message = "" }: { message?: string | undefined }) => {
+            onNotice({ migration: migration.id, role, message });
+          };
+          client.on("notice", listener);
+          try {
+            await client.query(migration.sql);
+          } finally {
+            client.off("notice", listener);
+          }
         }
         await client.query(
           `INSERT INTO skillplane_schema_migrations

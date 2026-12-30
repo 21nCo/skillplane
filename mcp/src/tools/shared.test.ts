@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { McpToolError } from "@skillplane/mcp-schema";
-import { createSkillBundle } from "@skillplane/domain";
+import { createSkillBundle, DomainError } from "@skillplane/domain";
 import { createRetrievalAnalytics } from "../analytics.js";
 import { finalizeMcpProtocolResponse } from "../client-profiles.js";
 import {
@@ -298,4 +298,31 @@ it("rejects a root AGENTS.md skill asset as a non-retryable 400 path error", asy
     status: 400,
     retryable: false,
   });
+});
+
+it("preserves the full count and bounds the JSON by dropping whole entries", () => {
+  const entry = {
+    field: "changes[0].path",
+    fault: "test fault".repeat(35),
+    expected: "A unique amendable bundle path",
+  };
+  const all = Array.from({ length: 60 }, (_, index) => ({
+    ...entry,
+    field: `changes[${index}].path`,
+  }));
+  const error = mapMcpToolError(
+    new DomainError("SKILL_PATH_INVALID", "test fault", 400, {
+      field: all[0]?.field,
+      faults: JSON.stringify(all),
+      faultCount: all.length,
+    }),
+  );
+  expect(error.code).toBe("SKILL_PATH_INVALID");
+  expect(error.details?.faultCount).toBe(60);
+  const text = String(error.details?.faults);
+  expect(text.length).toBeLessThanOrEqual(16_384);
+  const parsed = JSON.parse(text) as unknown[];
+  expect(parsed.length).toBeGreaterThan(1);
+  expect(parsed.length).toBeLessThan(50);
+  expect(parsed).toEqual(all.slice(0, parsed.length));
 });

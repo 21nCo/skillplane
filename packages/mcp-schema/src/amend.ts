@@ -19,17 +19,11 @@ const addOperationSchema = z
   .object({
     operation: z.literal("add"),
     path: z.string().min(1).max(240),
-    expectedSha256: z.null(),
+    expectedSha256: z.null().optional(),
     content: mutationTextSchema.optional(),
     contentBase64: mutationTextSchema.optional(),
   })
-  .strict()
-  .refine(
-    (value) => (value.content === undefined) !== (value.contentBase64 === undefined),
-    {
-      message: "Add operations require exactly one content encoding",
-    },
-  );
+  .strict();
 
 const replaceOperationSchema = z
   .object({
@@ -39,13 +33,7 @@ const replaceOperationSchema = z
     content: mutationTextSchema.optional(),
     contentBase64: mutationTextSchema.optional(),
   })
-  .strict()
-  .refine(
-    (value) => (value.content === undefined) !== (value.contentBase64 === undefined),
-    {
-      message: "Replace operations require exactly one content encoding",
-    },
-  );
+  .strict();
 
 const deleteOperationSchema = z
   .object({
@@ -122,6 +110,7 @@ export const skillAmendInputSchema = z
     changes: z.array(amendmentFileOperationSchema).min(1).max(100),
     learning: amendmentLearningSchema,
     caller: callerDeclarationSchema,
+    includeResult: z.boolean().optional(),
   })
   .strict();
 
@@ -139,6 +128,33 @@ export const amendmentPolicyDecisionSchema = z
       "trusted_rule_matched",
     ]),
     matchedRule: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+const amendmentResultSchema = z
+  .object({
+    outcome: z.enum(["published", "waiting"]),
+    message: z.string(),
+    versionId: stableIdSchema,
+    semanticVersion: z.string().max(160).nullable(),
+    reason: amendmentPolicyDecisionSchema.shape.reason,
+    rule: z
+      .object({
+        source: z.enum(["skill", "workspace"]),
+        index: z.number().int().nonnegative().nullable(),
+      })
+      .strict()
+      .nullable(),
+    limit: z
+      .object({
+        scope: z.enum(["skill", "workspace"]),
+        used: z.number().int().nonnegative(),
+        allowed: z.number().int().positive(),
+        resetsAt: timestampSchema,
+      })
+      .strict()
+      .nullable(),
+    reviewUrl: z.url().nullable(),
   })
   .strict();
 
@@ -167,6 +183,7 @@ export const skillAmendOutputSchema = z
       .strict(),
     policyDecision: amendmentPolicyDecisionSchema,
     autoPublished: z.boolean(),
+    result: amendmentResultSchema.optional(),
   })
   .strict();
 

@@ -75,6 +75,7 @@ describe("MCP read surface", () => {
           "skill_archive",
           "skill_candidate_approve",
           "skill_candidate_reject",
+          "skill_candidate_withdraw",
           "skill_create",
           "skill_composition_candidate_create",
           "skill_dependency_upgrade",

@@ -1,7 +1,10 @@
 import { createSchemaCompiler, formatMcpFnSchemaIssues } from "@mcpfn/core";
 import { describe, expect, it } from "vitest";
 import { DECLARED_CALLER } from "../tests/support/client-profile-contract.js";
-import { normalizeMcpSchemaIssues } from "./schema-issues.js";
+import {
+  normalizeInvalidArgumentsResult,
+  normalizeMcpSchemaIssues,
+} from "./schema-issues.js";
 import { skillplaneMcpDeclaration } from "./server.js";
 
 const SECRET = "argument-value-must-not-leak";
@@ -143,4 +146,28 @@ describe("schema issue normalization", () => {
       },
     ]);
   });
+});
+
+it("redacts unknown amendment keys in McpFn's wire-validation payload", () => {
+  const secret = "ghp_" + "test-fake-key-value";
+  const issue = {
+    instancePath: "/caller",
+    schemaPath: "#/properties/caller/additionalProperties",
+    keyword: "additionalProperties",
+    rejectedProperty: secret,
+    message: secret,
+  };
+  const payload = {
+    ok: false,
+    error: { code: "MCPFN_INVALID_ARGUMENTS", details: { issues: [issue] } },
+  };
+  const result = {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+  };
+  const schema =
+    skillplaneMcpDeclaration.registry.getListedTool("skill_amend")?.inputSchema;
+  expect(normalizeInvalidArgumentsResult(result, schema)).toBe(true);
+  expect(result.content[0]?.text).not.toContain(secret);
+  expect(result.content[0]?.text).toContain("[unknown]");
 });

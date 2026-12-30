@@ -28,6 +28,7 @@ import {
   defineMcpFnServer,
   type McpFnClientProfileEvidence,
   type McpFnObjectSchema,
+  type McpFnSchemaIssue,
   type McpFnServerInfo,
   type McpFnToolDefinition,
 } from "@mcpfn/core";
@@ -74,6 +75,10 @@ import {
   skillCandidatesListOutputSchema,
   skillCandidateDecisionInputSchema,
   skillCandidateDecisionOutputSchema,
+  skillCandidateWithdrawInputSchema,
+  skillCandidateWithdrawOutputSchema,
+  skillCandidatesWaitingInputSchema,
+  skillCandidatesWaitingOutputSchema,
   skillAmendmentPolicyGetInputSchema,
   skillAmendmentPolicyUpdateInputSchema,
   skillAmendmentPolicyOutputSchema,
@@ -82,7 +87,7 @@ import {
 } from "@skillplane/mcp-schema";
 import { skillplaneClientProfiles } from "./client-profiles.js";
 import { WORKSPACE_ROUTED_MCP_TOOL_NAMES } from "./tool-catalog.js";
-import { skillAmend } from "./tools/amend.js";
+import { rejectInvalidSkillAmend, skillAmend } from "./tools/amend.js";
 import { skillAssetRetrieve } from "./tools/assets.js";
 import { skillsList, workspacesList } from "./tools/catalog.js";
 import {
@@ -112,6 +117,10 @@ import {
   skillVersionsDiff,
   skillVisibilityUpdate,
 } from "./tools/skill-lifecycle.js";
+import {
+  skillCandidateWithdraw,
+  skillCandidatesWaiting,
+} from "./tools/waiting-changes.js";
 import { workspaceRouteRequiredResult, type McpToolRuntime } from "./tools/shared.js";
 import { skillVersionsList } from "./tools/versions.js";
 import { z, type ZodType } from "zod";
@@ -172,14 +181,27 @@ function tool<TInput>(options: {
   output: ZodType;
   annotations: ToolAnnotations;
   run(runtime: McpToolRuntime, input: TInput): Promise<unknown>;
+  handleInvalidArguments?: (
+    runtime: McpToolRuntime,
+    args: Record<string, unknown>,
+    wire?: { issues: readonly McpFnSchemaIssue[]; schema: McpFnObjectSchema },
+  ) => Awaited<ReturnType<McpFnToolDefinition<McpToolRuntime>["handler"]>>;
 }): McpFnToolDefinition<McpToolRuntime> {
+  const inputSchema = objectSchema(options.input, "input");
+  const handleInvalidArguments = options.handleInvalidArguments;
   return {
     name: options.name,
     title: options.title,
     description: options.description,
-    inputSchema: objectSchema(options.input, "input"),
+    inputSchema,
     outputSchema: objectSchema(options.output, "output"),
     annotations: options.annotations,
+    ...(handleInvalidArguments
+      ? {
+          handleInvalidArguments: (args, issues, runtime) =>
+            handleInvalidArguments(runtime, args, { issues, schema: inputSchema }),
+        }
+      : {}),
     handler: async (args, runtime) => {
       if (
         runtime.services.database.role === "control" &&
@@ -187,7 +209,12 @@ function tool<TInput>(options: {
       ) {
         return workspaceRouteRequiredResult(runtime, options.name);
       }
-      return (await options.run(runtime, options.input.parse(args))) as Awaited<
+      const parsed = options.input.safeParse(args);
+      if (!parsed.success) {
+        if (handleInvalidArguments) return handleInvalidArguments(runtime, args);
+        throw parsed.error;
+      }
+      return (await options.run(runtime, parsed.data)) as Awaited<
         ReturnType<McpFnToolDefinition<McpToolRuntime>["handler"]>
       >;
     },
@@ -403,6 +430,16 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       run: skillCandidatesList,
     }),
     tool({
+      name: "skill_candidates_waiting",
+      title: "List waiting changes",
+      description:
+        "List pending amendment reviews across a workspace, oldest first, with review links and a page cursor.",
+      input: skillCandidatesWaitingInputSchema,
+      output: skillCandidatesWaitingOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+      run: skillCandidatesWaiting,
+    }),
+    tool({
       name: "skill_amendment_policy_get",
       title: "Get skill amendment policy",
       description:
@@ -456,11 +493,12 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       name: "skill_amend",
       title: "Amend a skill",
       description:
-        "Create one immutable, replay-safe skill amendment from an exact current base using digest-checked add, replace, or delete operations, structured learning evidence, and the skill's review or trusted auto-publication policy.",
+        "Create one immutable, replay-safe skill amendment from an exact current base using digest-checked add, replace, or delete operations, structured learning evidence, and the skill's review or trusted auto-publication policy. For a new file, omit expectedSha256 or send null. Give evidence or an evidenceUnavailableReason, and validation or a validationNotRunReason. Set includeResult to true for the new version or waiting reason, daily usage, and review link when applicable.",
       input: skillAmendInputSchema,
       output: skillAmendOutputSchema,
       annotations: MUTATION_ANNOTATIONS,
       run: skillAmend,
+      handleInvalidArguments: rejectInvalidSkillAmend,
     }),
     tool({
       name: "skill_create",
@@ -521,6 +559,16 @@ export const skillplaneMcpDeclaration = defineMcpFnServer<McpToolRuntime>({
       output: skillCandidateDecisionOutputSchema,
       annotations: MUTATION_ANNOTATIONS,
       run: skillCandidateReject,
+    }),
+    tool({
+      name: "skill_candidate_withdraw",
+      title: "Withdraw a skill candidate",
+      description:
+        "Withdraw a pending amendment you submitted, recording your reason and preserving the proposed version.",
+      input: skillCandidateWithdrawInputSchema,
+      output: skillCandidateWithdrawOutputSchema,
+      annotations: MUTATION_ANNOTATIONS,
+      run: skillCandidateWithdraw,
     }),
     tool({
       name: "skill_amendment_policy_update",

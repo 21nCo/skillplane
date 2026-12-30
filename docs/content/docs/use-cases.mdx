@@ -23,7 +23,7 @@ Let an agent record what it learned during real work and propose a candidate rev
 
 ## Human-controlled automation
 
-Use review-required policy for every proposed change, or allow narrowly trusted agent credentials to auto-publish within limits such as semantic-version bump, allowed context, and daily count. Service credentials still cannot approve candidates or rewrite policy.
+Use review-required policy for every proposed change, or allow narrowly trusted agent credentials to auto-publish within limits such as semantic-version bump, allowed context, and daily count. Service credentials still cannot approve candidates. With `skills:policy`, a credential can set only its own rule on a skill, inside the workspace publishing rule.
 
 ## Auditable delivery
 

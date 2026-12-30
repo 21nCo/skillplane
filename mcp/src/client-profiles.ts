@@ -14,6 +14,7 @@ import {
   INVALID_ARGUMENTS_CODE,
   normalizeInvalidArgumentsResult,
   normalizeMcpSchemaIssues,
+  redactAmendmentIssues,
 } from "./schema-issues.js";
 import type { McpToolRuntime } from "./tools/shared.js";
 
@@ -200,8 +201,7 @@ const PRE_HANDLER_STAGES = new Set<McpFnClientProfileEvidence["stage"]>([
 
 /**
  * Turns McpFn lifecycle evidence into one redacted diagnostic per call that
- * fails before its handler. Issues are normalized exactly as the client sees
- * them, and their messages are dropped, so values never reach the event.
+ * fails before its handler. Messages and untrusted amendment field names stay out of the event.
  */
 export function skillplaneDiagnosticEvidence(input: {
   readonly requestId: string;
@@ -210,6 +210,10 @@ export function skillplaneDiagnosticEvidence(input: {
 }): (event: McpFnClientProfileEvidence) => void {
   return (event) => {
     if (event.outcome !== "failed" || !PRE_HANDLER_STAGES.has(event.stage)) return;
+    const issues = normalizeMcpSchemaIssues(
+      event.issues ?? [],
+      event.tool === undefined ? undefined : input.inputSchemaForTool(event.tool),
+    );
     emitMcpDiagnosticEvent({
       requestId: input.requestId,
       ...(event.tool ? { tool: event.tool } : {}),
@@ -220,9 +224,9 @@ export function skillplaneDiagnosticEvidence(input: {
       code: event.code ?? "MCPFN_TOOL_ERROR",
       actorType: input.identity.actorType,
       actorId: input.identity.actorId,
-      issues: normalizeMcpSchemaIssues(
-        event.issues ?? [],
-        event.tool === undefined ? undefined : input.inputSchemaForTool(event.tool),
+      issues: (event.tool === "skill_amend"
+        ? redactAmendmentIssues(issues, false)
+        : issues
       ).slice(0, 20),
     });
   };
@@ -265,9 +269,28 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "properties",
 ]);
 
+/** The one plain type name of a schema that says nothing else. */
+function plainTypeName(value: unknown): string | null {
+  return isJsonObject(value) &&
+    Object.keys(value).length === 1 &&
+    typeof value.type === "string"
+    ? value.type
+    : null;
+}
+
+/** `anyOf` of one plain type and null, as the equal list of two types. */
+function nullableTypeList(anyOf: unknown): string[] | null {
+  if (!Array.isArray(anyOf) || anyOf.length !== 2) return null;
+  const types = anyOf.map(plainTypeName);
+  const plain = types.find((type) => type !== "null");
+  return plain && types.includes("null") ? [plain, "null"] : null;
+}
+
 /**
  * Removes selected schema keywords recursively while preserving names in
- * property and definition maps.
+ * property and definition maps, and writes two forms shorter without changing
+ * what they accept: "text or empty" as a type list, and no `propertyNames`
+ * that only says names are strings.
  */
 function compactLinearInputSchema(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(compactLinearInputSchema);
@@ -288,15 +311,26 @@ function compactLinearInputSchema(value: unknown): unknown {
           )
         : compactLinearInputSchema(child);
   }
+  if (plainTypeName(compacted.propertyNames) === "string") {
+    delete compacted.propertyNames;
+  }
+  const types = "type" in compacted ? null : nullableTypeList(compacted.anyOf);
+  if (types) {
+    delete compacted.anyOf;
+    compacted.type = types;
+  }
   return compacted;
 }
 
 /**
  * Linear's 32 KiB tools/list budget cannot hold Skillplane's output schemas or
  * full input constraints, which McpFn projection must preserve. This wire step
- * runs after McpFn has produced the Linear effective catalog and only removes
- * presentation and constraint keywords: tool names, property names and required
- * sets are unchanged, and calls are still validated against the canonical schema.
+ * runs after McpFn has produced the Linear effective catalog. It removes
+ * presentation and constraint keywords and writes two forms shorter: an `anyOf`
+ * of one plain type and null becomes `type: [type, "null"]`, and a
+ * `propertyNames` that only says `type: "string"` is left out. Tool names,
+ * property names and required sets are unchanged, and calls are still validated
+ * against the canonical schema.
  */
 export function compactLinearToolCatalog(tools: readonly Tool[]): Tool[] {
   return tools.map((tool) => {

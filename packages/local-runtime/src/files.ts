@@ -29,7 +29,7 @@ export function safeDirectory(path: string, create = true): string {
   path = resolve(path);
   const root = parse(path).root;
   let current = root;
-  for (const part of path.slice(root.length).split(/[\\/]/).filter(Boolean)) {
+  for (const part of path.slice(root.length).split(sep).filter(Boolean)) {
     current = join(current, part);
     if (!create)
       try {

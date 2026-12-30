@@ -27,7 +27,7 @@ import type {
 import { createSkillBundle } from "@skillplane/domain";
 import { BundleValidationError } from "@skillplane/storage";
 import { registerResourceRoutes } from "@skillplane/api";
-import { principalForWorkspace } from "../auth.js";
+import { amendmentPolicyWriteAction, principalForWorkspace } from "../auth.js";
 import { resolveSkill, type ResolvedSkill } from "./resolve.js";
 import {
   executeMutationTool,
@@ -154,7 +154,10 @@ function listedCandidate(row: CandidateRow): SkillCandidate {
   };
 }
 
-function decidedCandidate(detail: AmendmentReviewDetail): SkillCandidate {
+export function decidedCandidate<Policy>(
+  detail: AmendmentReviewDetail,
+  policyDecision: Policy,
+) {
   return {
     review: {
       id: detail.review.id,
@@ -165,7 +168,7 @@ function decidedCandidate(detail: AmendmentReviewDetail): SkillCandidate {
         agent: detail.review.requestedByAgent,
         model: detail.review.requestedByModel,
       },
-      policyDecision: amendmentPolicyDecisionSchema.parse(detail.review.policyDecision),
+      policyDecision,
       reviewedAt: detail.review.reviewedAt,
       createdAt: detail.review.createdAt,
       updatedAt: detail.review.updatedAt,
@@ -177,7 +180,7 @@ function decidedCandidate(detail: AmendmentReviewDetail): SkillCandidate {
 function outputPolicy(
   policy: Awaited<
     ReturnType<McpToolRuntime["services"]["amendmentPolicyService"]["get"]>
-  >,
+  >["policy"],
 ): SkillAmendmentPolicyOutput["policy"] {
   if (policy.mode === "review_required") return { mode: "review_required" };
   return {
@@ -189,6 +192,21 @@ function outputPolicy(
       allowedContextIds: [...rule.allowedContextIds],
       dailyLimit: rule.dailyLimit,
     })),
+  };
+}
+
+function outputPolicyExplanation(
+  result: Awaited<
+    ReturnType<McpToolRuntime["services"]["amendmentPolicyService"]["get"]>
+  >,
+): Pick<SkillAmendmentPolicyOutput, "effectivePolicy" | "workspaceRule"> {
+  const { workspaceRule, effectivePolicy } = result;
+  if (!effectivePolicy) return {};
+  return {
+    workspaceRule: workspaceRule
+      ? { ...workspaceRule, credentialIds: [...workspaceRule.credentialIds] }
+      : null,
+    effectivePolicy: outputPolicy(effectivePolicy),
   };
 }
 
@@ -398,9 +416,7 @@ export function skillCandidatesList(
         },
       };
       const boundary = input.cursor
-        ? candidateBoundary(
-            await runtime.cursors.decode(input.cursor, cursorScope),
-          )
+        ? candidateBoundary(await runtime.cursors.decode(input.cursor, cursorScope))
         : null;
       const result = await runtime.services.database.pool.query<CandidateRow>(
         `SELECT review.id AS review_id, review.status AS review_status,
@@ -486,7 +502,10 @@ function skillCandidateDecision(
     const output: SkillCandidateDecisionOutput = {
       requestId: execution.requestId,
       skillId: skill.id,
-      result: decidedCandidate(detail),
+      result: decidedCandidate(
+        detail,
+        amendmentPolicyDecisionSchema.parse(detail.review.policyDecision),
+      ),
     };
     return { output };
   });
@@ -520,15 +539,17 @@ export function skillAmendmentPolicyGet(
         allowPublic: false,
         includeArchived: true,
       });
-      const policy = await runtime.services.amendmentPolicyService.get({
+      const result = await runtime.services.amendmentPolicyService.get({
         skillId: skill.id,
         principal: principal(skill.principal),
+        includeEffective: input.includeEffective === true,
       });
       const output: SkillAmendmentPolicyOutput = {
         requestId: execution.requestId,
         skillId: skill.id,
         skillUpdatedAt: skill.updatedAt,
-        policy: outputPolicy(policy),
+        policy: outputPolicy(result.policy),
+        ...outputPolicyExplanation(result),
       };
       return { output };
     },
@@ -545,37 +566,35 @@ export function skillAmendmentPolicyUpdate(
     input.caller,
     async (execution) => {
       const skill = await resolveSkill(runtime, execution, input.skill, {
-        action: "skills:publish",
+        action: amendmentPolicyWriteAction(runtime.identity.kind),
         allowPublic: false,
       });
       const skillPrincipal = principal(skill.principal);
-      if (skillPrincipal.kind !== "user" || skillPrincipal.role !== "owner") {
+      if (skillPrincipal.kind === "user" && skillPrincipal.role !== "owner") {
         throw new McpToolError(
           "WORKSPACE_FORBIDDEN",
           "Only a workspace owner can update amendment policy through MCP",
           { status: 403 },
         );
       }
-      const policy = await runtime.services.amendmentPolicyService.update({
+      const result = await runtime.services.amendmentPolicyService.update({
         skillId: skill.id,
         principal: skillPrincipal,
         policy: input.policy,
         expectedUpdatedAt: input.expectedUpdatedAt,
+        includeEffective: input.includeEffective === true,
+        requireCurrentLegacyReplay: true,
         idempotencyKey: input.idempotencyKey,
         requestId: execution.requestId,
         fencingEpoch: runtime.fencingEpoch,
         auditContext: mutationAuditContext(runtime, input.caller),
       });
-      const updated = await runtime.services.skillService.get({
-        skillId: skill.id,
-        principal: skillPrincipal,
-        allowArchived: true,
-      });
       const output: SkillAmendmentPolicyOutput = {
         requestId: execution.requestId,
         skillId: skill.id,
-        skillUpdatedAt: updated.updatedAt,
-        policy: outputPolicy(policy),
+        skillUpdatedAt: result.updatedAt,
+        policy: outputPolicy(result.policy),
+        ...outputPolicyExplanation(result),
       };
       return { output };
     },

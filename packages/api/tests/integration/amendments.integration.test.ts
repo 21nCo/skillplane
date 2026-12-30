@@ -604,9 +604,11 @@ describe("amendments, learning provenance, policy, and review", () => {
       version_status: string;
       review_status: string;
       semantic_version: string | null;
+      decision_reason: string | null;
+      version_id: string;
     }>(
       `SELECT version.status AS version_status, review.status AS review_status,
-              version.semantic_version
+              version.semantic_version, review.decision_reason, version.id AS version_id
          FROM amendment_reviews review
          JOIN skill_versions version ON version.id = review.proposed_version_id
         WHERE review.id = ANY($1::text[])
@@ -624,11 +626,16 @@ describe("amendments, learning provenance, policy, and review", () => {
     expect(
       concurrencyRows.rows.filter(
         (row) =>
-          row.version_status === "pending_review" &&
-          row.review_status === "pending" &&
+          row.version_status === "rejected" &&
+          row.review_status === "superseded" &&
           row.semantic_version === null,
       ),
     ).toHaveLength(1);
+    const winner = concurrencyRows.rows.find((row) => row.review_status === "approved");
+    expect(
+      concurrencyRows.rows.find((row) => row.review_status === "superseded")
+        ?.decision_reason,
+    ).toBe(`Superseded by version 1.0.3 (${winner?.version_id})`);
   });
 
   it("finds a pending review by its proposed version beyond the newest 50", async () => {

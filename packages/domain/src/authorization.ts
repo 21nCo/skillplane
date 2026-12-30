@@ -17,7 +17,8 @@ export const WORKSPACE_ACTIONS = [
   "workspace:delete",
 ] as const;
 
-export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number];
+/** `skills:policy` belongs to access keys only, so no role ever lists it. */
+export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number] | "skills:policy";
 
 const roleActions: Readonly<Record<WorkspaceRole, ReadonlySet<WorkspaceAction>>> = {
   viewer: new Set([
@@ -61,6 +62,7 @@ const actionScope: Readonly<Partial<Record<WorkspaceAction, ServicePrincipalScop
   "skills:read": "skills:read",
   "skills:write": "skills:write",
   "skills:amend": "skills:amend",
+  "skills:policy": "skills:policy",
   "contexts:read": "contexts:read",
   "contexts:write": "contexts:write",
   "analytics:read": "analytics:read",
@@ -73,7 +75,7 @@ export function canPerform(principal: Principal, action: WorkspaceAction): boole
   }
   const scope = actionScope[action];
   return (
-    roleActions[principal.role].has(action) &&
+    (action === "skills:policy" || roleActions[principal.role].has(action)) &&
     scope !== undefined &&
     principal.scopes.includes(scope)
   );
@@ -84,7 +86,7 @@ export function authorize(principal: Principal, action: WorkspaceAction): void {
   if (
     principal.kind === "service" &&
     scope &&
-    roleActions[principal.role].has(action) &&
+    (action === "skills:policy" || roleActions[principal.role].has(action)) &&
     !principal.scopes.includes(scope)
   ) {
     throw new DomainError(

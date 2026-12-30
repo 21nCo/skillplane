@@ -8,16 +8,7 @@
     Skeleton,
     Tooltip,
   } from "@skillplane/ui";
-  import {
-    ArrowClockwiseIcon,
-    ChartLineUpIcon,
-    CheckCircleIcon,
-    GaugeIcon,
-    RobotIcon,
-    ShieldCheckIcon,
-    UsersThreeIcon,
-    WarningCircleIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { getAnalytics } from "./api.js";
   import type { AnalyticsDimension, AnalyticsSnapshot } from "./types.js";
 
@@ -123,7 +114,7 @@
         />
       </div>
       <Button variant="secondary" onclick={() => void load()} {loading}>
-        {#snippet leading()}<ArrowClockwiseIcon weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-arrow-clockwise-bold" />{/snippet}
         Refresh
       </Button>
     </div>
@@ -158,20 +149,20 @@
       title="No observed activity in this range"
       description="Retrievals, amendments, approvals, and failures will appear after the daily UTC rollup."
     >
-      {#snippet icon()}<ChartLineUpIcon weight="duotone" />{/snippet}
+      {#snippet icon()}<Icon name="ph-chart-line-up-duotone" />{/snippet}
     </EmptyState>
   {:else if analytics}
     <div class="metrics" aria-label="Analytics totals">
       <section class="metric">
         <span
-          ><ChartLineUpIcon weight="duotone" aria-hidden="true" />Successful retrievals</span
+          ><Icon name="ph-chart-line-up-duotone" aria-hidden="true" />Successful retrievals</span
         >
         <strong>{number(analytics.totals.retrievalCount)}</strong>
         <small>{number(analytics.totals.eventCount)} audited events</small>
       </section>
       <section class="metric">
         <span
-          ><UsersThreeIcon weight="duotone" aria-hidden="true" />Authenticated
+          ><Icon name="ph-users-three-duotone" aria-hidden="true" />Authenticated
           principals</span
         >
         <strong>{number(analytics.totals.uniquePrincipalCount)}</strong>
@@ -179,28 +170,28 @@
       </section>
       <section class="metric">
         <span
-          ><RobotIcon weight="duotone" aria-hidden="true" />Caller-declared agents</span
+          ><Icon name="ph-robot-duotone" aria-hidden="true" />Caller-declared agents</span
         >
         <strong>{number(analytics.totals.uniqueAgentCount)}</strong>
         <small>{number(analytics.totals.uniqueModelCount)} declared models</small>
       </section>
       <section class="metric">
         <span
-          ><GaugeIcon weight="duotone" aria-hidden="true" />Retrieval latency p95</span
+          ><Icon name="ph-gauge-duotone" aria-hidden="true" />Retrieval latency p95</span
         >
         <strong>{duration(analytics.totals.latencyP95Ms)}</strong>
         <small>p50 {duration(analytics.totals.latencyP50Ms)}</small>
       </section>
       <section class="metric">
         <span
-          ><WarningCircleIcon weight="duotone" aria-hidden="true" />Failure rate</span
+          ><Icon name="ph-warning-circle-duotone" aria-hidden="true" />Failure rate</span
         >
         <strong>{rate(analytics.totals.failureRate)}</strong>
         <small>{number(analytics.totals.failureCount)} denied or failed</small>
       </section>
       <section class="metric">
         <span
-          ><CheckCircleIcon weight="duotone" aria-hidden="true" />Current-version
+          ><Icon name="ph-check-circle-duotone" aria-hidden="true" />Current-version
           adoption</span
         >
         <strong>{rate(analytics.totals.adoptionRate)}</strong>
@@ -249,10 +240,15 @@
     </section>
 
     <div class="dimension-grid">
-      {#each [{ type: "agent" as const, title: "Caller-declared agents", icon: RobotIcon }, { type: "model" as const, title: "Caller-declared models", icon: ShieldCheckIcon }, { type: "context" as const, title: "Top contexts", icon: ChartLineUpIcon }, { type: "tool" as const, title: "MCP tools", icon: GaugeIcon }] as group (group.type)}
+      {#each [
+        { type: "agent", title: "Caller-declared agents", icon: "ph-robot-duotone" },
+        { type: "model", title: "Caller-declared models", icon: "ph-shield-check-duotone" },
+        { type: "context", title: "Top contexts", icon: "ph-chart-line-up-duotone" },
+        { type: "tool", title: "MCP tools", icon: "ph-gauge-duotone" },
+      ] as const as group (group.type)}
         <section class="panel dimension">
           <header>
-            <h2><group.icon weight="duotone" aria-hidden="true" />{group.title}</h2>
+            <h2><Icon name={group.icon} aria-hidden="true" />{group.title}</h2>
             {#if group.type === "agent" || group.type === "model"}
               <Badge tone="warning">Declared</Badge>
             {/if}

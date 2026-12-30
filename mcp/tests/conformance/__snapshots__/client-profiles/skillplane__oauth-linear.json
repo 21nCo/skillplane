@@ -5,7 +5,7 @@
     "id": "skillplane/oauth-linear",
     "version": "1"
   },
-  "catalogHash": "8977cd05eda8ba490ca875834d9df9547dca30552d9da314af8e3d3d29afd872",
+  "catalogHash": "8cceebdde80d064bf37b68e8575b0fdd919af89bcd59a2e81318f9fecb8d5baa",
   "tools": [
     {
       "name": "context_archive",
@@ -26,7 +26,7 @@
     },
     {
       "name": "context_create",
-      "hash": "32ba9b3c070232a63b5c7828b1d8e6b89273a5d426d706485ea27f5b5d18f817",
+      "hash": "60fc2f6f2a2ed56621a7e0f8f2d1477ef4a8ea753c7f40879ca969f4d01e216a",
       "inputProperties": [
         "skill",
         "slug",
@@ -66,7 +66,7 @@
     },
     {
       "name": "context_knowledge_history",
-      "hash": "956e5562270072ed45c1741d8a832c203684028fb127c9850d52f247985eb5e9",
+      "hash": "b8ad965ab5d91da29b746fe532d1f22ba0ade9caca830b5c7744f2f48c66bdb4",
       "inputProperties": [
         "skill",
         "context",
@@ -81,7 +81,7 @@
     },
     {
       "name": "context_knowledge_update",
-      "hash": "80aa630d5852267305e93ae11751d265dac82cdb2baef98f556d802096f96f8a",
+      "hash": "4085e91a9d318f40e2d6385a2f583cc1baf28cba380ee39a8d9b974cf8ab707d",
       "inputProperties": [
         "skill",
         "context",
@@ -101,7 +101,7 @@
     },
     {
       "name": "context_note_upsert",
-      "hash": "ac488ad07dddfb328b3ef621b5b06cf6678b0991b14f0cf693711da255039323",
+      "hash": "d6e4f0fb9b5ef15594b85f50305d55d8237d8e36512c66a56dbd7139ff49e4d2",
       "inputProperties": [
         "skill",
         "context",
@@ -123,7 +123,7 @@
     },
     {
       "name": "context_notes_list",
-      "hash": "9947662169b10f1818ee357755377260e773c8097feb790aaeb7dcde86e08ee5",
+      "hash": "9509d0f272e95cbe930f3786fc192ea34a3664fd5360f36f39bcca0efded855e",
       "inputProperties": [
         "skill",
         "context",
@@ -156,7 +156,7 @@
     },
     {
       "name": "context_update",
-      "hash": "6cee3c3d873d6a6ae83a3068b2edc832958cdada82b42daa0abe439816a203d4",
+      "hash": "76e30e988630577a574735ae96e92a6c305211ddce7db9bc145b8337f81ea7f7",
       "inputProperties": [
         "skill",
         "context",
@@ -175,7 +175,7 @@
     },
     {
       "name": "contexts_list",
-      "hash": "934461f0d1afaa3539635ab9d0b9fdf9ea2570f80fa9597225e746a6cb0214c1",
+      "hash": "cb9cff110a43116e624b8fc193c7b20dacb81c3a5acb8656653913641bfa533f",
       "inputProperties": [
         "skill",
         "state",
@@ -189,14 +189,15 @@
     },
     {
       "name": "skill_amend",
-      "hash": "fafa7a660f13bdb293ac0ec91d0e17a7c9289b89b12de349041af543ca34b7c4",
+      "hash": "acd6908a2a6946df314060300c015b3bb5e1b5e37c2880aedb99054cc2db546a",
       "inputProperties": [
         "skillId",
         "baseVersionId",
         "idempotencyKey",
         "proposedBump",
         "changes",
-        "learning"
+        "learning",
+        "includeResult"
       ],
       "required": [
         "skillId",
@@ -209,9 +210,10 @@
     },
     {
       "name": "skill_amendment_policy_get",
-      "hash": "e7854627cae2652dbe0628142bc57042aeb9d6e1ede5fa0220c97b44855d92bb",
+      "hash": "235aa190ad8d5895e6acf8f47ec885bff74cf8632a05d9ac215b4268a276283a",
       "inputProperties": [
-        "skill"
+        "skill",
+        "includeEffective"
       ],
       "required": [
         "skill"
@@ -220,12 +222,13 @@
     },
     {
       "name": "skill_amendment_policy_update",
-      "hash": "2b5c43407faf694f92cf223bed633819202c13d8605fad9319e9869c0aad63b0",
+      "hash": "237e6e9c70029b276e431eeaaaa7b78baead7efc9cfb689aee6974bb98773105",
       "inputProperties": [
         "skill",
         "policy",
         "expectedUpdatedAt",
-        "idempotencyKey"
+        "idempotencyKey",
+        "includeEffective"
       ],
       "required": [
         "skill",
@@ -305,8 +308,25 @@
       "outputSchema": false
     },
     {
+      "name": "skill_candidate_withdraw",
+      "hash": "d7df332d353cdd90e1e698ea47763ec5be8df940c1bcc76a2ca84ad3ed340047",
+      "inputProperties": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey"
+      ],
+      "required": [
+        "skill",
+        "reviewId",
+        "reason",
+        "idempotencyKey"
+      ],
+      "outputSchema": false
+    },
+    {
       "name": "skill_candidates_list",
-      "hash": "3ba71d89c53efdc39479d0a40a811b6eec8943d8837f284b80ce01ab9843365f",
+      "hash": "f19b1a3483d8f2e81dd5f5063675df8aa16784520c9ed3c943368264d4b41cf7",
       "inputProperties": [
         "skill",
         "status",
@@ -315,6 +335,19 @@
       ],
       "required": [
         "skill"
+      ],
+      "outputSchema": false
+    },
+    {
+      "name": "skill_candidates_waiting",
+      "hash": "159ea0cae1babe54dc0c4e2bdc3c39b8613284eac41231e393a0eef9848cef0c",
+      "inputProperties": [
+        "workspaceId",
+        "limit",
+        "cursor"
+      ],
+      "required": [
+        "workspaceId"
       ],
       "outputSchema": false
     },
@@ -461,7 +494,7 @@
     },
     {
       "name": "skill_usage_report",
-      "hash": "54dcbb07a0edba6cd7cafb172d646d6116457160cef0e920ecfc75aaa7780f56",
+      "hash": "f13aa6309f50016808c5b3ff2ee43cc82923a8104b17a7bb31f8a95638dc16ea",
       "inputProperties": [
         "skill",
         "versionId",
@@ -596,7 +629,7 @@
     },
     {
       "name": "skill_versions_list",
-      "hash": "73457b335a6f20e183efa70f187119ea33c89ccefb215a5a81e1a9932babd8be",
+      "hash": "d60e61e83935201dae260a289356739ca425ed7f756a11c29c52e988621e9d83",
       "inputProperties": [
         "skill",
         "states",
@@ -627,7 +660,7 @@
     },
     {
       "name": "skills_list",
-      "hash": "a1e8de8388c92bc81bbd12158ea5b5ef2ba7114e9831bcc5c13a018541e393f8",
+      "hash": "85ff4c11b314c41b44e8c419275ae289f103d9d2929488e3075f204a31f6e47b",
       "inputProperties": [
         "workspace",
         "visibility",
@@ -643,7 +676,7 @@
     },
     {
       "name": "skills_search",
-      "hash": "6b687a597b9d800c6fb12738799860229efe482015bd5567a396ba8e26374ade",
+      "hash": "f3f7c48747f705ef4c79caa92178792171e6ea374845fb9876e28a45e18710de",
       "inputProperties": [
         "query",
         "workspace",
@@ -661,7 +694,7 @@
     },
     {
       "name": "workspaces_list",
-      "hash": "32eb1d72302147db2b139a44ad515185dd9b1d8786da0ca0a024b849d1ce4963",
+      "hash": "071c59c33b7a87257911c5fecc8a2f0a62826ec8b47b1f310a10e8d5a19f0d5a",
       "inputProperties": [
         "cursor",
         "limit"
@@ -670,5 +703,5 @@
       "outputSchema": false
     }
   ],
-  "catalogBytes": 32318
+  "catalogBytes": 32626
 }

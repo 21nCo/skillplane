@@ -6,8 +6,10 @@ import {
 } from "@skillplane/storage";
 import {
   DomainError,
+  encodeValidationFaults,
   type MutationAuditContext,
   type Principal,
+  type ValidationFault,
   type WorkspaceRole,
 } from "@skillplane/domain";
 import {
@@ -95,10 +97,32 @@ function safeDetails(
     if (value === null || typeof value === "number" || typeof value === "boolean") {
       result[key.slice(0, 120)] = value;
     } else if (typeof value === "string") {
-      result[key.slice(0, 120)] = value.slice(0, 500);
+      if (key === "faults") {
+        try {
+          const entries: unknown = JSON.parse(value);
+          if (Array.isArray(entries) && entries.every(isValidationFault)) {
+            result.faults = encodeValidationFaults(entries);
+          }
+        } catch {
+          continue;
+        }
+      } else {
+        result[key.slice(0, 120)] = value.slice(0, 500);
+      }
     }
   }
   return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function isValidationFault(value: unknown): value is ValidationFault {
+  if (!value || typeof value !== "object") return false;
+  const { field, fault, expected } = value as Partial<ValidationFault>;
+  return (
+    typeof field === "string" &&
+    typeof fault === "string" &&
+    typeof expected === "string" &&
+    Object.keys(value).length === 3
+  );
 }
 
 export function mapMcpToolError(error: unknown): McpToolError {
@@ -175,7 +199,7 @@ function result(output: object): CallToolResult {
   };
 }
 
-function errorResult(error: McpToolError, requestId: string): CallToolResult {
+export function errorResult(error: McpToolError, requestId: string): CallToolResult {
   const body = {
     ok: false,
     error: {

@@ -1,10 +1,10 @@
-import { DomainError } from "@skillplane/domain";
+import { amendmentResultSummary, DomainError } from "@skillplane/domain";
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "../context.js";
 import { success } from "../envelopes.js";
+import { publicReviewDetail } from "./reviews.js";
 import {
   readJsonObject,
-  publicSkillVersion,
   requirePrincipal,
   requireIdempotencyKey,
   routingEpoch,
@@ -30,6 +30,7 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
       changes: body.changes,
       learning: body.learning,
       caller: body.caller,
+      includeResult: body.includeResult,
       idempotencyKey: requireIdempotencyKey(context),
       requestId: context.get("requestId"),
       fencingEpoch: routingEpoch(context),
@@ -37,8 +38,12 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
     context.header("Cache-Control", "private, no-store");
     return context.json(
       success(context, {
-        ...result,
-        candidate: publicSkillVersion(result.candidate),
+        ...publicReviewDetail(result),
+        policyDecision: result.policyDecision,
+        autoPublished: result.autoPublished,
+        ...(body.includeResult === true
+          ? { result: amendmentResultSummary(result) }
+          : {}),
       }),
       201,
     );
@@ -54,12 +59,13 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
       );
     }
     const principal = requirePrincipal(context);
-    const policy = await services.amendmentPolicyService.get({
+    const result = await services.amendmentPolicyService.get({
       skillId: context.req.param("skillId"),
       principal,
+      includeEffective: context.req.query("includeEffective") === "true",
     });
     context.header("Cache-Control", "private, no-store");
-    return context.json(success(context, { policy }));
+    return context.json(success(context, result));
   });
 
   app.put("/api/v1/skills/:skillId/amendment-policy", async (context) => {
@@ -73,10 +79,12 @@ export function registerAmendmentRoutes(app: Hono<ApiEnvironment>): void {
     }
     const principal = requirePrincipal(context);
     const body = await readJsonObject(context);
-    const policy = await services.amendmentPolicyService.update({
+    const { policy } = await services.amendmentPolicyService.update({
       skillId: context.req.param("skillId"),
       principal,
       policy: body.policy,
+      expectedPolicy: body.expectedPolicy,
+      expectedUpdatedAt: body.expectedUpdatedAt,
       idempotencyKey: requireIdempotencyKey(context),
       requestId: context.get("requestId"),
       fencingEpoch: routingEpoch(context),

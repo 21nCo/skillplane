@@ -3,7 +3,7 @@ import { login, logout } from "./oauth.js";
 import { backgroundSync, syncUsage } from "./background.js";
 import { requireValue } from "./contracts.js";
 import type { UsageEvent } from "./analytics.js";
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,6 +23,8 @@ import {
 } from "./index.js";
 import { readSafe } from "./files.js";
 import { workspaceRepository, writeWorkspaceRepository } from "./git-export.js";
+import { FetchFolderError, fetchSkillFolder } from "./fetch-folder.js";
+import { AmendFolderError, amendSkillFolder } from "./amend-folder.js";
 declare const SKILLPLANE_CLI_VERSION: string;
 
 const helpHeader = `Skillplane local and cloud workspaces (Node >=22.13)
@@ -65,7 +67,10 @@ const commandHelp = new Map([
   ],
   [
     "amend",
-    "  amend FILE                           Propose digest-checked exact-base amendment",
+    `  amend FILE                           Propose digest-checked exact-base amendment
+  amend DIR --summary TEXT --why TEXT [--evidence TEXT] [--checked TEXT]
+            [--step patch|minor|major] [--agent NAME] [--model NAME]
+            [--dry-run] [--onto-latest]`,
   ],
   [
     "candidates",
@@ -78,6 +83,12 @@ const commandHelp = new Map([
   [
     "retrieve",
     "  retrieve SKILL_ID [VERSION_ID] [--agent PRODUCT]    Read primary workspace version",
+  ],
+  [
+    "fetch",
+    `  fetch NAME DIR [--workspace WORKSPACE] [--version X] [--digest D]
+                 [--path FILE | --manifest-only] [--timeout SECONDS]
+                                       Fetch a checked published skill into a folder`,
   ],
   ["export", "  export SKILL_ID FILE [VERSION_ID]     Export an immutable bundle"],
   [
@@ -163,7 +174,65 @@ const booleanOptions = new Set([
   "--cache-only",
   "--online",
   "--force",
+  "--manifest-only",
 ]);
+const amendTextOptions = new Set([
+  "--summary",
+  "--why",
+  "--evidence",
+  "--checked",
+  "--step",
+  "--model",
+]);
+
+function amendFolderArguments(args: string[]) {
+  const values = new Map<string, string>();
+  const missing = new Set<string>();
+  const flags = new Set<string>();
+  for (let index = 0; index < args.length; index++) {
+    const option = requireValue(args[index]);
+    if (option === "--dry-run" || option === "--onto-latest") flags.add(option);
+    else if (amendTextOptions.has(option)) {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) missing.add(option);
+      else {
+        values.set(option, value);
+        index++;
+      }
+    } else {
+      throw new AmendFolderError(
+        "AMEND_ARGUMENT_INVALID",
+        "See skillplane amend --help for folder options.",
+      );
+    }
+  }
+  if (missing.size > 0) {
+    for (const option of ["--summary", "--why"])
+      if (!values.has(option)) missing.add(option);
+    throw new AmendFolderError(
+      "AMEND_ARGUMENT_INVALID",
+      `Supply values for ${[...missing].join(", ")}.`,
+    );
+  }
+  return {
+    summary: values.get("--summary"),
+    why: values.get("--why"),
+    evidence: values.get("--evidence"),
+    checked: values.get("--checked"),
+    step: values.get("--step"),
+    model: values.get("--model"),
+    dryRun: flags.has("--dry-run"),
+    ontoLatest: flags.has("--onto-latest"),
+  };
+}
+
+function isAmendDirectory(path: string | undefined): path is string {
+  try {
+    return path !== undefined && lstatSync(resolve(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Prints usage for all commands or for the requested command or subcommand.
@@ -215,6 +284,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const target = value("--target");
   const git = value("--git");
   const artifact = value("--artifact");
+  const fetching = options[0] === "fetch";
+  const fetchWorkspace = fetching ? value("--workspace") : undefined;
+  const fetchVersion = fetching ? value("--version") : undefined;
+  const fetchDigest = fetching ? value("--digest") : undefined;
+  const fetchPath = fetching ? value("--path") : undefined;
+  const fetchTimeout = fetching ? value("--timeout") : undefined;
   const flags = new Set(options.filter((arg) => booleanOptions.has(arg)));
   const operands = options.filter((arg) => !flags.has(arg));
   const helpIndex = operands.findIndex((arg) => arg === "--help" || arg === "-h");
@@ -230,6 +305,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = [...operands, ...literals];
   const optionCommand = operands[0];
   if (flags.has("--no-browser") && command !== "login")
+    throw new RuntimeError("ARGUMENT_INVALID");
+  if (flags.has("--manifest-only") && command !== "fetch")
     throw new RuntimeError("ARGUMENT_INVALID");
   if (!command || optionCommand === "help") {
     printHelp();
@@ -359,12 +436,35 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           json(required(0)) as CreateRequest,
         );
         break;
-      case "amend":
+      case "amend": {
+        const path = rest[0];
+        if (operands[1]?.startsWith("--"))
+          throw new RuntimeError("ARGUMENT_INVALID", "Put the amend path first.");
+        if (isAmendDirectory(path)) {
+          const folderOptions = operands.slice(2);
+          if (rest.length - 1 !== folderOptions.length)
+            throw new RuntimeError("ARGUMENT_INVALID", "amend DIR takes one operand.");
+          const workspace = runtime.project(project).primary;
+          await amendSkillFolder({
+            ...amendFolderArguments(folderOptions),
+            dir: path,
+            workspace,
+            connect: () => runtime.provider(workspace, agent),
+            report: (message) => console.log(message),
+          });
+          return;
+        }
+        if (rest.length > 1)
+          throw new RuntimeError(
+            "ARGUMENT_INVALID",
+            "amend FILE accepts one file and supports no folder options, including --dry-run.",
+          );
         result = await runtime.amend(
           runtime.project(project),
           json(required(0)) as AmendRequest,
         );
         break;
+      }
       case "candidates":
         result = await runtime
           .provider(runtime.project(project).primary)
@@ -421,6 +521,73 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           manifest: snapshot.bundle.manifest,
         };
         break;
+      }
+      case "fetch": {
+        if (rest.length !== 2 || operands.slice(1).some((arg) => arg.startsWith("--")))
+          throw new RuntimeError(
+            "ARGUMENT_INVALID",
+            "Use skillplane fetch NAME DIR. See skillplane fetch --help.",
+          );
+        const context = runtime.project(project);
+        let workspace = context.primary;
+        if (fetchWorkspace !== undefined) {
+          const matches = new Map(
+            [{ workspace: context.primary, namespace: undefined }, ...context.mounts]
+              .filter(
+                ({ workspace, namespace }) =>
+                  namespace === fetchWorkspace ||
+                  workspace.id === fetchWorkspace ||
+                  (workspace.provider === "cloud" &&
+                    workspace.profile === fetchWorkspace),
+              )
+              .map(({ workspace }) => [workspaceKey(workspace), workspace]),
+          );
+          if (matches.size === 0)
+            throw new FetchFolderError(
+              "FETCH_NOT_FOUND",
+              "That workspace is not configured.",
+              4,
+            );
+          if (matches.size !== 1)
+            throw new RuntimeError(
+              "ARGUMENT_INVALID",
+              "Use a workspace ID or a unique mount name.",
+            );
+          workspace = requireValue(matches.values().next().value);
+        }
+        if (workspace.provider === "cloud") {
+          const alias = workspace.profile;
+          if (!runtime.profiles.list().some((profile) => profile.alias === alias))
+            throw new FetchFolderError(
+              "FETCH_SIGNED_OUT",
+              "Run skillplane login or configure an access key.",
+              3,
+            );
+        }
+        const controller = new AbortController();
+        const onInterrupt = () => controller.abort();
+        process.on("SIGINT", onInterrupt);
+        process.on("SIGTERM", onInterrupt);
+        try {
+          const note = await fetchSkillFolder({
+            provider: runtime.provider(workspace, agent),
+            name: required(0),
+            dir: required(1),
+            version: fetchVersion,
+            digest: fetchDigest,
+            path: fetchPath,
+            manifestOnly: flags.has("--manifest-only"),
+            timeoutMs:
+              fetchTimeout === undefined ? undefined : Number(fetchTimeout) * 1000,
+            signal: controller.signal,
+            progress: (message) => console.error(message),
+          });
+          console.log(JSON.stringify(note));
+        } finally {
+          process.removeListener("SIGINT", onInterrupt);
+          process.removeListener("SIGTERM", onInterrupt);
+        }
+        return;
       }
       case "export":
         if (git !== undefined) {
@@ -607,17 +774,28 @@ if (
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
   main().catch((error: unknown) => {
+    if (error instanceof AmendFolderError) {
+      console.error(error.message);
+      process.exitCode = error.exitCode;
+      return;
+    }
     // Transport errors can contain request credentials; emit only our safe codes.
-    console.error(
-      JSON.stringify({
-        error:
-          error instanceof RuntimeError ? error.code.toLowerCase() : "request_failed",
-        message:
-          error instanceof RuntimeError && error.code !== "CLOUD_REQUEST_REJECTED"
-            ? error.message
-            : "Request failed validation or authorization; inspect inputs and run doctor",
-      }),
-    );
-    process.exitCode = 1;
+    const line = JSON.stringify({
+      error:
+        error instanceof RuntimeError ? error.code.toLowerCase() : "request_failed",
+      message:
+        error instanceof RuntimeError && error.code !== "CLOUD_REQUEST_REJECTED"
+          ? error.message
+          : "Request failed validation or authorization; inspect inputs and run doctor",
+    });
+    if (
+      error instanceof FetchFolderError &&
+      (error.code === "FETCH_TIMEOUT" || error.code === "FETCH_INTERRUPTED")
+    ) {
+      process.stderr.write(line + "\n", () => process.exit(error.exitCode));
+      return;
+    }
+    console.error(line);
+    process.exitCode = error instanceof FetchFolderError ? error.exitCode : 1;
   });
 }

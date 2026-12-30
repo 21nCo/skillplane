@@ -13,7 +13,7 @@ describe("MCP tool catalog source of truth", () => {
       skillplaneMcpDeclaration.registry.definitions(),
     );
     expect(registered).toEqual([...SKILLPLANE_MCP_TOOL_NAMES]);
-    expect(SKILLPLANE_MCP_TOOL_COUNT).toBe(39);
+    expect(SKILLPLANE_MCP_TOOL_COUNT).toBe(41);
     expect(registered).toContain("skill_usage_report");
     expect(registered).toContain("skill_resolve");
     expect(registered).toContain("skill_composition_candidate_create");

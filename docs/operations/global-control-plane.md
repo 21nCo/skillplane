@@ -40,6 +40,11 @@ publication is safe because global object keys are content-addressed and the
 metadata write is an upsert. A failed event blocks later events for the same
 workspace while unrelated workspaces continue.
 
+Workspace publishing rules (`workspace_publishing_rules`, migration `0064`),
+review notice settings (`workspace_review_notices`) and delivery state
+(`review_notice_deliveries`, migration `0067`) reside in the workspace's
+regional database and move with it.
+
 Each cell also drains its regional `background_jobs` queue (migration `0055`).
 On every projection tick, after projection and retention, the worker claims
 due jobs on its own time budget with `FOR UPDATE SKIP LOCKED` and a lease; an

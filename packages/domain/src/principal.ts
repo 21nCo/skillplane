@@ -11,6 +11,7 @@ export const SERVICE_PRINCIPAL_SCOPES = [
   "members:write",
   "analytics:read",
   "audit:read",
+  "skills:policy",
 ] as const;
 export type ServicePrincipalScope = (typeof SERVICE_PRINCIPAL_SCOPES)[number];
 

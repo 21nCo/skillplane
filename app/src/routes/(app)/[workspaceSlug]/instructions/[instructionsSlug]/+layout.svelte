@@ -8,7 +8,7 @@
   import SkillState from "$lib/skills/SkillState.svelte";
   import { provideSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowLeftIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   let { children }: { children: Snippet } = $props();
@@ -106,7 +106,7 @@
         workspaceSlug: workspace.slug,
       })}
     >
-      <ArrowLeftIcon weight="bold" aria-hidden="true" /> Instructions
+      <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Instructions
     </a>
 
     <header>

@@ -4,7 +4,7 @@
     type OAuthConnection,
   } from "$lib/oauth-connections/connections.svelte.js";
   import { Button, Dialog, EmptyState, ErrorState, Skeleton } from "@skillplane/ui";
-  import { PlugsConnectedIcon as PlugsConnected } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { onMount, tick } from "svelte";
 
   const apps = new ConnectedApps();
@@ -104,7 +104,7 @@
       title="No connected apps"
       description="When you allow an MCP client to use Skillplane, it appears here and you can revoke its access."
     >
-      {#snippet icon()}<PlugsConnected size={26} weight="duotone" />{/snippet}
+      {#snippet icon()}<Icon name="ph-plugs-connected-duotone" size={26} />{/snippet}
     </EmptyState>
   {:else}
     <section class="list-card" aria-labelledby="connections-heading">

@@ -93,9 +93,12 @@ canonical contract: `caller` remains visible, required and client-declared.
 Linear rejects `tools/list` payloads above 32 KiB. McpFn projection must keep
 output schemas and model-owned input constraints, so the Linear profile adds a
 wire compaction after McpFn builds its effective catalog. Compaction drops
-presentation metadata and constraint keywords only; tool names, property names
-and required sets match the other OAuth profiles, and calls are still
-validated against the canonical schema.
+presentation metadata and constraint keywords, and writes two forms shorter
+without changing what they accept: `anyOf` of one plain type and null becomes
+`type: ["string", "null"]` (with that type), and `propertyNames` that is only
+`{"type": "string"}` is left out. Tool names, property names and required sets
+match the other OAuth profiles, and calls are still validated against the
+canonical schema.
 
 Discovery tools share one workspace selector: `skills_list` and
 `skills_search` take `workspace: { id }` or `workspace: { slug }`. For every
