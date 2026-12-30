@@ -1166,12 +1166,18 @@ function syncDirectoryChain(directory: string, parent: string): void {
 }
 /**
  * Makes the directories above directory durable, up to the first one this user
- * does not own. An earlier run may have created them without syncing.
+ * does not own. An earlier run may have created them without syncing. It made
+ * them readable, so one that this user may not read is not one of those.
  */
 function syncOwnedAncestors(directory: string): void {
   const uid = process.getuid?.();
   for (let dir = dirname(directory); lstatSync(dir).uid === uid; dir = dirname(dir)) {
-    syncDirectory(dir);
+    try {
+      syncDirectory(dir);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EACCES" && code !== "EPERM") throw error;
+    }
     if (dir === dirname(dir)) return;
   }
 }

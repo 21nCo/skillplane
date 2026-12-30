@@ -71,7 +71,7 @@ function linkStagedTo(path: string): void {
 
 const foreign = "A different program's file\n";
 
-const parentStates = ["replaced", "gone", "a file"] as const;
+const parentStates = ["replaced", "unsearchable", "gone", "a file"] as const;
 
 /** Moves the target's directory away right after the rename. */
 function moveParentAfterRename(
@@ -84,6 +84,7 @@ function moveParentAfterRename(
     if (to !== path) return;
     fs.renameSync(parent, moved);
     if (state === "replaced") fs.mkdirSync(parent);
+    if (state === "unsearchable") fs.mkdirSync(parent, { mode: 0o400 });
     if (state === "a file") fs.writeFileSync(parent, foreign);
   };
   return moved;
@@ -355,6 +356,29 @@ it.skipIf(!process.getuid)(
         .filter((event) => chain.some((path) => event === `fsync ${path}`)),
     ).toEqual(chain.map((path) => `fsync ${path}`));
     expect(events.indexOf(`rename ${nested}`)).toBeGreaterThan(firstJournal);
+  },
+);
+
+// Root may read every directory.
+it.skipIf(!process.getuid?.())(
+  "syncs past a directory above the target that this user may not read",
+  async () => {
+    const f = fixture();
+    const skillId = await created(f, latest, false);
+    const snapshot = await f.provider.retrieve(skillId);
+    const closed = join(f.home, "closed");
+    const nested = join(closed, "team", "AGENTS.md");
+    fs.mkdirSync(dirname(nested), { recursive: true, mode: 0o700 });
+    fs.chmodSync(closed, 0o300);
+    const custom = { ...target, path: nested };
+    try {
+      new InstructionProjections(f.store).sync(snapshot, custom, f.project);
+      expect(fs.readFileSync(nested, "utf8")).toBe(latest);
+      expect(events).not.toContain(`fsync ${closed}`);
+      expect(events).toContain(`fsync ${f.home}`);
+    } finally {
+      fs.chmodSync(closed, 0o700);
+    }
   },
 );
 

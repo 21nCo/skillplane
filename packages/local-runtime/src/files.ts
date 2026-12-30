@@ -145,16 +145,17 @@ export interface GuardedWrite {
   check: () => void;
 }
 
-/** Whether a rename left temp in place because both names already were one file. */
+/**
+ * Whether a rename left temp in place because both names already were one file.
+ * A look that fails proves nothing; the checks that follow decide.
+ */
 export function renameLeftSource(temp: string, path: string): boolean {
   try {
     const source = lstatSync(temp, { bigint: true });
     const target = lstatSync(path, { bigint: true });
     return source.dev === target.dev && source.ino === target.ino;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
-    throw error;
+  } catch {
+    return false;
   }
 }
 /**
