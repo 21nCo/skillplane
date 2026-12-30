@@ -10,8 +10,7 @@ import {
   writeControlPlaneAuditEvent,
 } from "@skillplane/observability";
 import { oauthConnectionId } from "./oauth-connections.js";
-import type { OAuthRuntime } from "./oauth-runtime.js";
-import type { PoolClient } from "pg";
+import type { OAuthQueryable, OAuthRuntime } from "./oauth-runtime.js";
 
 export interface OAuthAuditInput {
   readonly id: string;
@@ -34,15 +33,15 @@ function isDuplicateRow(error: unknown): boolean {
  * when there is one: a user can approve a client before having any.
  * Writing the same `id` again changes nothing, so a copy can be retried.
  *
- * With a `client` the row belongs to that client's open transaction. The event is
- * then not emitted here: call the returned function after the commit.
+ * With a `transaction` the row belongs to it. The event is then not emitted here:
+ * call the returned function after the commit.
  */
 export async function writeOAuthAudit(
   runtime: OAuthRuntime,
   input: OAuthAuditInput,
-  client?: PoolClient,
+  transaction?: OAuthQueryable,
 ): Promise<() => Promise<void>> {
-  const database = client ?? runtime.pool;
+  const database: OAuthQueryable = transaction ?? runtime.pool;
   const workspace = await database.query<{ readonly workspace_id: string }>(
     `SELECT w.id AS workspace_id
        FROM workspace_memberships m
@@ -53,7 +52,7 @@ export async function writeOAuthAudit(
     [input.userId],
   );
   // A duplicate row would otherwise abort the caller's whole transaction.
-  await client?.query("SAVEPOINT oauth_audit");
+  await transaction?.query("SAVEPOINT oauth_audit");
   try {
     await writeControlPlaneAuditEvent(database, {
       id: input.id,
@@ -73,7 +72,7 @@ export async function writeOAuthAudit(
     });
   } catch (error) {
     if (!isDuplicateRow(error)) throw error;
-    await client?.query("ROLLBACK TO SAVEPOINT oauth_audit");
+    await transaction?.query("ROLLBACK TO SAVEPOINT oauth_audit");
     return () => Promise.resolve();
   }
   const emit = () =>
@@ -85,7 +84,7 @@ export async function writeOAuthAudit(
       clientId: input.clientId,
       metadata: redactAuditMetadata(input.metadata).value,
     });
-  if (!client) await emit();
+  if (!transaction) await emit();
   return emit;
 }
 

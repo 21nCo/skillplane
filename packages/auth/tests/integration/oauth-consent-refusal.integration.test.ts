@@ -182,7 +182,9 @@ describe("A refused consent request", () => {
   it("stays answered with one row when its commit is reported as failed", async () => {
     let inTransaction = false;
     let lost = false;
+    const undone: string[] = [];
     interceptQueries(async (sql, run) => {
+      if (lost && /^ROLLBACK|oauth_consent_requests/.test(sql)) undone.push(sql);
       const result = await run();
       if (sql === "BEGIN") inTransaction = true;
       // Outside a transaction the insert commits itself.
@@ -194,6 +196,8 @@ describe("A refused consent request", () => {
     });
     expect((await answer(false)).status).toBe(500);
     expect(lost).toBe(true);
+    // Nothing is undone or opened again when the result is unknown.
+    expect(undone).toEqual([]);
     vi.restoreAllMocks();
 
     expect(await isAnswered()).toBe(true);
@@ -239,14 +243,23 @@ describe("A refused consent request", () => {
     expect(await refusalRows()).toBe(1);
   });
 
-  it("is answered for good when an earlier refusal already left its row", async () => {
+  it("is answered only with its row when an earlier refusal already left one", async () => {
     expect((await answer(false)).status).toBe(200);
     // Before the row and the claim shared a transaction, this state could occur.
     await environment.pool.query(
       "UPDATE oauth_consent_requests SET consumed_at = NULL WHERE id = $1",
       [consent.id],
     );
+    const answeredAtWrite: boolean[] = [];
+    interceptQueries(async (sql, run) => {
+      // Reads on another connection, so it sees only what is committed.
+      if (writesAudit(sql)) answeredAtWrite.push(await isAnswered());
+      return run();
+    });
     expect((await answer(false)).status).toBe(200);
+    vi.restoreAllMocks();
+
+    expect(answeredAtWrite).toEqual([false]);
     expect(await isAnswered()).toBe(true);
     expect(await refusalRows()).toBe(1);
   });

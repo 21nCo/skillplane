@@ -1,8 +1,8 @@
+import { postgresTransaction } from "@superfunctions/db/adapters/drizzle";
 import type { AuthFnPlugin, AuthFnPluginRuntimeContext } from "authfn";
 import { assertValidCsrf, requireCookieSession } from "authfn/core/sessions";
 import { createAuthFnRouteMeta } from "authfn/http/router";
 import { randomBytes } from "node:crypto";
-import type { Pool, PoolClient } from "pg";
 import { writeOAuthAudit } from "./oauth-audit.js";
 import { OAuthError, oauthErrorResponse, oauthJson } from "./oauth-errors.js";
 import {
@@ -12,6 +12,7 @@ import {
   OAUTH_SCOPE_DESCRIPTIONS,
   OAUTH_SCOPES,
   oauthRequestId,
+  type OAuthQueryable,
   type OAuthRuntime,
 } from "./oauth-runtime.js";
 import { AUTH_CSRF_HEADER } from "./session.js";
@@ -123,7 +124,7 @@ async function openConsentRequest(
 
 /** Uses up a pending request, so one request yields at most one decision. */
 async function claimConsentRequest(
-  database: Pool | PoolClient,
+  database: OAuthQueryable,
   runtime: OAuthRuntime,
   token: string,
   userId: string,
@@ -256,20 +257,17 @@ async function recordRefusal(
 ): Promise<void> {
   const decidedAt = runtime.now();
   const requestId = oauthRequestId(request);
-  const client = await runtime.pool.connect();
-  let broken = false;
-  let emit: () => Promise<void>;
-  try {
-    await client.query("BEGIN");
+  const emit = await runtime.store.database.transaction(async (tx) => {
+    const transaction = postgresTransaction(tx);
     const { id, params } = await claimConsentRequest(
-      client,
+      transaction,
       runtime,
       token,
       userId,
       decidedAt,
     );
     // The provider records no event for a refusal, so write it here.
-    emit = await writeOAuthAudit(
+    return writeOAuthAudit(
       runtime,
       {
         id: `audit:${id}`,
@@ -282,17 +280,9 @@ async function recordRefusal(
         occurredAt: decidedAt,
         metadata: { resource: params.resource, scopes: params.scope.split(" ") },
       },
-      client,
+      transaction,
     );
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {
-      broken = true;
-    });
-    throw error;
-  } finally {
-    client.release(broken);
-  }
+  });
   try {
     await emit();
   } catch {
