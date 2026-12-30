@@ -178,6 +178,42 @@ function encryptDump(dump, passphrase) {
   };
 }
 
+/**
+ * Counts the entries of an archive. pg_restore reads only the table of contents
+ * and closes the pipe while the rest of the archive is still being written. That
+ * is accepted only when it succeeded and listed as many entries as the archive
+ * says it has; `--verbose` lists them all, also those a restore leaves out.
+ */
+export function listBackupArchive(dump, clientImage) {
+  const listed = spawnSync(
+    "docker",
+    ["run", "--rm", "-i", clientImage, "pg_restore", "--list", "--verbose"],
+    {
+      input: dump,
+      encoding: null,
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  const closedEarly = listed.error?.code === "EPIPE" && listed.status === 0;
+  if (listed.error && !closedEarly) throw listed.error;
+  if (listed.status !== 0 || !Buffer.isBuffer(listed.stdout)) {
+    throw new Error("pg_restore could not read the encrypted backup archive");
+  }
+  const list = listed.stdout.toString("utf8");
+  const expected = /^; +TOC Entries: (\d+)$/mu.exec(list)?.[1];
+  const count = list.split("\n").filter((line) => /^\d+;/u.test(line)).length;
+  if (
+    !list.includes("Dumped from database version") ||
+    !list.endsWith("\n") ||
+    count === 0 ||
+    count !== Number(expected)
+  ) {
+    throw new Error("The production backup archive inventory is invalid");
+  }
+  return count;
+}
+
 function verifyProtectedDump(protectedDump, passphrase, expectedDump, clientImage) {
   const encryption = protectedDump.encryption;
   const key = scryptSync(passphrase, Buffer.from(encryption.salt, "base64"), 32, {
@@ -200,25 +236,7 @@ function verifyProtectedDump(protectedDump, passphrase, expectedDump, clientImag
   ) {
     throw new Error("The encrypted production backup failed round-trip verification");
   }
-  const listed = spawnSync(
-    "docker",
-    ["run", "--rm", "-i", clientImage, "pg_restore", "--list"],
-    {
-      input: decrypted,
-      encoding: null,
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
-  if (listed.error) throw listed.error;
-  if (listed.status !== 0 || !Buffer.isBuffer(listed.stdout)) {
-    throw new Error("pg_restore could not read the encrypted backup archive");
-  }
-  const restoreList = listed.stdout.toString("utf8");
-  if (!restoreList.includes("Dumped from database version")) {
-    throw new Error("The production backup archive inventory is invalid");
-  }
-  return restoreList.split("\n").filter((line) => /^\d+;/u.test(line)).length;
+  return listBackupArchive(decrypted, clientImage);
 }
 
 export async function backupProductionDatabase(options = {}) {
