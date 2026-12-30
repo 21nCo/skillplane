@@ -832,17 +832,19 @@ async function insertRows(
   table: string,
   rows: readonly string[],
   columns: readonly WritableTableColumn[],
+  limit: MigrationPortionLimit,
 ): Promise<void> {
   if (columns.length === 0) return;
   const names = columns.map((column) => identifier(column.column_name)).join(", ");
   const overriding = columns.some((column) => column.is_identity === "YES")
     ? " OVERRIDING SYSTEM VALUE"
     : "";
-  for (const row of rows) {
+  for (const portion of rowPortions(rows, limit)) {
     await client.query(
       `INSERT INTO ${identifier(table)} (${names})${overriding}
-       SELECT ${names} FROM jsonb_populate_record(NULL::${identifier(table)}, $1::jsonb)`,
-      [row],
+       SELECT ${names}
+         FROM jsonb_populate_recordset(NULL::${identifier(table)}, $1::jsonb)`,
+      [portion],
     );
   }
 }
@@ -1215,7 +1217,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
           table.tableName,
           await checksumRows(target, expected, this.portionLimit),
         );
-        await insertRows(target, table.tableName, expected, columns);
+        await insertRows(target, table.tableName, expected, columns, this.portionLimit);
       }
       for (const table of dynamic) {
         await verifyForeignKeys(
@@ -1384,15 +1386,21 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
         `SELECT id FROM ${identifier(table)} WHERE workspace_id = $1 ORDER BY id`,
         [context.namespace],
       );
-      for (const resource of resources.rows) {
+      const ids = resources.rows.map((resource) => resource.id);
+      for (let index = 0; index < ids.length; index += this.portionLimit.rows) {
         await this.control.query(
           `INSERT INTO resource_routing_directory
              (resource_type, resource_id, workspace_id, state, updated_at)
-           VALUES ($1, $2, $3, 'active', now())
+           SELECT $1, resource_id, $3, 'active', now()
+             FROM unnest($2::text[]) AS resource(resource_id)
            ON CONFLICT (resource_type, resource_id)
            DO UPDATE SET workspace_id = EXCLUDED.workspace_id,
                          state = 'active', updated_at = now()`,
-          [resourceType, resource.id, context.namespace],
+          [
+            resourceType,
+            ids.slice(index, index + this.portionLimit.rows),
+            context.namespace,
+          ],
         );
       }
     }

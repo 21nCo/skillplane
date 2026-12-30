@@ -58,9 +58,9 @@ describe("workspace migration portions", () => {
     await admin?.end();
   }, 90_000);
 
-  /** Moves one workspace and records the size of every portion of rows. */
+  /** Moves one workspace and records every request and its largest parameter. */
   async function move(workspace: string, limit?: { rows: number; bytes: number }) {
-    const requests: { bytes: number }[] = [];
+    const requests: { sql: string; bytes: number; rows: number }[] = [];
     const observe = (pool: Pool) => {
       const run =
         (query: Pool["query"]) =>
@@ -73,7 +73,10 @@ describe("workspace migration portions", () => {
               typeof value === "string" && value.startsWith("[{"),
           );
           requests.push({
+            sql,
             bytes: portion ? Buffer.byteLength(portion) : 0,
+            // Counting the rows of a full-size portion would only cost memory.
+            rows: portion && !fullSize ? (JSON.parse(portion) as unknown[]).length : 0,
           });
           return query<Row>(sql, values ? [...values] : undefined);
         };
@@ -128,6 +131,15 @@ describe("workspace migration portions", () => {
     return id;
   }
 
+  async function addSkills(id: string, count: number): Promise<void> {
+    await source.query(
+      `INSERT INTO skills (id, workspace_id, slug, name, description, tags)
+       SELECT $1 || ':skill-' || n, $1, 'skill-' || n, 'Skill ' || n, '', '{}'
+         FROM generate_series(1, $2::integer) n`,
+      [id, count],
+    );
+  }
+
   it(
     "moves a table whose rows do not fit into one jsonb array",
     async () => {
@@ -164,6 +176,25 @@ describe("workspace migration portions", () => {
     },
     fullSize ? 900_000 : 30_000,
   );
+
+  it("sends requests per portion and not per row", async () => {
+    const limit = { rows: 100, bytes: 8 * 1024 * 1024 };
+    const counts: number[] = [];
+    for (const rows of [1, 100, 301]) {
+      const id = await workspace(`requests-${rows.toString()}`);
+      await addSkills(id, rows);
+      const { requests } = await move(id, limit);
+      counts.push(requests.length);
+      expect(Math.max(...requests.map((request) => request.rows))).toBeLessThanOrEqual(
+        100,
+      );
+    }
+    const [one, full, more] = counts as [number, number, number];
+    expect(full).toBe(one);
+    // 301 rows are three more portions, each sent once for the checksum, once for
+    // the insert and once for the directory of resources.
+    expect(more).toBe(full + 9);
+  }, 60_000);
 
   it("keeps the checksum of the whole table for every size of table", async () => {
     const limit = { rows: 5, bytes: 100_000 };
