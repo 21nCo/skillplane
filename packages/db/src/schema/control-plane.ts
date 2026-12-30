@@ -251,8 +251,21 @@ export const topologyCutoverState = pgTable(
     startedAt: utcTimestamp("started_at"),
     completedAt: utcTimestamp("completed_at"),
     updatedAt: utcTimestamp("updated_at").notNull().defaultNow(),
+    sourceCommit: text("source_commit"),
+    databaseFingerprints: jsonb("database_fingerprints"),
+    keptTables: text("kept_tables").array(),
+    keptTablesRemovedAt: utcTimestamp("kept_tables_removed_at"),
+    keptTablesComparison: jsonb("kept_tables_comparison"),
   },
   (table) => [
+    check(
+      "topology_cutover_kept_tables_recorded",
+      sql`${table.keptTables} IS NULL OR (${table.state} = 'complete' AND ${table.completedAt} IS NOT NULL AND ${table.sourceCommit} IS NOT NULL AND ${table.sourceCommit} ~ '^[0-9a-f]{40}$' AND ${table.databaseFingerprints} IS NOT NULL)`,
+    ),
+    check(
+      "topology_cutover_kept_tables_compared",
+      sql`${table.keptTablesRemovedAt} IS NULL OR (${table.keptTables} IS NOT NULL AND ${table.keptTablesComparison} IS NOT NULL)`,
+    ),
     check(
       "topology_cutover_state_valid",
       sql`${table.state} IN ('inactive', 'copying', 'complete')`,

@@ -226,7 +226,9 @@ and every cell, and control/cell database fingerprints. All backups complete
 before the first schema or data mutation, and their digests are bound into the
 migration record. `deploy:all` refuses to upload a Worker unless that record is
 less than two hours old, every database still has the expected physical
-ownership, each live cache-disabled Hyperdrive targets its declared database,
+ownership (the control database may hold only the old tables that the move
+recorded, until they are removed), each live cache-disabled Hyperdrive targets
+its declared database,
 and every bucket exists with private access and a safe lifecycle. It captures
 each uploaded Worker version ID, proves that exact version is active at 100%,
 rechecks every gateway, cell, and projection Worker after the upload set, and
@@ -254,8 +256,12 @@ database and every cell before mutation, initializes cells, upgrades the
 combined source without pruning it, enables a database write fence, runs a
 rollback drill plus row/bundle checksum verification for every workspace,
 copies and digest-verifies every existing public release into the global
-public bucket, marks placements active in the first declared cell, and only
-then drops regional tables from the control database. A failure leaves the
+public bucket, and marks placements active in the first declared cell. It then
+closes the old regional tables in the control database for writing and keeps
+them. A separate command, `pnpm db:remove-old-tables:topology`, removes them
+after an independent comparison has passed; see
+[Combined-database cutover](./global-control-plane.md#combined-database-cutover).
+Releases continue while the old tables are kept. A failure leaves the
 source regional tables intact and the durable cutover state at `copying`; fix
 the cause and rerun the same command. Do not deploy gateway mode unless the
 command returns a completed cutover and the normal smoke gates pass.

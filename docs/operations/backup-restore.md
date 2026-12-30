@@ -35,7 +35,9 @@ The backup process:
 Topology migration backups use the same format and verification beneath
 `.data/production/topology-backups/control/` and
 `.data/production/topology-backups/cells/<region>/`. Their exact ciphertext
-digests and creation times are bound into `topology-migration.json`.
+digests and creation times are bound into `topology-migration.json`. Until the
+old regional tables are removed from the control database, its backups contain
+them too.
 
 The manifest contains encryption parameters, authentication tag, ciphertext
 and plaintext digests, migration hashes, and only the count and digest of the

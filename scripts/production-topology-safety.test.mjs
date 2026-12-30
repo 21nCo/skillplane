@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { parseDirectPostgresUrl } from "./lib/production-deployment.mjs";
 import {
   assertRecentTopologyBackups,
   assertRecentTopologyMigrationState,
   createTopologyMigrationSafetyState,
+  productionTopologyDatabases,
 } from "./lib/production-topology-safety.mjs";
 
 const now = Date.parse("2026-08-30T12:00:00.000Z");
@@ -75,6 +77,72 @@ describe("production topology safety evidence", () => {
       }).applicationCommit,
       sourceRevision.commit,
     );
+  });
+
+  it("refuses an address that the driver would not connect to", () => {
+    const url = (name) =>
+      `postgresql://skillplane:test-password@${name}.db.example/skillplane`;
+    const read = (control, cell) =>
+      productionTopologyDatabases(
+        { cells: [{ regionId: "in-south" }] },
+        {
+          controlDatabaseUrl: control,
+          productionDatabase: { fingerprint: databaseFingerprint },
+          cells: { "in-south": cell },
+        },
+      );
+    const databaseFingerprint = parseDirectPostgresUrl(url("control")).fingerprint;
+    assert.equal(
+      read(url("control"), url("cell")).control.fingerprint,
+      databaseFingerprint,
+    );
+    for (const parameter of ["host=other.example", "port=6543"]) {
+      assert.throws(
+        () => read(url("control"), `${url("cell")}?${parameter}`),
+        /SKILLPLANE_CELL_IN_SOUTH_DATABASE_URL connects somewhere other/u,
+      );
+      assert.throws(
+        () => read(`${url("control")}?${parameter}`, url("cell")),
+        /SKILLPLANE_CONTROL_DATABASE_URL connects somewhere other/u,
+      );
+    }
+  });
+
+  it("refuses a control character that could name a second database", () => {
+    assert.throws(
+      () =>
+        productionTopologyDatabases(
+          { cells: [] },
+          {
+            controlDatabaseUrl:
+              "postgresql://skillplane:test-password@control.db.example/skillplane?application_name=x%00database%00other",
+            productionDatabase: { fingerprint: "unused" },
+          },
+        ),
+      /SKILLPLANE_CONTROL_DATABASE_URL must not contain a control character/u,
+    );
+  });
+
+  it("names the completed move beside the commit of this release", () => {
+    const cutover = {
+      id: "legacy-to-cells",
+      completedAt: "2026-08-01T00:00:00.000Z",
+      sourceCommit: "c".repeat(40),
+      databaseFingerprints: { control: "d".repeat(64), cells: {} },
+    };
+    const record = createTopologyMigrationSafetyState({
+      sourceRevision,
+      manifest,
+      databases,
+      buckets,
+      backups,
+      control: { role: "control" },
+      cells: {},
+      cutoverComplete: true,
+      move: cutover,
+    });
+    assert.equal(record.applicationCommit, sourceRevision.commit);
+    assert.deepEqual(record.cutover, cutover);
   });
 
   it("rejects a migration from another application commit", () => {

@@ -5,4 +5,5 @@ export * from "./migrate.js";
 export * from "./principals.js";
 export * from "./rate-limit.js";
 export * from "./schema/index.js";
+export * from "./topology-kept-tables.js";
 export * from "./verify.js";
