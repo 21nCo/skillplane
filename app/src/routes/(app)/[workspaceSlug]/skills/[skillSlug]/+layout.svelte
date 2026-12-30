@@ -7,7 +7,7 @@
   import SkillState from "$lib/skills/SkillState.svelte";
   import { provideSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowLeftIcon, ArchiveIcon, GlobeHemisphereWestIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { Snippet } from "svelte";
 
   let { children }: { children: Snippet } = $props();
@@ -143,13 +143,13 @@
         workspaceSlug: workspace.slug,
       })}
     >
-      <ArrowLeftIcon weight="bold" aria-hidden="true" /> Skills
+      <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Skills
     </a>
 
     <header class="skill-heading">
       <div class="skill-mark" aria-hidden="true">
         {#if detail.skill.archivedAt}
-          <ArchiveIcon weight="duotone" />
+          <Icon name="ph-archive-duotone" />
         {:else}
           {detail.skill.name.slice(0, 1).toLocaleUpperCase()}
         {/if}
@@ -179,7 +179,7 @@
             skillSlug: detail.skill.slug,
           })}
         >
-          {#snippet leading()}<GlobeHemisphereWestIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-globe-hemisphere-west-bold" />{/snippet}
           Public page
         </Button>
       {/if}

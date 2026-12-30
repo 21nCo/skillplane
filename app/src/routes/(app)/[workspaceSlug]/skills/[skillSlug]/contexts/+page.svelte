@@ -13,12 +13,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import { Badge, Button, Select } from "@skillplane/ui";
-  import {
-    ArchiveIcon,
-    ArrowRightIcon,
-    FolderOpenIcon,
-    PlusIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { tick } from "svelte";
 
   const detail = useSkillDetailStore();
@@ -109,7 +104,7 @@
       </div>
       {#if canWrite}
         <Button id="new-context-trigger" onclick={() => (creating = !creating)}>
-          {#snippet leading()}<PlusIcon weight="bold" />{/snippet}
+          {#snippet leading()}<Icon name="ph-plus-bold" />{/snippet}
           {creating ? "Close creator" : "New context"}
         </Button>
       {/if}
@@ -192,9 +187,9 @@
             >
               <span class="context-mark" aria-hidden="true">
                 {#if context.archivedAt}
-                  <ArchiveIcon weight="duotone" />
+                  <Icon name="ph-archive-duotone" />
                 {:else}
-                  <FolderOpenIcon weight="duotone" />
+                  <Icon name="ph-folder-open-duotone" />
                 {/if}
               </span>
               <span class="context-copy">
@@ -217,7 +212,7 @@
                 </span>
               </span>
               <span class="arrow" aria-hidden="true">
-                <ArrowRightIcon weight="bold" />
+                <Icon name="ph-arrow-right-bold" />
               </span>
             </a>
           </article>
