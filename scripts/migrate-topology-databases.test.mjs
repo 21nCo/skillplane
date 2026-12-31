@@ -14,6 +14,7 @@ const move = {
 
 // What the catalog queries of a control database with one old table return.
 function catalogRows(sql, completed = false) {
+  if (sql.includes("pg_try_advisory")) return [{ acquired: true, limit_ms: 0 }];
   if (sql.includes("to_regclass")) return [{ relation: "topology_cutover_state" }];
   if (sql.includes("to_jsonb")) {
     return [
@@ -128,7 +129,7 @@ describe("topology cutover completion", () => {
 
     const order = [
       /^BEGIN ISOLATION LEVEL READ COMMITTED$/u,
-      /pg_advisory_xact_lock/u,
+      /pg_try_advisory_xact_lock/u,
       /LOCK TABLE public\."skills"/u,
       /CREATE TRIGGER refuse_kept_table_write/u,
       /ENABLE ALWAYS TRIGGER/u,

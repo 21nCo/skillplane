@@ -144,7 +144,7 @@ it("applies only control migrations when refreshing a completed pruned cutover",
       const deadline = Date.now() + 5000;
       for (;;) {
         const waiting = await admin.query(
-          "SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND application_name = 'skillplane-migrator' AND wait_event_type = 'Lock'",
+          "SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND application_name = 'skillplane-migrator' AND query LIKE '%pg_try_advisory_lock%'",
           [name],
         );
         if (retryFailure) throw retryFailure.error;

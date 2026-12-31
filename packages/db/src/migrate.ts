@@ -6,6 +6,7 @@ import { packageRoot } from "./database-url.js";
 import { resolve } from "node:path";
 import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
 import {
+  acquireSchemaMigrationLock,
   assertOnlyKeptRegionalTables,
   listDatafnTables,
   readTopologyMove,
@@ -19,7 +20,9 @@ const migrationPattern = /^\d{4}_[a-z0-9_]+\.sql$/;
 const migrationRolesPattern =
   /^-- skillplane:roles=(combined|control|regional)(?:,(combined|control|regional))*$/mu;
 const concurrentBuildPattern = /^-- skillplane:build-concurrently$/mu;
-const createIndexPattern = /^CREATE INDEX ([a-z0-9_]+)\s+ON ([a-z0-9_]+)\b/mu;
+// Plain columns only, so that the definition below is what PostgreSQL reports.
+const createIndexPattern =
+  /^CREATE INDEX ([a-z0-9_]+)\s+ON ([a-z0-9_]+) (\([a-z0-9_]+(?:, [a-z0-9_]+)*\));$/mu;
 
 // 0043 was shipped with immediate validation before its NOT VALID repair.
 // Both versions install the same constraints; the reconciliation pass below
@@ -58,6 +61,8 @@ export interface Migration {
 export interface ConcurrentIndex {
   readonly name: string;
   readonly table: string;
+  /** What pg_get_indexdef returns for the finished index. */
+  readonly definition: string;
   readonly sql: string;
 }
 
@@ -93,11 +98,13 @@ function quoteIdentifier(value: string): string {
 
 function readConcurrentIndex(id: string, sql: string): ConcurrentIndex | undefined {
   if (!concurrentBuildPattern.test(sql)) return undefined;
-  const [, name, table] = createIndexPattern.exec(sql) ?? [];
-  if (!name || !table) throw new Error(`CONCURRENT_INDEX_STATEMENT_MISSING:${id}`);
+  const [, name, table, columns] = createIndexPattern.exec(sql) ?? [];
+  if (!name || !table || !columns)
+    throw new Error(`CONCURRENT_INDEX_STATEMENT_MISSING:${id}`);
   return {
     name,
     table,
+    definition: `CREATE INDEX ${name} ON public.${table} USING btree ${columns}`,
     sql: sql.replace(/^CREATE INDEX /mu, "CREATE INDEX CONCURRENTLY "),
   };
 }
@@ -132,34 +139,18 @@ export async function loadMigrations(
   );
 }
 
-// A concurrent index build waits for every older snapshot, and a statement that
-// waits for this lock holds one. Waiting in turns shorter than the server's
-// one-second deadlock check lets the build of the current holder go on.
-async function acquireMigrationLock(client: PoolClient): Promise<void> {
-  for (;;) {
-    await client.query("BEGIN");
-    try {
-      await client.query("SET LOCAL lock_timeout = '500ms'");
-      // The session keeps this lock after the transaction ends.
-      await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-        SCHEMA_MIGRATION_LOCK,
-      ]);
-      await client.query("COMMIT");
-      return;
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
-      if ((error as { code?: unknown }).code !== "55P03") throw error;
-    }
-  }
-}
-
 async function concurrentIndexState(
   client: PoolClient,
-  { name, table }: ConcurrentIndex,
+  { name, table, definition }: ConcurrentIndex,
 ): Promise<"missing" | "invalid" | "valid"> {
-  const { rows } = await client.query<{ usable: boolean; on_table: boolean }>(
+  const { rows } = await client.query<{
+    usable: boolean;
+    on_table: boolean;
+    definition: string;
+  }>(
     `SELECT indisvalid AND indisready AS usable,
-            indrelid = to_regclass($2) AS on_table
+            indrelid = to_regclass($2) AS on_table,
+            pg_get_indexdef(indexrelid) AS definition
        FROM pg_index
       WHERE indexrelid = to_regclass($1)`,
     [`public.${quoteIdentifier(name)}`, `public.${quoteIdentifier(table)}`],
@@ -167,6 +158,9 @@ async function concurrentIndexState(
   const [index] = rows;
   if (!index) return "missing";
   if (!index.on_table) throw new Error(`CONCURRENT_INDEX_NAME_TAKEN:${name}`);
+  if (index.definition !== definition) {
+    throw new Error(`CONCURRENT_INDEX_DEFINITION_MISMATCH:${name}`);
+  }
   return index.usable ? "valid" : "invalid";
 }
 
@@ -186,9 +180,7 @@ async function buildIndexConcurrently(
   const state = await concurrentIndexState(client, index);
   if (state === "valid") return true;
   if (state === "invalid") {
-    await client.query(
-      `DROP INDEX CONCURRENTLY public.${quoteIdentifier(index.name)}`,
-    );
+    await client.query(`DROP INDEX CONCURRENTLY public.${quoteIdentifier(index.name)}`);
   }
   await client.query(index.sql);
   if ((await concurrentIndexState(client, index)) !== "valid") {
@@ -354,7 +346,7 @@ export async function migrateDatabase(
         [initialWorkspaceRegion],
       );
     }
-    await acquireMigrationLock(client);
+    await acquireSchemaMigrationLock(client, "session");
     // Regional migrations would change the old tables that the move kept, and
     // the regional role would drop the control tables beside them.
     if (
