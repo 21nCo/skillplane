@@ -12,6 +12,28 @@ const schema = `rate_limit_retention_${randomUUID().replaceAll("-", "")}`;
 let admin: Pool;
 let pool: Pool;
 
+// The search path goes into the address: pg lets an address value win over a pool option.
+function openOwnSchemaPool(address: string): Pool {
+  const url = new URL(address);
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  return new Pool({
+    connectionString: url.toString(),
+    application_name: schema,
+    statement_timeout: 10_000,
+  });
+}
+
+async function emptyOwnSchema(target: Pool): Promise<void> {
+  const { rows } = await target.query<{ active: string | null }>(
+    "SELECT current_schema() AS active",
+  );
+  if (rows[0]?.active !== schema)
+    throw new Error(
+      `Refusing to empty sf_kv: the active schema is ${rows[0]?.active}, not ${schema}`,
+    );
+  await target.query("TRUNCATE sf_kv");
+}
+
 beforeAll(async () => {
   const migration = await readFile(
     new URL("../../migrations/0059_control_atomic_kv.sql", import.meta.url),
@@ -24,17 +46,12 @@ beforeAll(async () => {
   const connectionString = await resolveTestDatabaseUrl();
   admin = new Pool({ connectionString });
   await admin.query(`CREATE SCHEMA ${schema}`);
-  pool = new Pool({
-    connectionString,
-    options: `-c search_path=${schema}`,
-    application_name: schema,
-    statement_timeout: 10_000,
-  });
+  pool = openOwnSchemaPool(connectionString);
   await pool.query(table);
 });
 
 beforeEach(async () => {
-  await pool.query("TRUNCATE sf_kv");
+  await emptyOwnSchema(pool);
 });
 
 afterAll(async () => {
@@ -43,6 +60,36 @@ afterAll(async () => {
     await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
   } finally {
     await admin?.end();
+  }
+});
+
+it("does not empty another schema named by options= in the address", async () => {
+  const other = `${schema}_other`;
+  const address = new URL(await resolveTestDatabaseUrl());
+  address.searchParams.set("options", `-c search_path=${other}`);
+  // A pool option loses to the address, so this pool is on the other schema.
+  const elsewhere = new Pool({
+    connectionString: address.toString(),
+    options: `-c search_path=${schema}`,
+  });
+  const own = openOwnSchemaPool(address.toString());
+  try {
+    await admin.query(`CREATE SCHEMA ${other}`);
+    await admin.query(
+      `CREATE TABLE ${other}.sf_kv (LIKE ${schema}.sf_kv INCLUDING ALL)`,
+    );
+    await admin.query(
+      `INSERT INTO ${other}.sf_kv (key, value) VALUES ('test-kept', 'test-value')`,
+    );
+
+    await expect(emptyOwnSchema(elsewhere)).rejects.toThrow("Refusing to empty sf_kv");
+    await emptyOwnSchema(own);
+
+    const kept = await admin.query(`SELECT key FROM ${other}.sf_kv`);
+    expect(kept.rows).toEqual([{ key: "test-kept" }]);
+  } finally {
+    await Promise.all([elsewhere.end(), own.end()]);
+    await admin.query(`DROP SCHEMA IF EXISTS ${other} CASCADE`);
   }
 });
 
