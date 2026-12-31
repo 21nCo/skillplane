@@ -347,37 +347,55 @@ export async function migrateDatabase(
           continue;
         }
         const startedAt = performance.now();
-        // 0044 was published before accounting for regional databases whose
-        // physical-ownership pass had already dropped this control table.
-        // Preserve the immutable migration hash, but ledger its intended no-op
-        // instead of executing the now-inapplicable DELETE.
-        const skipMissingRegionalControlSeed =
-          role === "regional" &&
+        // 0044 removes a seed from a fresh regional cell. A combined database
+        // owns the real counter, even when it is still zero. A regional retry
+        // may have already pruned the whole control table.
+        const skipRegionalControlSeed =
           migration.id === "0044_regional_remove_control_seed.sql" &&
-          (
+          (role === "combined" || (
             await client.query<{ relation: string | null }>(
               "SELECT to_regclass('public.public_stats_counters')::text AS relation",
             )
-          ).rows[0]?.relation === null;
-        if (!skipMissingRegionalControlSeed) {
+          ).rows[0]?.relation === null);
+        let appliedAt: string | null = null;
+        if (!skipRegionalControlSeed) {
           const listener = ({ message = "" }: { message?: string | undefined }) => {
             onNotice({ migration: migration.id, role, message });
           };
           client.on("notice", listener);
           try {
-            await client.query(migration.sql);
+            if (migration.id === "0059_control_atomic_kv.sql") {
+              // Every statement in this simple-query message uses the same
+              // statement_timestamp(), including the rate-limit backfill.
+              // pg answers a message of several statements with one result each.
+              const results: unknown = await client.query(
+                `SELECT statement_timestamp()::text AS backfill_at;
+${migration.sql}`,
+              );
+              const [first] = (Array.isArray(results) ? results : []) as readonly {
+                rows: readonly { backfill_at?: unknown }[];
+              }[];
+              const backfillAt = first?.rows[0]?.backfill_at;
+              if (typeof backfillAt !== "string") {
+                throw new Error("ATOMIC_RATE_LIMIT_BACKFILL_TIME_MISSING");
+              }
+              appliedAt = backfillAt;
+            } else {
+              await client.query(migration.sql);
+            }
           } finally {
             client.off("notice", listener);
           }
         }
         await client.query(
           `INSERT INTO skillplane_schema_migrations
-             (id, sha256, execution_ms)
-           VALUES ($1, $2, $3)`,
+             (id, sha256, execution_ms, applied_at)
+           VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))`,
           [
             migration.id,
             migration.sha256,
             Math.max(0, Math.round(performance.now() - startedAt)),
+            appliedAt,
           ],
         );
         applied.push(migration.id);

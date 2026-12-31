@@ -20,6 +20,7 @@ import {
   sha256,
   writeJsonAtomic,
 } from "./lib/production-deployment.mjs";
+import { extensionsNotBackedUp } from "./production-backup.mjs";
 
 function protectedDumpPath(manifestPath, explicit) {
   if (explicit) return resolve(explicit);
@@ -231,6 +232,14 @@ export async function restoreProductionBackup(
   if (!/^postgres:(?:15|16|17|18)-alpine$/u.test(postgresClientImage ?? "")) {
     throw new Error("The backup manifest has an invalid Postgres client image");
   }
+  // Older backups have no such entry: they left nothing out.
+  const excludedExtensions = manifest.dump.excludedExtensions ?? [];
+  if (
+    !Array.isArray(excludedExtensions) ||
+    excludedExtensions.some((name) => !extensionsNotBackedUp.includes(name))
+  ) {
+    throw new Error("The production backup leaves out an unknown extension");
+  }
   const database =
     options.database ??
     parseDirectPostgresUrl(
@@ -308,6 +317,7 @@ export async function restoreProductionBackup(
     forwardAppliedMigrationCount: upgraded.applied?.length ?? 0,
     bundleReferenceCount: inventory.bundleReferenceCount,
     bundleReferenceDigest: inventory.bundleReferenceDigest,
+    excludedExtensions,
     schemaVerified: true,
     forwardMigrationVerified: true,
     encryptedArchiveVerified: true,

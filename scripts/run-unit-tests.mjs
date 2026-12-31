@@ -25,6 +25,7 @@ const localRuntimeTests = spawnSync(
     "scripts/development-topology-deployment.test.mjs",
     "scripts/deploy-topology.test.mjs",
     "scripts/production-deployment.test.mjs",
+    "scripts/production-backup.test.mjs",
     "scripts/verify-email-production.test.mjs",
     "scripts/migrate-production-origin.test.mjs",
     "scripts/migrate-topology-databases.test.mjs",

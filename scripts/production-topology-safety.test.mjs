@@ -42,14 +42,21 @@ const backups = {
   },
 };
 
-function state(overrides = {}) {
+function databaseUrl(name) {
+  const url = new URL(`postgresql://${name}.db.example/skillplane`);
+  url.username = "test-user";
+  url.password = "test-password";
+  return url.href;
+}
+
+function state(overrides = {}, bucketNames = buckets) {
   return {
     ...createTopologyMigrationSafetyState({
       createdAt: "2026-08-30T11:30:00.000Z",
       sourceRevision,
       manifest,
       databases,
-      buckets,
+      buckets: bucketNames,
       backups,
       control: { role: "control" },
       cells: {
@@ -80,8 +87,6 @@ describe("production topology safety evidence", () => {
   });
 
   it("refuses an address that the driver would not connect to", () => {
-    const url = (name) =>
-      `postgresql://skillplane:test-password@${name}.db.example/skillplane`;
     const read = (control, cell) =>
       productionTopologyDatabases(
         { cells: [{ regionId: "in-south" }] },
@@ -91,18 +96,18 @@ describe("production topology safety evidence", () => {
           cells: { "in-south": cell },
         },
       );
-    const databaseFingerprint = parseDirectPostgresUrl(url("control")).fingerprint;
+    const databaseFingerprint = parseDirectPostgresUrl(databaseUrl("control")).fingerprint;
     assert.equal(
-      read(url("control"), url("cell")).control.fingerprint,
+      read(databaseUrl("control"), databaseUrl("cell")).control.fingerprint,
       databaseFingerprint,
     );
     for (const parameter of ["host=other.example", "port=6543"]) {
       assert.throws(
-        () => read(url("control"), `${url("cell")}?${parameter}`),
+        () => read(databaseUrl("control"), `${databaseUrl("cell")}?${parameter}`),
         /SKILLPLANE_CELL_IN_SOUTH_DATABASE_URL connects somewhere other/u,
       );
       assert.throws(
-        () => read(`${url("control")}?${parameter}`, url("cell")),
+        () => read(`${databaseUrl("control")}?${parameter}`, databaseUrl("cell")),
         /SKILLPLANE_CONTROL_DATABASE_URL connects somewhere other/u,
       );
     }
@@ -115,7 +120,7 @@ describe("production topology safety evidence", () => {
           { cells: [] },
           {
             controlDatabaseUrl:
-              "postgresql://skillplane:test-password@control.db.example/skillplane?application_name=x%00database%00other",
+              `${databaseUrl("control")}?application_name=x%00database%00other`,
             productionDatabase: { fingerprint: "unused" },
           },
         ),
@@ -229,4 +234,22 @@ it("rejects changed public, regional, or account bucket identities and old evide
       }),
     /resource set/,
   );
+});
+
+it("binds comparison to the legacy bucket recorded for the move", () => {
+  const moveBuckets = { ...buckets, legacy: "test-legacy-bundles" };
+  const record = state({}, moveBuckets);
+  const input = { state: record, manifest, databases, backups, sourceRevision, now };
+  assert.equal(record.bucketIdentities.legacy, moveBuckets.legacy);
+  assert.equal(assertRecentTopologyMigrationState({ ...input, buckets: moveBuckets }), record);
+  assert.equal(assertRecentTopologyMigrationState({ ...input, buckets }), record);
+  assert.throws(
+    () => assertRecentTopologyMigrationState({ ...input, buckets: { ...moveBuckets, legacy: "other-legacy-bundles" } }),
+    /resource set/u,
+  );
+  assert.throws(
+    () => assertRecentTopologyMigrationState({ ...input, state: state(), buckets: moveBuckets }),
+    /resource set/u,
+  );
+  assert.throws(() => state({}, { ...buckets, legacy: buckets.public }), /resource set/u);
 });

@@ -222,12 +222,37 @@ kept tables.
 
 ### Step 2: compare, then remove the old tables
 
-Compare the databases from before and after the move with the independent
-comparison, which lives outside this repository. After it has passed, a person
-removes the old tables. No workflow runs this command:
+Pause application and background writes before taking the comparison snapshot.
+Keep writes paused through the move and comparison. Use the same clean
+revision and database configuration for all three commands. Create an
+owner-only directory outside the checkout for each run, then capture the
+before snapshot:
 
 ```bash
-pnpm db:remove-old-tables:topology --comparison /path/to/comparison.json
+mkdir -m 700 /path/to/cutover-check
+pnpm db:compare:topology before --output /path/to/cutover-check/before.json \
+  --key /path/to/cutover-check/key
+pnpm db:migrate:topology
+pnpm db:compare:topology compare --before /path/to/cutover-check/before.json \
+  --key /path/to/cutover-check/key --run RUN_FROM_BEFORE_COMMAND \
+  --output /path/to/cutover-check/comparison.json
+```
+
+The before file holds keyed row fingerprints, counts, and schema information.
+Keep the key file private and provide the run identifier printed by the before
+command. Both commands read the databases without writing to them. The
+comparison checks the regional copies, the control records, and the checksum
+and size of each version's regional bundle and each public bundle published
+by the move. It ties each workspace's journal checks to the copied rows and
+files. It accepts a single built-in retry with a complete rollback record.
+If a resumed move leaves attempts the comparison cannot account for, start a
+fresh run from the verified state before the move.
+
+After the comparison passes, a person removes the old tables. No workflow
+runs this command:
+
+```bash
+pnpm db:remove-old-tables:topology --comparison /path/to/cutover-check/comparison.json
 ```
 
 It uses the same database variables as the move. The file is the result of the
@@ -251,13 +276,8 @@ comparison:
 }
 ```
 
-Take `sourceCommit`, `cutover`, and `databaseFingerprints` from the `cutover`
-entry of the safety record, `.data/production/topology-migration.json`. That
-entry always describes the move. The `applicationCommit` and
-`databaseFingerprints` beside it describe the release that wrote the record, so
-they differ after a later release or a new cell. Times are UTC with
-milliseconds, exactly as shown. Write each field once and the numbers as `1`
-and `0`.
+The comparison command binds the result to the completed cutover and writes
+the result file only after every check passes.
 
 The command removes nothing when the file is missing, has an unknown, missing,
 or repeated field, reports a difference, or names another commit, cutover, or
