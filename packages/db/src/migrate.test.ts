@@ -80,6 +80,7 @@ describe("migration chain", () => {
       "0066_regional_outdated_reviews.sql",
       "0067_regional_review_notices.sql",
       "0068_control_kept_topology_tables.sql",
+      "0069_control_kv_expiry_index.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -111,6 +112,7 @@ describe("migration chain", () => {
       "0063_control_oauth_cutover.sql",
       "0065_control_policy_scope.sql",
       "0068_control_kept_topology_tables.sql",
+      "0069_control_kv_expiry_index.sql",
     ]) {
       expect(migrations.find((migration) => migration.id === id)?.roles).toEqual([
         "combined",

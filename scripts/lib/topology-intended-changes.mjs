@@ -248,6 +248,10 @@ export const topologyMigrationAudit = {
     "ad19d62936412cea17ac882772bf2f4e78f23d5ced588d78ec0cbc92e7a2bcba",
     "topology_cutover_state",
   ],
+  "0069_control_kv_expiry_index.sql": [
+    "8a7b023e62c1dd073d7bbc34b9a6135915e2058811574866abeb7aa61ea7ae0b",
+    "sf_kv",
+  ],
 };
 
 // Full column sets of tables created by the audited migrations. The move

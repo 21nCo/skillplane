@@ -18,6 +18,8 @@ const migrationsDirectory = resolve(packageRoot, "migrations");
 const migrationPattern = /^\d{4}_[a-z0-9_]+\.sql$/;
 const migrationRolesPattern =
   /^-- skillplane:roles=(combined|control|regional)(?:,(combined|control|regional))*$/mu;
+const concurrentBuildPattern = /^-- skillplane:build-concurrently$/mu;
+const createIndexPattern = /^CREATE INDEX ([a-z0-9_]+)\s+ON ([a-z0-9_]+)\b/mu;
 
 // 0043 was shipped with immediate validation before its NOT VALID repair.
 // Both versions install the same constraints; the reconciliation pass below
@@ -49,6 +51,14 @@ export interface Migration {
   readonly sha256: string;
   readonly sql: string;
   readonly roles: readonly MigrationRole[];
+  /** Set when an index on a live table must be built without blocking writes. */
+  readonly concurrentIndex?: ConcurrentIndex;
+}
+
+export interface ConcurrentIndex {
+  readonly name: string;
+  readonly table: string;
+  readonly sql: string;
 }
 
 export interface MigrationResult {
@@ -81,6 +91,17 @@ function quoteIdentifier(value: string): string {
   return `"${value.replaceAll('"', '""')}"`;
 }
 
+function readConcurrentIndex(id: string, sql: string): ConcurrentIndex | undefined {
+  if (!concurrentBuildPattern.test(sql)) return undefined;
+  const [, name, table] = createIndexPattern.exec(sql) ?? [];
+  if (!name || !table) throw new Error(`CONCURRENT_INDEX_STATEMENT_MISSING:${id}`);
+  return {
+    name,
+    table,
+    sql: sql.replace(/^CREATE INDEX /mu, "CREATE INDEX CONCURRENTLY "),
+  };
+}
+
 export async function loadMigrations(
   directory = migrationsDirectory,
 ): Promise<readonly Migration[]> {
@@ -99,14 +120,81 @@ export async function loadMigrations(
             .slice("-- skillplane:roles=".length)
             .split(",") as MigrationRole[])
         : (["combined", "control", "regional"] satisfies MigrationRole[]);
+      const concurrentIndex = readConcurrentIndex(id, sql);
       return {
         id,
         sha256: createHash("sha256").update(sql).digest("hex"),
         sql,
         roles,
+        ...(concurrentIndex ? { concurrentIndex } : {}),
       };
     }),
   );
+}
+
+// A concurrent index build waits for every older snapshot, and a statement that
+// waits for this lock holds one. Waiting in turns shorter than the server's
+// one-second deadlock check lets the build of the current holder go on.
+async function acquireMigrationLock(client: PoolClient): Promise<void> {
+  for (;;) {
+    await client.query("BEGIN");
+    try {
+      await client.query("SET LOCAL lock_timeout = '500ms'");
+      // The session keeps this lock after the transaction ends.
+      await client.query("SELECT pg_advisory_lock(hashtext($1))", [
+        SCHEMA_MIGRATION_LOCK,
+      ]);
+      await client.query("COMMIT");
+      return;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      if ((error as { code?: unknown }).code !== "55P03") throw error;
+    }
+  }
+}
+
+async function concurrentIndexState(
+  client: PoolClient,
+  { name, table }: ConcurrentIndex,
+): Promise<"missing" | "invalid" | "valid"> {
+  const { rows } = await client.query<{ usable: boolean; on_table: boolean }>(
+    `SELECT indisvalid AND indisready AS usable,
+            indrelid = to_regclass($2) AS on_table
+       FROM pg_index
+      WHERE indexrelid = to_regclass($1)`,
+    [`public.${quoteIdentifier(name)}`, `public.${quoteIdentifier(table)}`],
+  );
+  const [index] = rows;
+  if (!index) return "missing";
+  if (!index.on_table) throw new Error(`CONCURRENT_INDEX_NAME_TAKEN:${name}`);
+  return index.usable ? "valid" : "invalid";
+}
+
+// Builds the index outside a transaction, so writes to the table go on. An
+// interrupted build leaves an invalid index, which the next run replaces.
+// Returns false when the table does not exist yet: the migration that creates it
+// is pending too, and the index is then made with it in the transaction.
+async function buildIndexConcurrently(
+  client: PoolClient,
+  index: ConcurrentIndex,
+): Promise<boolean> {
+  const present = await client.query<{ relation: string | null }>(
+    "SELECT to_regclass($1)::text AS relation",
+    [`public.${quoteIdentifier(index.table)}`],
+  );
+  if (!present.rows[0]?.relation) return false;
+  const state = await concurrentIndexState(client, index);
+  if (state === "valid") return true;
+  if (state === "invalid") {
+    await client.query(
+      `DROP INDEX CONCURRENTLY public.${quoteIdentifier(index.name)}`,
+    );
+  }
+  await client.query(index.sql);
+  if ((await concurrentIndexState(client, index)) !== "valid") {
+    throw new Error(`CONCURRENT_INDEX_INVALID:${index.name}`);
+  }
+  return true;
 }
 
 async function ensureLedger(client: PoolClient): Promise<void> {
@@ -266,9 +354,7 @@ export async function migrateDatabase(
         [initialWorkspaceRegion],
       );
     }
-    await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-      SCHEMA_MIGRATION_LOCK,
-    ]);
+    await acquireMigrationLock(client);
     // Regional migrations would change the old tables that the move kept, and
     // the regional role would drop the control tables beside them.
     if (
@@ -302,6 +388,17 @@ export async function migrateDatabase(
       "SELECT id, sha256 FROM skillplane_schema_migrations ORDER BY id",
     );
     const known = new Map(ledger.rows.map((row) => [row.id, row.sha256]));
+
+    // Under the same lock, but outside the transaction below, which records the
+    // migration only after its index is valid.
+    const indexBuildMs = new Map<string, number>();
+    for (const { id, concurrentIndex } of migrations) {
+      if (!concurrentIndex || known.has(id)) continue;
+      const startedAt = performance.now();
+      if (await buildIndexConcurrently(client, concurrentIndex)) {
+        indexBuildMs.set(id, performance.now() - startedAt);
+      }
+    }
 
     // Backfills must observe writers that commit while a migration waits for a
     // table lock, even when the connection's default isolation is stricter.
@@ -346,7 +443,8 @@ export async function migrateDatabase(
           alreadyApplied.push(migration.id);
           continue;
         }
-        const startedAt = performance.now();
+        const indexMs = indexBuildMs.get(migration.id);
+        const startedAt = performance.now() - (indexMs ?? 0);
         // 0044 removes a seed from a fresh regional cell. A combined database
         // owns the real counter, even when it is still zero. A regional retry
         // may have already pruned the whole control table.
@@ -358,7 +456,7 @@ export async function migrateDatabase(
             )
           ).rows[0]?.relation === null);
         let appliedAt: string | null = null;
-        if (!skipRegionalControlSeed) {
+        if (!skipRegionalControlSeed && indexMs === undefined) {
           const listener = ({ message = "" }: { message?: string | undefined }) => {
             onNotice({ migration: migration.id, role, message });
           };

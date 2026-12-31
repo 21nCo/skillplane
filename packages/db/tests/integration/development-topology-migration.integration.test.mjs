@@ -60,6 +60,7 @@ const controlRewound = [
   "0063_control_oauth_cutover.sql",
   "0065_control_policy_scope.sql",
   "0068_control_kept_topology_tables.sql",
+  "0069_control_kv_expiry_index.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -192,7 +193,8 @@ async function rewind() {
                     '0059_control_atomic_kv.sql',
                     '0062_control_oauth_provider.sql',
                     '0063_control_oauth_cutover.sql',
-                    '0068_control_kept_topology_tables.sql');
+                    '0068_control_kept_topology_tables.sql',
+                    '0069_control_kv_expiry_index.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(
