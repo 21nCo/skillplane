@@ -286,11 +286,12 @@ async function waitForConnectionsToClose(admin: Pool, databaseName: string) {
 it("backfills the last legacy charge committed while a repeatable-read connection waits for the lock", async ({ onTestFinished }) => {
   const testUrl = new URL(await resolveTestDatabaseUrl());
   testUrl.pathname = "/postgres";
-  const admin = new Pool({
+  const adminConfig = {
     connectionString: testUrl.toString(),
     max: 1,
     connectionTimeoutMillis: connectionDrainTimeoutMs,
-  });
+  };
+  const admin = new Pool(adminConfig);
   const databaseName = `rate_limit_${randomUUID().replaceAll("-", "")}_test`;
   testUrl.pathname = `/${databaseName}`;
   const connectionString = testUrl.toString();
@@ -298,18 +299,32 @@ it("backfills the last legacy charge committed while a repeatable-read connectio
   let writer: PoolClient | undefined;
   let migration: ReturnType<typeof migrateDatabase> | null = null;
   onTestFinished(async () => {
-    if (writer) {
-      await writer.query("ROLLBACK");
-      writer.release();
-    }
-    await migration?.catch(() => undefined);
-    await pool.end();
-
     const cleanupErrors: unknown[] = [];
     const recordCleanupError = (error: unknown) => {
       cleanupErrors.push(error);
     };
-    await waitForConnectionsToClose(admin, databaseName).catch(recordCleanupError);
+    const cleanupWriter = writer;
+    writer = undefined;
+    if (cleanupWriter) {
+      await cleanupWriter.query("ROLLBACK").catch(recordCleanupError);
+      try {
+        cleanupWriter.release();
+      } catch (error) {
+        recordCleanupError(error);
+      }
+    }
+    await migration?.catch(() => undefined);
+    await pool.end().catch(recordCleanupError);
+
+    const poller = new Pool(adminConfig);
+    await waitForConnectionsToClose(poller, databaseName).catch(recordCleanupError);
+    const closeTimer = new AbortController();
+    await Promise.race([
+      poller.end(),
+      delay(connectionDrainTimeoutMs, undefined, { signal: closeTimer.signal }).then(() => {
+        throw new Error(`Could not close the polling pool for "${databaseName}" within 2 seconds`);
+      }),
+    ]).catch(recordCleanupError).finally(() => closeTimer.abort());
     await admin
       .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
       .catch(recordCleanupError);
@@ -321,7 +336,8 @@ it("backfills the last legacy charge committed while a repeatable-read connectio
   });
 
   await admin.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
-  await migrateDatabase(connectionString);
+  migration = migrateDatabase(connectionString);
+  await migration;
   await pool.query(`
     DROP TRIGGER api_rate_limits_atomic_bridge ON api_rate_limits;
     DROP FUNCTION skillplane_bridge_legacy_rate_limit();
@@ -363,9 +379,14 @@ it("backfills the last legacy charge committed while a repeatable-read connectio
     if (!waiting) await delay(20);
   }
   expect(waiting).toBe(true);
-  await writer.query("COMMIT");
-  writer.release();
+  const committingWriter = writer;
   writer = undefined;
+  if (!committingWriter) throw new Error("Writer was already taken by cleanup");
+  try {
+    await committingWriter.query("COMMIT");
+  } finally {
+    committingWriter.release();
+  }
   await migration;
   expect(await createAtomicPostgresRateLimiter(pool, 5, 900)(key, now)).toMatchObject(
     { allowed: false, remaining: 0 },
