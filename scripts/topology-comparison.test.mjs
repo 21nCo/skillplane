@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { loadMigrations } from "../packages/db/dist/src/migrate.js";
 import {
   assertComparisonMatchesMove,
+  comparisonFingerprint,
   parseTopologyComparison,
+  readTopologyBefore,
+  writeTopologyBefore,
 } from "./lib/topology-comparison.mjs";
+import { assertAuditedMigrations, assertWorkspaceMigrationRuns } from "./lib/topology-intended-changes.mjs";
 
 const digest = (character) => character.repeat(64);
 const comparison = {
@@ -108,4 +117,71 @@ it("binds the comparison to the recorded databases, also after a cell was added"
       }),
     /TOPOLOGY_MOVE_DATABASES_CHANGED/u,
   );
+});
+
+it("audits all release migrations and refuses an unlisted migration", async () => {
+  const migrations = await loadMigrations();
+  assert.doesNotThrow(() => assertAuditedMigrations(migrations));
+  assert.throws(() => assertAuditedMigrations([...migrations, {
+    id: "0069_test_added_table.sql", sql: "CREATE TABLE test_added (id text)",
+    sha256: digest("0"), roles: ["control"],
+  }]), /MIGRATIONS_NOT_AUDITED/u);
+});
+
+it("authenticates complete private state for the requested run and version", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "skillplane-comparison-test-"));
+  const state = join(directory, "before");
+  const key = join(directory, "key");
+  try {
+    const run = await writeTopologyBefore(state, key, async () => ({ rowCount: 3 }));
+    const contents = await readFile(state, "utf8");
+    assert.equal((await stat(state)).mode & 0o777, 0o600);
+    assert.equal((await stat(key)).mode & 0o777, 0o600);
+    assert.deepEqual((await readTopologyBefore(state, key, run)).data, { rowCount: 3 });
+    await assert.rejects(readTopologyBefore(state, key, randomUUID()), /other-run/u);
+    const wrongKey = join(directory, "other-key");
+    await writeFile(wrongKey, digest("0"), { mode: 0o600 });
+    await assert.rejects(readTopologyBefore(state, wrongKey, run), /before-file/u);
+    const decoded = JSON.parse(JSON.parse(contents).payload);
+    const payload = JSON.stringify({ ...decoded, schemaVersion: decoded.schemaVersion + 1 });
+    const mac = comparisonFingerprint(Buffer.from(await readFile(key, "utf8"), "hex"), "before-file", payload);
+    await writeFile(state, JSON.stringify({ mac, payload }));
+    await assert.rejects(readTopologyBefore(state, key, run), /before-version/u);
+    await writeFile(state, contents.slice(0, -10));
+    await assert.rejects(readTopologyBefore(state, key, run), /before-file/u);
+    await writeFile(state, contents.replace("rowCount", "rowOther"));
+    await assert.rejects(readTopologyBefore(state, key, run), /before-file/u);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+const workspace = { workspace_id: "test-workspace", region_id: "test-cell", epoch: "7" };
+const journal = {
+  workspace_id: workspace.workspace_id,
+  source_region_id: "legacy",
+  target_region_id: workspace.region_id,
+  started_at: "2026-01-01T00:00:00Z",
+  completed_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+const drill = {
+  ...journal, id: `rollback-drill:${randomUUID()}`, status: "rolled_back", phase: "rollback-drill",
+  source_epoch: "1", final_epoch: "4", recovery_fence: "4", evidence: { rollbackTested: true },
+};
+const completed = {
+  ...journal, id: `workspace-migration:${randomUUID()}`, status: "completed", phase: "complete",
+  source_epoch: "4", final_epoch: "7", recovery_fence: "4",
+};
+const compareJournal = (rows) => assertWorkspaceMigrationRuns(rows, [workspace], () => true, () => true);
+it("checks exactly the completed move and rollback drill per workspace", () => {
+  assert.doesNotThrow(() => compareJournal([drill, completed]));
+  for (const [rows, reason] of [
+    [[drill, completed, { ...journal, phase: "fence", status: "running" }], "extra migration attempt"],
+    [[drill], "one completed run"],
+    [[drill, completed, { ...completed, id: `workspace-migration:${randomUUID()}` }], "one completed run"],
+    [[completed], "one rollback drill"],
+  ]) {
+    assert.throws(() => compareJournal(rows), new RegExp(`Cannot be checked .*workspace_migration_runs.*${reason}`, "u"));
+  }
 });
