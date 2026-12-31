@@ -58,11 +58,11 @@ catalogs:
       specifier: 1.62.0
       version: 1.62.0
     '@superfunctions/db':
-      specifier: 0.4.0
-      version: 0.4.0
+      specifier: 0.6.0
+      version: 0.6.0
     '@superfunctions/middleware':
-      specifier: 0.4.0
-      version: 0.4.0
+      specifier: 0.4.1
+      version: 0.4.1
     '@sveltejs/adapter-cloudflare':
       specifier: 7.2.9
       version: 7.2.9
@@ -543,6 +543,9 @@ importers:
       '@skillplane/observability':
         specifier: workspace:*
         version: link:../observability
+      '@superfunctions/db':
+        specifier: 'catalog:'
+        version: 0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       authfn:
         specifier: 0.13.1
         version: 0.13.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
@@ -589,7 +592,7 @@ importers:
         version: 0.5.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+        version: 0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -623,7 +626,7 @@ importers:
         version: link:../observability
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+        version: 0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       authfn:
         specifier: 0.13.1
         version: 0.13.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
@@ -669,10 +672,10 @@ importers:
         version: link:../domain
       '@superfunctions/db':
         specifier: 'catalog:'
-        version: 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+        version: 0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
       '@superfunctions/middleware':
         specifier: 'catalog:'
-        version: 0.4.0(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))
+        version: 0.4.1(@superfunctions/db@0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))
       authfn:
         specifier: 0.13.1
         version: 0.13.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
@@ -3531,8 +3534,8 @@ packages:
       vitest:
         optional: true
 
-  '@superfunctions/db@0.4.0':
-    resolution: {integrity: sha512-SMzcsI2DNcuJr5w5x3HD2N7xOrkPeO5XofQ2cLfvu8FG4e7gBKWtrc+eaNDpcn/FIfwuVp9tze089/iXeLRqPw==}
+  '@superfunctions/db@0.6.0':
+    resolution: {integrity: sha512-0p0GCCGGipDom9keRMYrL/Phd8KJe3r0RzU1HT6bmRR2dkRqb3N9pw5XbkUn7AEduH86I8MDnIFyz4pKd6dBPw==}
     peerDependencies:
       '@prisma/client': '>=6.0.0'
       drizzle-orm: '>=0.35.0'
@@ -3561,10 +3564,10 @@ packages:
   '@superfunctions/http@0.3.1':
     resolution: {integrity: sha512-fl1xu3RlbnQ8NAVW/jJURQmrG41vjzzGd2CMqJI+cwNqAlgZn7JhfW2YmdFixmrnWey/B6nfF3HxThwFnraa+Q==}
 
-  '@superfunctions/middleware@0.4.0':
-    resolution: {integrity: sha512-Ro/ZR/eOF7VK9BagwzJUz044jZCK23FBweTFVRhhYgKVqGOqNjKu3JASUAI/94jxDFp26sHSdBSwl9dejSj3iw==}
+  '@superfunctions/middleware@0.4.1':
+    resolution: {integrity: sha512-OZ7c9q1KJFGCVNfqkRAkdSMsLAMKQaZHulS+2Edo/bCeinif9tDwk/is979+HB1vw0ihoYQ/dNOCi0Xa9PXvFg==}
     peerDependencies:
-      '@superfunctions/db': ^0.2.0 || ^0.3.0 || ^0.4.0
+      '@superfunctions/db': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0
     peerDependenciesMeta:
       '@superfunctions/db':
         optional: true
@@ -9724,7 +9727,7 @@ snapshots:
     optionalDependencies:
       vitest: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))
 
-  '@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
+  '@superfunctions/db@0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))':
     dependencies:
       '@aws-sdk/client-dynamodb': 3.984.0
       '@aws-sdk/lib-dynamodb': 3.1120.0(@aws-sdk/client-dynamodb@3.984.0)
@@ -9749,11 +9752,11 @@ snapshots:
     dependencies:
       '@superfunctions/observability': 0.0.3
 
-  '@superfunctions/middleware@0.4.0(@superfunctions/db@0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))':
+  '@superfunctions/middleware@0.4.1(@superfunctions/db@0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0))))':
     dependencies:
       '@superfunctions/observability': 0.0.4
     optionalDependencies:
-      '@superfunctions/db': 0.4.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
+      '@superfunctions/db': 0.6.0(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.10(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.1)(yaml@2.9.0)))
 
   '@superfunctions/oauth-core@0.1.1(drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260722.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.22.0))':
     dependencies:

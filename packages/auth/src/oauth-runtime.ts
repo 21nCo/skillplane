@@ -1,5 +1,6 @@
 import type { OAuthStore } from "@authfn/oauth-provider";
 import type { DatabaseClient } from "@skillplane/db";
+import type { BoundPostgres } from "@superfunctions/db/adapters/drizzle";
 import { createHmac } from "node:crypto";
 import type { Pool } from "pg";
 
@@ -45,6 +46,9 @@ export interface SkillplaneOAuthConfig {
   /** Accepts `http://localhost` redirect URIs in metadata documents; on unless `false`. */
   readonly allowDocumentLocalhostRedirects?: boolean;
 }
+
+/** Runs one statement, on the pool or in an open transaction. */
+export type OAuthQueryable = Pick<BoundPostgres, "query">;
 
 export interface OAuthRuntime {
   readonly pool: Pool;
