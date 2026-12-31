@@ -242,10 +242,10 @@ The before file holds keyed row fingerprints, counts, and schema information.
 Keep the key file private and provide the run identifier printed by the before
 command. Both commands read the databases without writing to them. The
 comparison checks the regional copies, the control records, and the checksum
-and size of each version's bundle. An interrupted move that was resumed cannot
-be checked against the original snapshot because the expected number of
-attempt rows is unknown. Start a fresh comparison run from the verified state
-before the move.
+and size of each version's regional bundle and each public bundle published
+by the move. It ties each workspace's journal checks to the copied rows and
+files. If a resumed move leaves additional attempts in the journal, start a
+fresh comparison run from the verified state before the move.
 
 After the comparison passes, a person removes the old tables. No workflow
 runs this command:

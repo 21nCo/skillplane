@@ -29,15 +29,23 @@ export function assertRateLimitBackfill(windows, actual, startUs, endUs) {
   const split = windows.length - actual.length;
   const omitted = windows[split - 1];
   const copied = windows[split];
-  if (split < 0 || BigInt(startUs) > BigInt(endUs) ||
-      (omitted && BigInt(omitted.expiresUs) > BigInt(endUs)) ||
-      (copied && BigInt(copied.expiresUs) <= BigInt(startUs)) ||
-      (omitted && copied && omitted.expiresUs === copied.expiresUs)) {
+  if (
+    split < 0 ||
+    BigInt(startUs) > BigInt(endUs) ||
+    (omitted && BigInt(omitted.expiresUs) > BigInt(endUs)) ||
+    (copied && BigInt(copied.expiresUs) <= BigInt(startUs)) ||
+    (omitted && copied && omitted.expiresUs === copied.expiresUs)
+  ) {
     throw new Error("TOPOLOGY_COMPARISON_DIFFERENCE:sf_kv.expires_at");
   }
-  const expected = windows.slice(split).map((row) => row.fingerprint).sort();
+  const expected = windows
+    .slice(split)
+    .map((row) => row.fingerprint)
+    .sort();
   if ([...actual].sort().some((row, index) => row !== expected[index])) {
-    throw new Error("TOPOLOGY_COMPARISON_DIFFERENCE:sf_kv.key,value,expires_at,cas_applied");
+    throw new Error(
+      "TOPOLOGY_COMPARISON_DIFFERENCE:sf_kv.key,value,expires_at,cas_applied",
+    );
   }
 }
 
@@ -245,54 +253,87 @@ export const topologyMigrationAudit = {
 // Full column sets of tables created by the audited migrations. The move
 // carries the pre-existing column sets and verifies the additions separately.
 export const addedTableColumns = {
-  authfn_identity_placements: "epoch identity_key moving_to_region_id previous_region_id region_id state updated_at",
+  authfn_identity_placements:
+    "epoch identity_key moving_to_region_id previous_region_id region_id state updated_at",
   authfn_oauth_provider_clients: "created_at id name redirect_uris",
-  authfn_oauth_provider_codes: "claim_id client_id code_challenge code_hash consumed_at created_at expires_at grant_id id redirect_uri resource scopes user_id",
-  authfn_oauth_provider_consents: "client_id created_at generation id resource scopes user_id",
-  authfn_oauth_provider_device_codes: "claim_id client_id consumed_at created_at decided_at decision decision_claim_id device_code_hash expires_at grant_id id interval poll_claim prune_key resource scopes user_code_hash user_id",
-  authfn_oauth_provider_disconnects: "client_id created_at generation id resource updated_at user_id",
+  authfn_oauth_provider_codes:
+    "claim_id client_id code_challenge code_hash consumed_at created_at expires_at grant_id id redirect_uri resource scopes user_id",
+  authfn_oauth_provider_consents:
+    "client_id created_at generation id resource scopes user_id",
+  authfn_oauth_provider_device_codes:
+    "claim_id client_id consumed_at created_at decided_at decision decision_claim_id device_code_hash expires_at grant_id id interval poll_claim prune_key resource scopes user_code_hash user_id",
+  authfn_oauth_provider_disconnects:
+    "client_id created_at generation id resource updated_at user_id",
   authfn_oauth_provider_document_clients: "claim_id fetched_at id name redirect_uris",
-  authfn_oauth_provider_events: "claim_id client_id committed_at created_at grant_id id kind occurred_at resource token_kind user_id witness_field witness_id witness_model",
-  authfn_oauth_provider_grants: "claim_id client_id created_at id resource revoked_at revoked_reason scopes updated_at user_id",
+  authfn_oauth_provider_events:
+    "claim_id client_id committed_at created_at grant_id id kind occurred_at resource token_kind user_id witness_field witness_id witness_model",
+  authfn_oauth_provider_grants:
+    "claim_id client_id created_at id resource revoked_at revoked_reason scopes updated_at user_id",
   authfn_oauth_provider_registration_events: "created_at id ip_key kind window_id",
-  authfn_oauth_provider_tokens: "claim_id client_id created_at expires_at grant_id id issuing_claim_id kind placement_retired_index_id resource revoked_at rotated_at scopes source_id token_hash user_id",
+  authfn_oauth_provider_tokens:
+    "claim_id client_id created_at expires_at grant_id id issuing_claim_id kind placement_retired_index_id resource revoked_at rotated_at scopes source_id token_hash user_id",
   authfn_region_profiles: "authority created_at domain id region_id updated_at user_id",
-  background_jobs: "attempts completed_at created_at id idempotency_key kind last_error lease_expires_at lease_owner payload run_after state updated_at workspace_id",
-  control_plane_audit_events: "action actor_id actor_type channel event_type id metadata occurred_at outcome request_id resource_id resource_type retention_class user_id workspace_id",
-  control_plane_outbox: "created_at event_type id payload processed_at sequence workspace_id",
+  background_jobs:
+    "attempts completed_at created_at id idempotency_key kind last_error lease_expires_at lease_owner payload run_after state updated_at workspace_id",
+  control_plane_audit_events:
+    "action actor_id actor_type channel event_type id metadata occurred_at outcome request_id resource_id resource_type retention_class user_id workspace_id",
+  control_plane_outbox:
+    "created_at event_type id payload processed_at sequence workspace_id",
   github_installation_states: "consumed_at expires_at nonce workspace_id",
-  github_installations: "account_login account_type bound_by checked_at created_at installation_id removed_at repository_selection suspended_at updated_at workspace_id",
-  oauth_consent_requests: "consumed_at created_at expires_at id params request_hash user_id",
+  github_installations:
+    "account_login account_type bound_by checked_at created_at installation_id removed_at repository_selection suspended_at updated_at workspace_id",
+  oauth_consent_requests:
+    "consumed_at created_at expires_at id params request_hash user_id",
   permission_directory_records: "expires_at indexes key updated_at value",
-  public_skill_projection_heads: "current_version_id projection_sequence skill_id state updated_at workspace_id",
-  public_skill_projections: "digest document object_key projection_sequence published_at search_text semantic_version skill_id skill_slug state unpublished_at updated_at version_id workspace_id workspace_slug",
-  public_skill_version_lifecycle: "deprecated_at reason revoked_at updated_at version_id withdrawn_sequence workspace_id",
+  public_skill_projection_heads:
+    "current_version_id projection_sequence skill_id state updated_at workspace_id",
+  public_skill_projections:
+    "digest document object_key projection_sequence published_at search_text semantic_version skill_id skill_slug state unpublished_at updated_at version_id workspace_id workspace_slug",
+  public_skill_version_lifecycle:
+    "deprecated_at reason revoked_at updated_at version_id withdrawn_sequence workspace_id",
   public_stats_projection_checkpoints: "fencing_epoch sequence updated_at workspace_id",
-  public_stats_projection_events: "applied_at event_id event_type fencing_epoch sequence workspace_id",
-  regional_projection_outbox: "attempts claim_token claimed_at created_at event_type fencing_epoch id last_error payload processed_at sequence workspace_id",
+  public_stats_projection_events:
+    "applied_at event_id event_type fencing_epoch sequence workspace_id",
+  regional_projection_outbox:
+    "attempts claim_token claimed_at created_at event_type fencing_epoch id last_error payload processed_at sequence workspace_id",
   regional_projection_sequences: "last_sequence updated_at workspace_id",
-  regional_workspace_migration_fences: "active_epoch fenced_at source_epoch workspace_id",
+  regional_workspace_migration_fences:
+    "active_epoch fenced_at source_epoch workspace_id",
   resource_routing_directory: "resource_id resource_type state updated_at workspace_id",
   review_notice_deliveries: "batch_id created_at review_id sent_at state workspace_id",
   sf_kv: "cas_applied expires_at key value",
   skill_group_members: "created_at group_id user_id workspace_id",
   skill_group_skills: "created_at group_id skill_id workspace_id",
-  skill_groups: "archived_at created_at creation_hash description id name revision updated_at workspace_id",
-  skill_source_bindings: "base_version_id disconnected_at id last_commit_sha last_digest last_version_id skill_id skill_path source_id status updated_at workspace_id",
-  skill_source_runs: "applied_at applied_revision commit_sha created_at failure_message id plan results source_id source_revision status workspace_id",
-  skill_sources: "archived_at created_at creation_hash github_installation_id id ref ref_policy repository_url revision skill_path sync_expires_at sync_token updated_at workspace_id",
-  skill_verification_claim_results: "evidence explanation namespaced_claim_id originating_version_id run_id status workspace_id",
-  skill_verification_runs: "agent closure_digest commit_sha completed_at environment evidence_manifest_digest executor_actor_id expires_at id model plan repository started_at status verifier_actor_id verifier_actor_type version_id workspace_id",
-  skill_version_compositions: "dependency_closure_digest dependency_lock format_version version_id workspace_id",
-  skill_version_dependencies: "alias child_version_id edge node ordinal parent_version_id root_version_id workspace_id",
-  skill_version_git_provenance: "bundle_digest commit_sha imported_at repository_url run_id skill_path source_id version_id workspace_id",
+  skill_groups:
+    "archived_at created_at creation_hash description id name revision updated_at workspace_id",
+  skill_source_bindings:
+    "base_version_id disconnected_at id last_commit_sha last_digest last_version_id skill_id skill_path source_id status updated_at workspace_id",
+  skill_source_runs:
+    "applied_at applied_revision commit_sha created_at failure_message id plan results source_id source_revision status workspace_id",
+  skill_sources:
+    "archived_at created_at creation_hash github_installation_id id ref ref_policy repository_url revision skill_path sync_expires_at sync_token updated_at workspace_id",
+  skill_verification_claim_results:
+    "evidence explanation namespaced_claim_id originating_version_id run_id status workspace_id",
+  skill_verification_runs:
+    "agent closure_digest commit_sha completed_at environment evidence_manifest_digest executor_actor_id expires_at id model plan repository started_at status verifier_actor_id verifier_actor_type version_id workspace_id",
+  skill_version_compositions:
+    "dependency_closure_digest dependency_lock format_version version_id workspace_id",
+  skill_version_dependencies:
+    "alias child_version_id edge node ordinal parent_version_id root_version_id workspace_id",
+  skill_version_git_provenance:
+    "bundle_digest commit_sha imported_at repository_url run_id skill_path source_id version_id workspace_id",
   skill_version_lifecycle: "deprecated_at reason revoked_at version_id workspace_id",
-  topology_cutover_state: "completed_at database_fingerprints id kept_tables kept_tables_comparison kept_tables_removed_at source_commit started_at state target_region_id updated_at",
-  workspace_migration_runs: "completed_at evidence final_epoch id phase recovery_fence source_epoch source_region_id started_at status target_region_id updated_at workspace_id",
-  workspace_placements: "cache_expires_at created_at destination_ref epoch migration moving_to_region_id previous_region_id region_id state updated_at workspace_id",
-  workspace_publishing_rules: "credential_ids daily_limit max_bump new_skill_policy updated_at updated_by workspace_id",
+  topology_cutover_state:
+    "completed_at database_fingerprints id kept_tables kept_tables_comparison kept_tables_removed_at source_commit started_at state target_region_id updated_at",
+  workspace_migration_runs:
+    "completed_at evidence final_epoch id phase recovery_fence source_epoch source_region_id started_at status target_region_id updated_at workspace_id",
+  workspace_placements:
+    "cache_expires_at created_at destination_ref epoch migration moving_to_region_id previous_region_id region_id state updated_at workspace_id",
+  workspace_publishing_rules:
+    "credential_ids daily_limit max_bump new_skill_policy updated_at updated_by workspace_id",
   workspace_regions: "enabled region_id updated_at",
-  workspace_review_notices: "active_since member_ids recipients updated_at updated_by workspace_id",
+  workspace_review_notices:
+    "active_since member_ids recipients updated_at updated_by workspace_id",
   workspace_routing_nonces: "expires_at nonce",
 };
 
@@ -324,7 +365,9 @@ export function assertAuditedMigrations(migrations) {
       throw new Error("TOPOLOGY_COMPARISON_MIGRATIONS_NOT_AUDITED");
     }
     const declared = new Set(entry[1].split(" "));
-    for (const match of sql.matchAll(/^\s*(?:CREATE TABLE(?: IF NOT EXISTS)?|ALTER TABLE|INSERT INTO|UPDATE|DELETE FROM) ([a-z_]+)\b/gimu)) {
+    for (const match of sql.matchAll(
+      /^\s*(?:CREATE TABLE(?: IF NOT EXISTS)?|ALTER TABLE|INSERT INTO|UPDATE|DELETE FROM) ([a-z_]+)\b/gimu,
+    )) {
       if (!declared.has(match[1])) {
         throw new Error(`TOPOLOGY_COMPARISON_MIGRATION_TABLE_NOT_AUDITED:${match[1]}`);
       }
@@ -333,10 +376,17 @@ export function assertAuditedMigrations(migrations) {
 }
 
 export function cannotCheck(table, reason) {
-  return new Error(`Cannot be checked (${table}): ${reason}. Start a fresh comparison run from the verified state before the move.`);
+  return new Error(
+    `Cannot be checked (${table}): ${reason}. Start a fresh comparison run from the verified state before the move.`,
+  );
 }
 
-export function assertWorkspaceMigrationRuns(runs, placements, timeInMove, afterRollback) {
+export function assertWorkspaceMigrationRuns(
+  runs,
+  placements,
+  timeInMove,
+  afterRollback,
+) {
   const byWorkspace = Map.groupBy(runs, (row) => row.workspace_id);
   const cannot = (reason) => cannotCheck("workspace_migration_runs", reason);
   for (const placement of placements) {
@@ -344,29 +394,44 @@ export function assertWorkspaceMigrationRuns(runs, placements, timeInMove, after
     byWorkspace.delete(placement.workspace_id);
     const drills = rows.filter((row) => row.phase === "rollback-drill");
     const completed = rows.filter((row) => row.phase === "complete");
-    if (rows.some((row) => row.phase !== "complete" && row.phase !== "rollback-drill")) {
+    if (
+      rows.some((row) => row.phase !== "complete" && row.phase !== "rollback-drill")
+    ) {
       throw cannot("an extra migration attempt has no independently checkable history");
     }
     if (completed.length !== 1) throw cannot("expected one completed run");
     if (drills.length !== 1) throw cannot("expected one rollback drill");
     const [drill] = drills;
     const [run] = completed;
-    const timing = (row) => timeInMove(row.started_at) && timeInMove(row.completed_at) &&
-      timeInMove(row.updated_at) && Date.parse(row.started_at) <= Date.parse(row.completed_at);
+    const timing = (row) =>
+      timeInMove(row.started_at) &&
+      timeInMove(row.completed_at) &&
+      row.updated_at === row.completed_at &&
+      Date.parse(row.started_at) <= Date.parse(row.completed_at);
     const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
-    if (!new RegExp(`^rollback-drill:${uuid}$`, "u").test(drill.id) ||
-        !new RegExp(`^workspace-migration:${uuid}$`, "u").test(run.id) ||
-        drill.status !== "rolled_back" || run.status !== "completed" ||
-        drill.source_region_id !== "legacy" || run.source_region_id !== "legacy" ||
-        drill.target_region_id !== placement.region_id || run.target_region_id !== placement.region_id ||
-        drill.recovery_fence !== drill.final_epoch || run.recovery_fence !== run.source_epoch ||
-        drill.final_epoch !== run.source_epoch || run.final_epoch !== placement.epoch ||
-        BigInt(drill.source_epoch) + 3n > BigInt(run.source_epoch) ||
-        BigInt(run.source_epoch) + 3n > BigInt(run.final_epoch) ||
-        !timing(drill) || !timing(run) ||
-        Date.parse(drill.completed_at) > Date.parse(run.started_at) ||
-        drill.evidence.rollbackTested !== true || Object.keys(drill.evidence).length !== 1 ||
-        !afterRollback(run, placement, drill)) {
+    if (
+      !new RegExp(`^rollback-drill:${uuid}$`, "u").test(drill.id) ||
+      !new RegExp(`^workspace-migration:${uuid}$`, "u").test(run.id) ||
+      drill.status !== "rolled_back" ||
+      run.status !== "completed" ||
+      drill.source_region_id !== "legacy" ||
+      run.source_region_id !== "legacy" ||
+      drill.target_region_id !== placement.region_id ||
+      run.target_region_id !== placement.region_id ||
+      drill.recovery_fence !== drill.final_epoch ||
+      run.recovery_fence !== run.source_epoch ||
+      drill.final_epoch !== run.source_epoch ||
+      run.final_epoch !== placement.epoch ||
+      BigInt(drill.source_epoch) + 3n !== BigInt(run.source_epoch) ||
+      BigInt(run.source_epoch) + 3n !== BigInt(run.final_epoch) ||
+      !timing(drill) ||
+      !timing(run) ||
+      drill.started_at !== drill.completed_at ||
+      Date.parse(drill.completed_at) > Date.parse(run.started_at) ||
+      drill.evidence?.rollbackTested !== true ||
+      Object.keys(drill.evidence).length !== 1 ||
+      !afterRollback(run, placement, drill)
+    ) {
       throw cannot("the drill or completed run does not match the move evidence");
     }
   }

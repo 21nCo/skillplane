@@ -347,19 +347,17 @@ export async function migrateDatabase(
           continue;
         }
         const startedAt = performance.now();
-        // 0044 was published before accounting for regional databases whose
-        // physical-ownership pass had already dropped this control table.
-        // Preserve the immutable migration hash, but ledger its intended no-op
-        // instead of executing the now-inapplicable DELETE.
-        const skipMissingRegionalControlSeed =
-          role === "regional" &&
+        // 0044 removes a seed from a fresh regional cell. A combined database
+        // owns the real counter, even when it is still zero. A regional retry
+        // may have already pruned the whole control table.
+        const skipRegionalControlSeed =
           migration.id === "0044_regional_remove_control_seed.sql" &&
-          (
+          (role === "combined" || (
             await client.query<{ relation: string | null }>(
               "SELECT to_regclass('public.public_stats_counters')::text AS relation",
             )
-          ).rows[0]?.relation === null;
-        if (!skipMissingRegionalControlSeed) {
+          ).rows[0]?.relation === null);
+        if (!skipRegionalControlSeed) {
           const listener = ({ message = "" }: { message?: string | undefined }) => {
             onNotice({ migration: migration.id, role, message });
           };

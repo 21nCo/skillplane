@@ -631,12 +631,12 @@ const columnKey = (table: string, column: string): string => `${table}.${column}
 
 /** Resolve shared PK/FK chains before choosing any replacement values. */
 function dynamicKeyRoots(
-  tables: readonly DynamicNamespaceTable[],
+  tables: readonly string[],
   columns: ReadonlyMap<string, readonly WritableTableColumn[]>,
   foreignKeys: ReadonlyMap<string, readonly DynamicForeignKeyColumn[]>,
 ): DynamicKeyRoots {
   const nodes = new Map<string, DynamicKeyColumn>();
-  for (const { tableName } of tables) {
+  for (const tableName of tables) {
     for (const column of columns.get(tableName) ?? []) {
       nodes.set(columnKey(tableName, column.column_name), { table: tableName, column });
     }
@@ -670,6 +670,34 @@ function dynamicKeyRoots(
   };
   for (const key of nodes.keys()) resolve(key);
   return roots;
+}
+
+/** Describes the columns that share a replacement key during a namespace move. */
+export async function readDynamicMigrationKeys(
+  client: MigrationSqlQueryable,
+  tables: readonly string[],
+) {
+  const columns = new Map<string, readonly WritableTableColumn[]>();
+  const foreignKeys = new Map<string, readonly DynamicForeignKeyColumn[]>();
+  for (const table of tables) {
+    columns.set(table, await writableTableColumns(client, table));
+    foreignKeys.set(table, await dynamicForeignKeyColumns(client, table));
+  }
+  const roots = dynamicKeyRoots(tables, columns, foreignKeys);
+  return tables.flatMap((tableName) =>
+    (columns.get(tableName) ?? []).flatMap((column) => {
+      const root = roots.get(columnKey(tableName, column.column_name));
+      return root ? [{
+        table: tableName,
+        column: column.column_name,
+        rootTable: root.table,
+        rootColumn: root.column.column_name,
+        increment: required(root.column.sequence_increment),
+        sequence: column.sequence_name ? sequenceIdentifier(column.sequence_name) : null,
+        sequenceIncrement: column.sequence_increment,
+      }] : [];
+    }),
+  );
 }
 
 /** ALTER ... RESTART replaces sequence storage, invalidating other backends' caches. */
@@ -1163,7 +1191,11 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
         const foreignKeys = await dynamicForeignKeyColumns(source, table.tableName);
         foreignKeysByTable.set(table.tableName, foreignKeys);
       }
-      const roots = dynamicKeyRoots(dynamic, columnsByTable, foreignKeysByTable);
+      const roots = dynamicKeyRoots(
+        dynamic.map(({ tableName }) => tableName),
+        columnsByTable,
+        foreignKeysByTable,
+      );
       // Lock every sequence before observing last_value. Table locks alone do
       // not block standalone nextval calls. A no-op ALTER takes the sequence
       // DDL lock without rewinding it; keep it until the copy commits.
