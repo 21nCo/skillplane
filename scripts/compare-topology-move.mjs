@@ -240,7 +240,7 @@ async function checkBundleObjects(
   client,
   objects,
   fingerprint,
-  checkJournal = () => {},
+  checkJournal = () => undefined,
 ) {
   const rows = [];
   const verified = new Map();

@@ -367,14 +367,19 @@ export async function migrateDatabase(
             if (migration.id === "0059_control_atomic_kv.sql") {
               // Every statement in this simple-query message uses the same
               // statement_timestamp(), including the rate-limit backfill.
-              const result = await client.query(
+              // pg answers a message of several statements with one result each.
+              const results: unknown = await client.query(
                 `SELECT statement_timestamp()::text AS backfill_at;
 ${migration.sql}`,
               );
-              if (!Array.isArray(result) || typeof result[0]?.rows[0]?.backfill_at !== "string") {
+              const [first] = (Array.isArray(results) ? results : []) as readonly {
+                rows: readonly { backfill_at?: unknown }[];
+              }[];
+              const backfillAt = first?.rows[0]?.backfill_at;
+              if (typeof backfillAt !== "string") {
                 throw new Error("ATOMIC_RATE_LIMIT_BACKFILL_TIME_MISSING");
               }
-              appliedAt = result[0].rows[0].backfill_at;
+              appliedAt = backfillAt;
             } else {
               await client.query(migration.sql);
             }

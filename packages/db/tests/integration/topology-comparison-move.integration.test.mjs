@@ -62,7 +62,7 @@ async function newDatabase() {
   return { database, pool };
 }
 
-async function applyMigrations(pool, after, through, afterMigration = async () => {}) {
+async function applyMigrations(pool, after, through, afterMigration = () => Promise.resolve()) {
   if (after === "0000") {
     await pool.query(`CREATE TABLE skillplane_schema_migrations (
       id text PRIMARY KEY, sha256 text NOT NULL,
