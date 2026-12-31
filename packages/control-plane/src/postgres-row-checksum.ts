@@ -19,7 +19,7 @@ export async function* readPostgresRows<Row extends Record<string, unknown>>(
   await client.query(`DECLARE ${cursor} NO SCROLL CURSOR FOR ${sql}`, parameters);
   try {
     for (;;) {
-      const { rows } = await client.query<Row>(`FETCH FORWARD ${portionRows} FROM ${cursor}`);
+      const { rows } = await client.query<Row>(`FETCH FORWARD ${String(portionRows)} FROM ${cursor}`);
       yield* rows;
       if (rows.length < portionRows) break;
     }
