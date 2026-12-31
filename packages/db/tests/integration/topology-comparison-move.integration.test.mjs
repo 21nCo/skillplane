@@ -519,6 +519,37 @@ describe("a complete 0019 move", () => {
     }
   });
 
+  it("accepts a journal entry computed by the previous checksum statement", async () => {
+    const { rows: [{ value }] } = await moved.first.query(`
+      SELECT count(*)::text || ':' ||
+             md5(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text)) AS value
+        FROM test_parent t WHERE __ns = 'test-workspace'
+    `);
+    const client = await moved.control.connect();
+    try {
+      const { rows: [run] } = await client.query(
+        "SELECT id, evidence FROM workspace_migration_runs WHERE phase = 'complete'",
+      );
+      const original = JSON.stringify(run.evidence);
+      const check = run.evidence.checks.find(({ name }) => name === "database:v2:test_parent");
+      assert.equal(check.target, value);
+      check.source = value;
+      check.target = value;
+      await client.query("UPDATE workspace_migration_runs SET evidence = $1 WHERE id = $2",
+        [JSON.stringify(run.evidence), run.id]);
+      try {
+        const result = await moved.compare();
+        assert.equal(result.result, "pass");
+        assert.equal(result.differences, 0);
+      } finally {
+        await client.query("UPDATE workspace_migration_runs SET evidence = $1 WHERE id = $2",
+          [original, run.id]);
+      }
+    } finally {
+      client.release();
+    }
+  });
+
   it("compares evidence from a different clock without dropping its time order check", async () => {
     const client = await moved.control.connect();
     try {

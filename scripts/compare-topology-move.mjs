@@ -16,8 +16,15 @@ import {
 import { globalPublishedBundleKey } from "../packages/control-plane/dist/publication.js";
 import { readDynamicMigrationKeys } from "../packages/control-plane/dist/concrete-migration.js";
 import {
+  checksumPortionBytes,
+  checksumPortionRows,
+  readPostgresRows as readSnapshotRows,
+  RowChecksum,
+  rowChecksumBytes,
+  rowImageFetchSize,
+} from "../packages/control-plane/dist/postgres-row-checksum.js";
+import {
   readDatabaseSnapshot,
-  readSnapshotRows,
   readSnapshotColumns,
   quoteSnapshotIdentifier,
 } from "./lib/database-snapshot.mjs";
@@ -143,6 +150,52 @@ async function hashTable(client, table, fingerprint) {
 
 function dynamicNamespace(columns) {
   return columns.includes("__ns") ? "__ns" : "namespace";
+}
+
+export async function checksumWorkspaceRows(
+  client,
+  table,
+  namespace,
+  workspaces,
+  portionRows = checksumPortionRows,
+) {
+  const column = quoted(namespace);
+  const sql = `SELECT t.${column} AS namespace, to_jsonb(t)::text AS value
+                 FROM ${publicTable(table)} t`;
+  // Use the same column ordering for the distinct groups and the streamed rows.
+  // Matching once per group keeps journal lookups off the row read path.
+  const workspaceByRank = new Map();
+  for await (const { rank, position, matches } of readSnapshotRows(
+    client,
+    `WITH groups AS MATERIALIZED (
+       SELECT row_number() OVER (ORDER BY t.${column}) AS rank,
+              array_positions($1, t.${column}) AS positions
+         FROM ${publicTable(table)} t GROUP BY t.${column}
+     )
+     SELECT rank, positions[1] AS position, cardinality(positions) AS matches FROM groups`,
+    [workspaces],
+  )) {
+    check(matches <= 1, journalTable, "evidence", "checks");
+    if (position !== null) workspaceByRank.set(rank, workspaces[position - 1]);
+  }
+  const fetchSize = await rowImageFetchSize(client, sql, [], portionRows, checksumPortionBytes);
+  const digests = new Map();
+  for await (const { rank, bytes } of readSnapshotRows(
+    client,
+    `SELECT dense_rank() OVER (ORDER BY namespace) AS rank, ${rowChecksumBytes} AS bytes
+       FROM (${sql}) AS images ORDER BY namespace, value`,
+    [],
+    fetchSize,
+  )) {
+    const workspace = workspaceByRank.get(rank);
+    if (workspace === undefined) continue;
+    if (!digests.has(workspace)) digests.set(workspace, new RowChecksum());
+    digests.get(workspace).add(bytes);
+  }
+  return new Map(Array.from(digests, ([workspace, digest]) => {
+    const { count, checksum } = digest.finish();
+    return [workspace, `${count}:${checksum}`];
+  }));
 }
 
 // The copy assigns sequence values in source row order, separately for each
@@ -1041,20 +1094,17 @@ async function captureRegional(
         pendingChecks.get(workspace).delete(name);
       };
       await client.query("SET LOCAL TIME ZONE DEFAULT; SET LOCAL DateStyle TO DEFAULT");
+      const workspaces = [...timing.runs.keys()];
       for (const [table, columns] of Object.entries(allowed)) {
         if (table === ledgerTable || table === fencesTable) continue;
-        const namespace = quoted(
+        // readDatabaseSnapshot retains one REPEATABLE READ view across all fetches.
+        const byWorkspace = await checksumWorkspaceRows(
+          client,
+          table,
           state.dynamic.includes(table) ? dynamicNamespace(columns) : "workspace_id",
+          workspaces,
         );
-        const { rows } = await client.query(`
-          SELECT t.${namespace} AS workspace, count(*)::text AS count,
-                 md5(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text)) AS checksum
-            FROM ${publicTable(table)} t GROUP BY t.${namespace}
-        `);
-        const byWorkspace = new Map(
-          rows.map((row) => [row.workspace, `${row.count}:${row.checksum}`]),
-        );
-        for (const workspace of timing.runs.keys()) {
+        for (const workspace of workspaces) {
           verifyCheck(
             workspace,
             `database:v2:${table}`,

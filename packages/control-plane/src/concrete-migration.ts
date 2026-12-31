@@ -1,5 +1,11 @@
 import type { DatafnNamespaceMigrationContext } from "@datafn/server";
 import type { MigrationCheck, WorkspaceMigrationOperations } from "./migration.js";
+import {
+  checksumOrderedRows,
+  checksumPortionRows,
+  readPostgresRows,
+  rowImageFetchSize,
+} from "./postgres-row-checksum.js";
 
 interface SqlResult<Row extends Record<string, unknown> = Record<string, unknown>> {
   readonly rows: readonly Row[];
@@ -86,13 +92,13 @@ const utf8 = new TextEncoder();
  * Packs rows, in their order, into JSON arrays within the limit. A row that is
  * larger than the limit on its own gets a portion of its own.
  */
-function* rowPortions(
-  rows: readonly string[],
+async function* rowPortions(
+  rows: AsyncIterable<{ row_json: string }> | Iterable<{ row_json: string }>,
   limit: MigrationPortionLimit,
-): Generator<string> {
+): AsyncGenerator<string> {
   let portion: string[] = [];
   let bytes = 0;
-  for (const row of rows) {
+  for await (const { row_json: row } of rows) {
     const size = utf8.encode(row).byteLength;
     if (
       portion.length > 0 &&
@@ -597,21 +603,28 @@ async function dynamicForeignKeyColumns(
   ).rows;
 }
 
-async function rowsForWorkspace(
+async function* portionsForWorkspace(
   client: MigrationSqlClient,
   table: string,
   workspaceId: string,
   namespaceColumn: NamespaceColumn,
-): Promise<readonly string[]> {
-  return (
-    await client.query<{ row_json: string }>(
-      `SELECT to_jsonb(${identifier(table)})::text AS row_json
-         FROM ${identifier(table)}
-        WHERE ${identifier(namespaceColumn)} = $1
-        ORDER BY to_jsonb(${identifier(table)})::text`,
+  limit: MigrationPortionLimit,
+): AsyncGenerator<string> {
+  const sql = `SELECT to_jsonb(${identifier(table)})::text AS value
+                 FROM ${identifier(table)}
+                WHERE ${identifier(namespaceColumn)} = $1`;
+  const fetchSize = await rowImageFetchSize(
+    client, sql, [workspaceId], Math.min(limit.rows, checksumPortionRows), limit.bytes,
+  );
+  yield* rowPortions(
+    readPostgresRows<{ row_json: string }>(
+      client,
+      `SELECT value AS row_json FROM (${sql}) AS images ORDER BY value`,
       [workspaceId],
-    )
-  ).rows.map((row) => row.row_json);
+      fetchSize,
+    ),
+    limit,
+  );
 }
 
 function required<T>(value: T | null | undefined): T {
@@ -719,9 +732,8 @@ async function sequenceBoundary(
   client: MigrationSqlClient,
   table: string,
   column: WritableTableColumn,
-  rows: readonly string[],
   increment: bigint,
-  limit: MigrationPortionLimit,
+  arriving?: AsyncIterable<string>,
 ): Promise<bigint | undefined> {
   const aggregate = increment > 0n ? "max" : "min";
   let boundary: bigint | undefined;
@@ -739,7 +751,7 @@ async function sequenceBoundary(
        FROM ${identifier(table)}`,
   );
   include(present.rows[0]?.extreme);
-  for (const portion of rowPortions(rows, limit)) {
+  for await (const portion of arriving ?? []) {
     const arriving = await client.query<{ extreme: string | null }>(
       `SELECT ${aggregate}((value ->> $2)::bigint)::text AS extreme
          FROM jsonb_array_elements($1::jsonb)`,
@@ -765,8 +777,7 @@ async function reserveDynamicKeyMappings(
   client: MigrationSqlClient,
   roots: DynamicKeyRoots,
   columns: ReadonlyMap<string, readonly WritableTableColumn[]>,
-  rows: ReadonlyMap<string, readonly string[]>,
-  limit: MigrationPortionLimit,
+  portions: (table: string) => AsyncIterable<string>,
 ): Promise<void> {
   for (const root of new Set(roots.values())) {
     const increment = BigInt(required(root.column.sequence_increment));
@@ -783,9 +794,8 @@ async function reserveDynamicKeyMappings(
         client,
         table,
         column,
-        rows.get(table) ?? [],
         increment,
-        limit,
+        portions(table),
       );
       if (
         extreme !== undefined &&
@@ -795,7 +805,7 @@ async function reserveDynamicKeyMappings(
         boundary = extreme;
     }
     await restartSequenceBeyond(client, root.column, required(boundary));
-    for (const portion of rowPortions(rows.get(root.table) ?? [], limit)) {
+    for await (const portion of portions(root.table)) {
       await client.query(
         `INSERT INTO pg_temp.skillplane_workspace_migration_key_map
            (table_name, column_name, old_value, new_value)
@@ -808,18 +818,21 @@ async function reserveDynamicKeyMappings(
   }
 }
 
-async function remapRows(
+async function* remapPortions(
   client: MigrationSqlClient,
   table: string,
-  rows: readonly string[],
+  portions: AsyncIterable<string>,
   columns: readonly WritableTableColumn[],
   roots: DynamicKeyRoots,
   limit: MigrationPortionLimit,
-): Promise<readonly string[]> {
+): AsyncGenerator<string> {
   const mapped = columns.filter((column) =>
     roots.has(columnKey(table, column.column_name)),
   );
-  if (mapped.length === 0) return rows;
+  if (mapped.length === 0) {
+    yield* portions;
+    return;
+  }
   const names: string[] = [];
   const parameter = (value: string): string => {
     names.push(value);
@@ -841,8 +854,7 @@ async function remapRows(
                      WHERE entry.value = 'null'::jsonb
                        AND value -> entry.key IS DISTINCT FROM 'null'::jsonb) AS missing
        FROM jsonb_array_elements($1::jsonb) source_row(value)`;
-  const remapped: string[] = [];
-  for (const portion of rowPortions(rows, limit)) {
+  for await (const portion of portions) {
     const result = await client.query<{ row_json: string; missing: boolean }>(remap, [
       portion,
       ...names,
@@ -850,25 +862,28 @@ async function remapRows(
     if (result.rows.some((row) => row.missing)) {
       throw new Error("WORKSPACE_MIGRATION_REFERENCED_KEY_OUTSIDE_WORKSPACE");
     }
-    for (const row of result.rows) remapped.push(row.row_json);
+    yield* rowPortions(result.rows, limit);
   }
-  return remapped;
 }
 
 async function insertRows(
   client: MigrationSqlClient,
   table: string,
-  rows: readonly string[],
+  portions: AsyncIterable<string>,
   columns: readonly WritableTableColumn[],
-  limit: MigrationPortionLimit,
 ): Promise<void> {
-  if (columns.length === 0) return;
+  await client.query("TRUNCATE pg_temp.skillplane_workspace_migration_expected_rows");
   const names = columns.map((column) => identifier(column.column_name)).join(", ");
   const overriding = columns.some((column) => column.is_identity === "YES")
     ? " OVERRIDING SYSTEM VALUE"
     : "";
-  for (const portion of rowPortions(rows, limit)) {
+  for await (const portion of portions) {
     await client.query(
+      `INSERT INTO pg_temp.skillplane_workspace_migration_expected_rows (value)
+       SELECT value::text FROM jsonb_array_elements($1::jsonb)`,
+      [portion],
+    );
+    if (columns.length) await client.query(
       `INSERT INTO ${identifier(table)} (${names})${overriding}
        SELECT ${names}
          FROM jsonb_populate_recordset(NULL::${identifier(table)}, $1::jsonb)`,
@@ -879,27 +894,19 @@ async function insertRows(
 
 /**
  * The count and checksum that `checksum` reports for a table with these rows.
- * The rows arrive in portions, and the database puts them all in its own order.
+ * The separate expected row images were staged by insertRows in this transaction.
  */
-async function checksumRows(
+function checksumRows(
   client: MigrationSqlClient,
-  rows: readonly string[],
   limit: MigrationPortionLimit,
 ) {
-  await client.query("TRUNCATE pg_temp.skillplane_workspace_migration_expected_rows");
-  for (const portion of rowPortions(rows, limit)) {
-    await client.query(
-      `INSERT INTO pg_temp.skillplane_workspace_migration_expected_rows (value)
-       SELECT value::text FROM jsonb_array_elements($1::jsonb)`,
-      [portion],
-    );
-  }
-  const result = await client.query<{ count: string; checksum: string }>(
-    `SELECT count(*)::text AS count,
-            md5(COALESCE(string_agg(value, '' ORDER BY value), '')) AS checksum
-       FROM pg_temp.skillplane_workspace_migration_expected_rows`,
+  return checksumOrderedRows(
+    client,
+    "SELECT value FROM pg_temp.skillplane_workspace_migration_expected_rows",
+    [],
+    Math.min(limit.rows, checksumPortionRows),
+    limit.bytes,
   );
-  return required(result.rows[0]);
 }
 
 async function verifyForeignKeys(
@@ -939,23 +946,43 @@ async function verifyForeignKeys(
   }
 }
 
-async function checksum(
-  pool: MigrationSqlQueryable,
+function checksum(
+  client: MigrationSqlClient,
   table: string,
   workspaceId: string,
   namespaceColumn: NamespaceColumn,
-): Promise<{ readonly count: string; readonly checksum: string }> {
-  const result = await pool.query<{ count: string; checksum: string }>(
-    `SELECT count(*)::text AS count,
-            md5(COALESCE(string_agg(
-              to_jsonb(row_value)::text, ''
-              ORDER BY to_jsonb(row_value)::text
-            ), '')) AS checksum
+  limit: MigrationPortionLimit,
+): Promise<{ count: string; checksum: string }> {
+  return checksumOrderedRows(
+    client,
+    `SELECT to_jsonb(row_value)::text AS value
        FROM ${identifier(table)} row_value
       WHERE ${identifier(namespaceColumn)} = $1`,
     [workspaceId],
+    Math.min(limit.rows, checksumPortionRows),
+    limit.bytes,
   );
-  return result.rows[0] ?? { count: "0", checksum: "" };
+}
+
+async function checksumInSnapshot(
+  pool: MigrationSqlPool,
+  table: string,
+  workspaceId: string,
+  namespaceColumn: NamespaceColumn,
+  limit: MigrationPortionLimit,
+): ReturnType<typeof checksum> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await checksum(client, table, workspaceId, namespaceColumn, limit);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function digest(bytes: Uint8Array): Promise<string> {
@@ -1102,6 +1129,14 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     const target = await this.target.connect();
     const dynamic = await dynamicNamespaceTables(this.source);
     const tables = migrationTables(dynamic);
+    const namespaceColumns = new Map(tables.map(({ tableName, namespaceColumn }) => [
+      tableName, namespaceColumn,
+    ]));
+    // drainOutboxes holds the write-stop REPEATABLE READ snapshot. Reopening
+    // a cursor for key mapping or the copy sees the same source rows and order.
+    const portions = (table: string) => portionsForWorkspace(
+      source, table, context.namespace, required(namespaceColumns.get(table)), this.portionLimit,
+    );
     try {
       await target.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       this.expectedDatabaseChecks.clear();
@@ -1171,19 +1206,9 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
            value text NOT NULL
          ) ON COMMIT DROP`,
       );
-      const rowsByTable = new Map<string, readonly string[]>();
       const columnsByTable = new Map<string, readonly WritableTableColumn[]>();
       const foreignKeysByTable = new Map<string, readonly DynamicForeignKeyColumn[]>();
       for (const table of tables) {
-        rowsByTable.set(
-          table.tableName,
-          await rowsForWorkspace(
-            source,
-            table.tableName,
-            context.namespace,
-            table.namespaceColumn,
-          ),
-        );
         const columns = await writableTableColumns(target, table.tableName);
         columnsByTable.set(table.tableName, columns);
       }
@@ -1232,24 +1257,23 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
         target,
         roots,
         columnsByTable,
-        rowsByTable,
-        this.portionLimit,
+        portions,
       );
       for (const table of tables) {
         const columns = columnsByTable.get(table.tableName) ?? [];
-        const expected = await remapRows(
+        const expected = remapPortions(
           target,
           table.tableName,
-          rowsByTable.get(table.tableName) ?? [],
+          portions(table.tableName),
           columns,
           roots,
           this.portionLimit,
         );
+        await insertRows(target, table.tableName, expected, columns);
         this.expectedDatabaseChecks.set(
           table.tableName,
-          await checksumRows(target, expected, this.portionLimit),
+          await checksumRows(target, this.portionLimit),
         );
-        await insertRows(target, table.tableName, expected, columns, this.portionLimit);
       }
       for (const table of dynamic) {
         await verifyForeignKeys(
@@ -1267,9 +1291,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
             target,
             table.tableName,
             column,
-            [],
             BigInt(required(column.sequence_increment)),
-            this.portionLimit,
           );
           await restartSequenceBeyond(target, column, required(boundary));
         }
@@ -1279,6 +1301,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
           table.tableName,
           context.namespace,
           table.namespaceColumn,
+          this.portionLimit,
         );
         if (expected.count !== actual.count || expected.checksum !== actual.checksum) {
           throw new Error(`WORKSPACE_MIGRATION_ROW_IMAGE_MISMATCH:${table.tableName}`);
@@ -1350,19 +1373,17 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     for (const table of migrationTables(dynamic)) {
       // Older moves without complete recorded evidence must match the original
       // source exactly. Never infer equivalence by excluding identity columns.
-      const expected =
-        this.expectedDatabaseChecks.get(table.tableName) ??
-        (await checksum(
-          this.quiescedSource ?? this.source,
-          table.tableName,
-          context.namespace,
-          table.namespaceColumn,
-        ));
-      const target = await checksum(
+      const args = [
+        table.tableName, context.namespace, table.namespaceColumn, this.portionLimit,
+      ] as const;
+      const expected = this.expectedDatabaseChecks.get(table.tableName) ?? (
+        this.quiescedSource
+          ? await checksum(this.quiescedSource, ...args)
+          : await checksumInSnapshot(this.source, ...args)
+      );
+      const target = await checksumInSnapshot(
         this.target,
-        table.tableName,
-        context.namespace,
-        table.namespaceColumn,
+        ...args,
       );
       checks.push({
         name: `database:v2:${table.tableName}`,

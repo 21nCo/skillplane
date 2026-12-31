@@ -48,18 +48,3 @@ export async function readSnapshotColumns(client) {
   `);
   return Object.fromEntries(rows.map((row) => [row.table_name, row.columns ?? []]));
 }
-
-// SQL comes from the reviewed comparison queries. Read large tables in pieces
-// inside the same database snapshot without retaining row contents.
-export async function* readSnapshotRows(client, sql, parameters = []) {
-  await client.query(`DECLARE skillplane_comparison_rows NO SCROLL CURSOR FOR ${sql}`, parameters);
-  try {
-    for (;;) {
-      const { rows } = await client.query("FETCH FORWARD 1024 FROM skillplane_comparison_rows");
-      yield* rows;
-      if (rows.length < 1024) break;
-    }
-  } finally {
-    await client.query("CLOSE skillplane_comparison_rows").catch(() => undefined);
-  }
-}
