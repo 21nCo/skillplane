@@ -2,12 +2,14 @@ import { PostgresWorkspaceMigrationOperations } from "@skillplane/control-plane"
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateDatabase, resolveTestDatabaseUrl } from "../../src/index.js";
+import { dropTestDatabase } from "./drop-database.test.support.js";
 
 // PostgreSQL's limit for all elements of one jsonb array.
 const jsonbArrayLimit = 268_435_455;
 // The full size takes minutes, so CI proves the same with a small limit:
 //   SKILLPLANE_MIGRATION_FULL_SIZE=1 vitest run tests/integration/migration-portions
 const fullSize = process.env.SKILLPLANE_MIGRATION_FULL_SIZE === "1";
+const fullChecksum = process.env.SKILLPLANE_CHECKSUM_FULL_SIZE === "1";
 
 describe("workspace migration portions", () => {
   const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10);
@@ -45,21 +47,27 @@ describe("workspace migration portions", () => {
          parent_id bigint NOT NULL REFERENCES ${parent}(id)
        );
        CREATE TABLE ${plain} (
-         id text PRIMARY KEY, __ns text NOT NULL, value text NOT NULL
+         id text NOT NULL, __ns text NOT NULL, value text NOT NULL
        )`,
     );
   }, 90_000);
 
   afterAll(async () => {
     await Promise.all([source?.end(), target?.end()]);
-    for (const name of names) {
-      await admin?.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    if (!admin) return;
+    try {
+      for (const name of names) await dropTestDatabase(admin, name);
+    } finally {
+      await admin.end();
     }
-    await admin?.end();
   }, 90_000);
 
   /** Moves one workspace and records every request and its largest parameter. */
-  async function move(workspace: string, limit?: { rows: number; bytes: number }) {
+  async function move(
+    workspace: string,
+    limit?: { rows: number; bytes: number },
+    onRequest?: (sql: string) => Promise<void>,
+  ) {
     const requests: { sql: string; bytes: number; rows: number }[] = [];
     const observe = (pool: Pool) => {
       const run =
@@ -76,8 +84,10 @@ describe("workspace migration portions", () => {
             sql,
             bytes: portion ? Buffer.byteLength(portion) : 0,
             // Counting the rows of a full-size portion would only cost memory.
-            rows: portion && !fullSize ? (JSON.parse(portion) as unknown[]).length : 0,
+            rows: portion && (limit !== undefined || (!fullSize && !fullChecksum))
+              ? (JSON.parse(portion) as unknown[]).length : 0,
           });
+          await onRequest?.(sql);
           return query<Row>(sql, values ? [...values] : undefined);
         };
       return {
@@ -184,7 +194,9 @@ describe("workspace migration portions", () => {
       const id = await workspace(`requests-${rows.toString()}`);
       await addSkills(id, rows);
       const { requests } = await move(id, limit);
-      counts.push(requests.length);
+      counts.push(requests.filter(({ bytes, sql }) =>
+        bytes > 0 || sql.includes("INSERT INTO resource_routing_directory"),
+      ).length);
       expect(Math.max(...requests.map((request) => request.rows))).toBeLessThanOrEqual(
         100,
       );
@@ -203,6 +215,7 @@ describe("workspace migration portions", () => {
       one: ["a"],
       portion: ["a", "b", "c", "d", "e"],
       "portion-and-one": ["a", "b", "c", "d", "e", "f"],
+      duplicates: ["same", "same"],
       text: [
         "Zürich",
         "日本語",
@@ -215,9 +228,9 @@ describe("workspace migration portions", () => {
       "large-rows": ["ä".repeat(300_000), "small", "z".repeat(200_000), "🙂"],
     })) {
       const id = await workspace(`checksum-${name}`);
-      for (const [index, value] of values.entries()) {
+      for (const value of values) {
         await source.query(`INSERT INTO ${plain} VALUES ($1, $2, $3)`, [
-          `${id}:${index.toString()}`,
+          id,
           id,
           value,
         ]);
@@ -231,12 +244,83 @@ describe("workspace migration portions", () => {
                   '[]'))`,
         [id],
       );
-      const { checks } = await move(id, limit);
+      const { checks, requests } = await move(id, limit);
       const check = checks.find(({ name }) => name === `database:v2:${plain}`);
       expect(check?.source).toBe(whole.rows[0]?.value);
       expect(check?.target).toBe(whole.rows[0]?.value);
+      expect(requests.some(({ sql }) => /string_agg/i.test(sql))).toBe(false);
+      expect(requests.some(({ sql }) => /FETCH FORWARD 5 /i.test(sql))).toBe(true);
     }
   }, 60_000);
+
+  it("verifies the copied row images from one snapshot while rows change", async () => {
+    const id = await workspace("concurrent-checksum");
+    await source.query(
+      `INSERT INTO ${plain} SELECT n::text, $1, 'before' FROM generate_series(1, 6) n`,
+      [id],
+    );
+    let readsOfPlain = 0;
+    let changed = false;
+    const { checks } = await move(id, { rows: 2, bytes: 100_000 }, async (sql) => {
+      if (/DECLARE .*CURSOR/iu.test(sql) && sql.includes(`FROM "${plain}"`)) {
+        readsOfPlain++;
+      } else if (readsOfPlain === 3 && !changed && /FETCH FORWARD 2 /iu.test(sql)) {
+        // Wait for the first portion; the write commits before the next fetch.
+        readsOfPlain++;
+      } else if (readsOfPlain === 4 && !changed && /FETCH FORWARD 2 /iu.test(sql)) {
+        const writer = await target.connect();
+        try {
+          await writer.query("BEGIN; SET LOCAL session_replication_role = replica");
+          await writer.query(`UPDATE ${plain} SET value = 'after' WHERE id = '6' AND __ns = $1`, [id]);
+          await writer.query("COMMIT");
+        } finally {
+          writer.release(true);
+        }
+        changed = true;
+      }
+    });
+    expect(changed).toBe(true);
+    expect(checks.find(({ name }) => name === `database:v2:${plain}`)?.matched).toBe(true);
+  }, 30_000);
+
+  it.skipIf(!fullChecksum)("checks more than one GiB of row text without concatenating it", async () => {
+    const id = await workspace("full-checksum");
+    await source.query(
+      `INSERT INTO ${plain}
+       SELECT n::text, $1, repeat('x', 524288) FROM generate_series(1, 2060) n`,
+      [id],
+    );
+    const { rows: totals } = await source.query<{ bytes: string }>(
+      `SELECT sum(octet_length(to_jsonb(t)::text))::text AS bytes
+         FROM ${plain} t WHERE __ns = $1`,
+      [id],
+    );
+    expect(BigInt(totals[0]?.bytes ?? "0")).toBeGreaterThan(1n << 30n);
+    console.info("Generated row text bytes:", totals[0]?.bytes);
+    const started = performance.now();
+    const { checks } = await move(id);
+    const check = checks.find(({ name }) => name === `database:v2:${plain}`);
+    console.info("Move and row checksum verification seconds:", (performance.now() - started) / 1000);
+    expect(check?.target).toMatch(/^2060:[a-f0-9]{32}$/u);
+    // @ts-expect-error The JavaScript comparison script has no declarations.
+    const { checksumWorkspaceRows } = await import("../../../../scripts/compare-topology-move.mjs");
+    const client = await target.connect();
+    try {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const comparisonStarted = performance.now();
+      const observed = await checksumWorkspaceRows(client, plain, "__ns", [id]);
+      console.info("Independent journal checksum seconds:", (performance.now() - comparisonStarted) / 1000);
+      expect(observed.get(id)).toBe(check?.target);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+    await expect(source.query(
+      `SELECT md5(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text))
+         FROM ${plain} t WHERE __ns = $1`,
+      [id],
+    )).rejects.toMatchObject({ code: "54000" });
+  }, 900_000);
 
   it("keeps the order of the rows and the generated keys", async () => {
     const id = await workspace("order");
@@ -251,7 +335,7 @@ describe("workspace migration portions", () => {
     );
     await move(id, { rows: 5, bytes: 100_000 });
     const after = await target.query<{ id: string; value: string }>(
-      `SELECT id::text, value FROM ${parent} WHERE __ns = $1 ORDER BY id`,
+      `SELECT id::text, value FROM ${parent} WHERE __ns = $1 ORDER BY ${parent}.id`,
       [id],
     );
     expect(after.rows.map((row) => row.value)).toEqual(

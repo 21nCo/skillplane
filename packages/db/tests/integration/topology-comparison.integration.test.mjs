@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { resolveTestDatabaseUrl } from "../../src/index.js";
+import * as comparison from "../../../../scripts/compare-topology-move.mjs";
 import {
   assertRateLimitBackfill,
   readRateLimitWindows,
@@ -10,6 +11,55 @@ import {
 
 const fingerprint = (row) =>
   createHmac("sha256", "test-comparison-key").update(row).digest("hex");
+
+describe("workspace journal checksums", () => {
+  it.each(["text", "citext", "checksum_types.citext"])("matches the previous grouped statement for %s across portion boundaries", async (type) => {
+    const client = new pg.Client({ connectionString: await resolveTestDatabaseUrl() });
+    await client.connect();
+    try {
+      await client.query(`
+        BEGIN;
+        SET LOCAL search_path TO public;
+        ${type === "citext" ? "CREATE EXTENSION citext;" : ""}
+        ${type === "checksum_types.citext" ? "CREATE SCHEMA checksum_types; CREATE EXTENSION citext WITH SCHEMA checksum_types;" : ""}
+        CREATE TABLE checksum_fixture (__ns ${type} NOT NULL, value text, position integer);
+        INSERT INTO checksum_fixture VALUES
+          ('one', '🙂', 1),
+          ('portion', 'ä', 2), ('Portion', 'z', 1),
+          ('extra', 'same', 1), ('extra', 'same', 1), ('extra', '日本語', 2),
+          ('large', repeat('é', 300000), 1), ('large', E'a\\nb', 2)
+      `);
+      const { rows } = await client.query(`
+        SELECT t.__ns AS workspace, count(*)::text || ':' ||
+               md5(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text)) AS checksum
+          FROM checksum_fixture t GROUP BY t.__ns
+      `);
+      const expected = new Map(rows.map(({ workspace, checksum }) => [workspace, checksum]));
+      const read = (workspaces = [...expected.keys()]) =>
+        comparison.checksumWorkspaceRows(client, "checksum_fixture", "__ns", workspaces, 2);
+      assert.deepEqual(await read(), expected);
+      if (type !== "text") {
+        const { workspace, checksum } = rows.find(({ workspace }) => workspace.toLowerCase() === "portion");
+        assert.match(checksum, /^2:/u);
+        assert.deepEqual(await read(["PORTION"]), new Map([["PORTION", checksum]]));
+        await assert.rejects(read([workspace, "PORTION"]), /workspace_migration_runs\.evidence,checks/u);
+      }
+      for (const mutation of [
+        "UPDATE checksum_fixture SET value = 'change' WHERE __ns = 'extra' AND position = 2",
+        "DELETE FROM checksum_fixture WHERE __ns = 'extra' AND position = 2",
+        "INSERT INTO checksum_fixture VALUES ('extra', 'added', 2)",
+      ]) {
+        await client.query("SAVEPOINT original_rows");
+        await client.query(mutation);
+        assert.notEqual((await read()).get("extra"), expected.get("extra"));
+        await client.query("ROLLBACK TO SAVEPOINT original_rows");
+        await client.query("RELEASE SAVEPOINT original_rows");
+      }
+    } finally {
+      await client.end();
+    }
+  });
+});
 
 describe("0059 cutover comparison", () => {
   let client;
