@@ -65,7 +65,7 @@
     "db:backup:production": "node --env-file-if-exists=.env.production.local scripts/production-backup.mjs",
     "db:migrate:production": "node --env-file-if-exists=.env.production.local scripts/production-migrate.mjs",
     "db:migrate:topology": "pnpm turbo run build --filter=@skillplane/db --filter=@skillplane/control-plane && node --env-file-if-exists=.env.production.local scripts/migrate-topology-databases.mjs",
-    "db:compare:topology": "node --env-file-if-exists=.env.production.local scripts/compare-topology-move.mjs",
+    "db:compare:topology": "pnpm turbo run build --filter=@skillplane/db --filter=@skillplane/control-plane && node --env-file-if-exists=.env.production.local scripts/compare-topology-move.mjs",
     "db:remove-old-tables:topology": "pnpm turbo run build --filter=@skillplane/db --filter=@skillplane/control-plane && node --env-file-if-exists=.env.production.local scripts/remove-old-topology-tables.mjs",
     "db:move:production": "node --env-file-if-exists=.env.production.local scripts/migrate-production-origin.mjs",
     "workspace:migrate": "pnpm --filter @skillplane/control-plane build && node --env-file-if-exists=.env.production.local scripts/migrate-workspace.mjs",

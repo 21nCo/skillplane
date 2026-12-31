@@ -357,25 +357,40 @@ export async function migrateDatabase(
               "SELECT to_regclass('public.public_stats_counters')::text AS relation",
             )
           ).rows[0]?.relation === null);
+        let appliedAt: string | null = null;
         if (!skipRegionalControlSeed) {
           const listener = ({ message = "" }: { message?: string | undefined }) => {
             onNotice({ migration: migration.id, role, message });
           };
           client.on("notice", listener);
           try {
-            await client.query(migration.sql);
+            if (migration.id === "0059_control_atomic_kv.sql") {
+              // Every statement in this simple-query message uses the same
+              // statement_timestamp(), including the rate-limit backfill.
+              const result = await client.query(
+                `SELECT statement_timestamp()::text AS backfill_at;
+${migration.sql}`,
+              );
+              if (!Array.isArray(result) || typeof result[0]?.rows[0]?.backfill_at !== "string") {
+                throw new Error("ATOMIC_RATE_LIMIT_BACKFILL_TIME_MISSING");
+              }
+              appliedAt = result[0].rows[0].backfill_at;
+            } else {
+              await client.query(migration.sql);
+            }
           } finally {
             client.off("notice", listener);
           }
         }
         await client.query(
           `INSERT INTO skillplane_schema_migrations
-             (id, sha256, execution_ms)
-           VALUES ($1, $2, $3)`,
+             (id, sha256, execution_ms, applied_at)
+           VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))`,
           [
             migration.id,
             migration.sha256,
             Math.max(0, Math.round(performance.now() - startedAt)),
+            appliedAt,
           ],
         );
         applied.push(migration.id);

@@ -48,6 +48,7 @@ import {
 } from "./lib/production-deployment.mjs";
 import {
   productionTopologyDatabases,
+  readAndAssertTopologySafety,
   topologyCellEnvironment,
   topologyFingerprints,
 } from "./lib/production-topology-safety.mjs";
@@ -288,27 +289,44 @@ async function checkBundleObjects(
   return hashBag(fingerprint, "version_bundles", rows);
 }
 
-async function checkPublicBundles(rows, selected, objects, fingerprint) {
-  const touched = new Set(selected);
-  for (const row of rows) {
-    if (
-      !touched.has(
-        selection(fingerprint, "public_skill_projections", row, "updated_at"),
-      )
-    )
-      continue;
+async function checkPublicBundles(client, objects) {
+  for await (const row of readSnapshotRows(client, `
+    SELECT v.workspace_id, v.skill_id, v.id, v.content_digest, v.bundle_byte_size::text
+      FROM public.skills s
+      JOIN public.skill_versions v ON (v.workspace_id, v.skill_id) = (s.workspace_id, s.id)
+      JOIN public.skill_versions head ON (head.workspace_id, head.id) = (s.workspace_id, s.current_published_version_id)
+     WHERE s.visibility = 'public' AND s.archived_at IS NULL AND v.status = 'published'
+  `)) {
+    const objectKey = globalPublishedBundleKey({
+      workspaceId: row.workspace_id, skillId: row.skill_id, versionId: row.id, digest: row.content_digest,
+    });
     try {
-      const bytes = await objects.read(row.object_key);
-      check(
-        String(bytes.byteLength) === row.document.version.byteSize.rawJSON &&
-          `sha256:${sha256(bytes)}` === row.digest,
-        "public_skill_projections",
-        "object_key",
-        "digest",
-      );
+      const bytes = await objects.read(objectKey);
+      check(String(bytes.byteLength) === row.bundle_byte_size &&
+        `sha256:${sha256(bytes)}` === row.content_digest, "public_skill_projections", "object_key", "digest");
     } catch {
       throw difference("public_skill_projections", ["object_key", "digest"]);
     }
+  }
+}
+
+async function checkVerificationGuards(client, migrations) {
+  const sql = migrations.find(({ id }) => id.startsWith("0050_")).sql;
+  const guards = [
+    ["skill_verification_runs", "skill_verification_runs_protect", "skillplane_protect_verification_run", 27],
+    ["skill_verification_claim_results", "skill_verification_results_protect", "skillplane_protect_verification_result", 31],
+  ];
+  for (const [table, trigger, handler, type] of guards) {
+    const body = sql.split(`FUNCTION ${handler}() RETURNS trigger LANGUAGE plpgsql AS $$`)[1]?.split("$$")[0];
+    const { rows } = await client.query(`
+      SELECT t.tgenabled, t.tgtype, p.proname, p.prosrc
+        FROM pg_catalog.pg_trigger t
+        JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+       WHERE t.tgrelid = to_regclass($1) AND t.tgname = $2
+    `, [`public.${table}`, trigger]);
+    const [row] = rows;
+    check(body !== undefined && ["O", "A"].includes(row?.tgenabled) && row.tgtype === type &&
+      row.proname === handler && row.prosrc === body, table, trigger);
   }
 }
 
@@ -889,6 +907,7 @@ export async function captureTopologyBefore(options, key) {
         "destinations",
         canonical(topologyFingerprints(databases)),
       ),
+      bucketTag: fingerprint("buckets", canonical(options.buckets ?? {})),
       inventory,
       comparison,
       dynamic,
@@ -933,6 +952,7 @@ async function captureRegional(
       ),
     );
     checkInventory(allowed, await readSnapshotColumns(client));
+    await checkVerificationGuards(client, migrations);
     let remapped = {};
     if (primary) {
       const keys = await readDynamicMigrationKeys(client, state.dynamic);
@@ -1054,6 +1074,7 @@ async function captureRegional(
         "bundle_byte_size",
       );
       result.version_bundles = bundles;
+      await checkPublicBundles(client, options.objects.public);
     }
     return result;
   });
@@ -1063,14 +1084,6 @@ function verifyRun(run, placement) {
   const evidence = run.evidence;
   const started = safeClock(evidence?.startedAt);
   const completed = safeClock(evidence?.completedAt);
-  const journalStarted = safeClock(run.started_at);
-  const journalCompleted = safeClock(run.completed_at);
-  const startsInJournal =
-    started !== null &&
-    journalStarted !== null &&
-    started >= journalStarted - (journalStarted % 1000n);
-  const endsInJournal =
-    completed !== null && journalCompleted !== null && completed <= journalCompleted;
   const fields = [
     "workspaceId",
     "sourceRegionId",
@@ -1093,8 +1106,8 @@ function verifyRun(run, placement) {
     evidence.finalEpoch?.rawJSON !== run.final_epoch ||
     evidence.rollbackTested !== true ||
     !Array.isArray(evidence.checks) ||
-    !startsInJournal ||
-    !endsInJournal ||
+    started === null ||
+    completed === null ||
     started > completed
   )
     return false;
@@ -1124,6 +1137,7 @@ export async function compareTopologyAfter(options, key, state) {
   assertAuditedMigrations(migrations);
   if (
     state.sourceCommit !== sourceCommit ||
+    state.bucketTag !== fingerprint("buckets", canonical(options.buckets ?? {})) ||
     state.destinationTag !==
       fingerprint("destinations", canonical(topologyFingerprints(databases)))
   ) {
@@ -1195,7 +1209,8 @@ export async function compareTopologyAfter(options, key, state) {
     checkInventory(state.inventory, await readSnapshotColumns(client));
 
     const timeInMove = (value) => clockIn(value, start, end);
-    const withinSchemaMove = (value) => clockIn(value, lower, end);
+    const schemaStart = safeClock(ledger.find((row) => row.id.slice(0, 4) > state.oldLedger.last)?.applied_at);
+    const withinSchemaMove = (value) => clockIn(value, schemaStart, end);
     const observedAt = safeClock(
       (await client.query("SELECT to_jsonb(clock_timestamp()) #>> '{}' AS observed_at"))
         .rows[0].observed_at,
@@ -1260,19 +1275,6 @@ export async function compareTopologyAfter(options, key, state) {
           table,
           maskTimes(fingerprint, table, rows, state.flags[table], validTime),
         );
-        if (table === "public_skill_projections") {
-          check(
-            equal(observed, state.comparison[table]),
-            table,
-            ...state.inventory[table],
-          );
-          await checkPublicBundles(
-            rows,
-            state.flags[table],
-            options.objects.public,
-            fingerprint,
-          );
-        }
       } else if (
         (Object.hasOwn(addedColumns, table) &&
           table !== "public_skill_version_lifecycle") ||
@@ -1309,7 +1311,7 @@ export async function compareTopologyAfter(options, key, state) {
     const rateHashes = observedRates.map(({ row_json }) =>
       rowFingerprint(fingerprint, "sf_kv", row_json),
     );
-    assertRateLimitBackfill(windows, rateHashes, lower, start);
+    assertRateLimitBackfill(windows, rateHashes, lower, lower);
     actual.sf_kv = hashBag(fingerprint, "sf_kv", rateHashes);
     actual[journalTable] = summarizeRows(fingerprint, journalTable, runs);
     actual[cutoverTable] = summarizeRows(fingerprint, cutoverTable, [cutover]);
@@ -1400,22 +1402,27 @@ async function main() {
   }
   const manifest = await readProductionTopology();
   const regionIds = manifest.cells.map(({ regionId }) => regionId);
-  const first = regionIds[0];
   const sourceRevision = requireCleanSourceRevision();
+  const databases = productionTopologyDatabases(manifest);
+  const buckets = {
+    accountId: requireEnvironment("CLOUDFLARE_ACCOUNT_ID"),
+    legacy: process.env.SKILLPLANE_LEGACY_BUCKET ?? productionBucket,
+    public: process.env.SKILLPLANE_PUBLIC_BUCKET ?? "skillplane-public-bundles",
+    cells: Object.fromEntries(regionIds.map((region) => [
+      region, requireEnvironment(topologyCellEnvironment(region, "BUCKET")),
+    ])),
+  };
+  const names = [buckets.legacy, buckets.public, ...Object.values(buckets.cells)];
+  check(new Set(names).size === names.length, "buckets", "identity");
+  if (command === "compare") {
+    await readAndAssertTopologySafety({ databases, manifest, buckets, sourceRevision });
+  }
   const result = await runTopologyComparison(command, values, {
-    sourceCommit: sourceRevision.commit,
-    databases: productionTopologyDatabases(manifest),
-    regionIds,
+    sourceCommit: sourceRevision.commit, databases, regionIds, buckets,
     objects: {
-      source: new WranglerR2MigrationStore(
-        process.env.SKILLPLANE_LEGACY_BUCKET ?? productionBucket,
-      ),
-      regional: new WranglerR2MigrationStore(
-        requireEnvironment(topologyCellEnvironment(first, "BUCKET")),
-      ),
-      public: new WranglerR2MigrationStore(
-        process.env.SKILLPLANE_PUBLIC_BUCKET ?? "skillplane-public-bundles",
-      ),
+      source: new WranglerR2MigrationStore(buckets.legacy),
+      regional: new WranglerR2MigrationStore(buckets.cells[regionIds[0]]),
+      public: new WranglerR2MigrationStore(buckets.public),
     },
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);

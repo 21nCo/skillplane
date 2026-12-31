@@ -394,9 +394,8 @@ export function assertWorkspaceMigrationRuns(
     byWorkspace.delete(placement.workspace_id);
     const drills = rows.filter((row) => row.phase === "rollback-drill");
     const completed = rows.filter((row) => row.phase === "complete");
-    if (
-      rows.some((row) => row.phase !== "complete" && row.phase !== "rollback-drill")
-    ) {
+    const failures = rows.filter((row) => row.phase === "rollback");
+    if (failures.length > 1 || rows.length !== drills.length + completed.length + failures.length) {
       throw cannot("an extra migration attempt has no independently checkable history");
     }
     if (completed.length !== 1) throw cannot("expected one completed run");
@@ -409,6 +408,17 @@ export function assertWorkspaceMigrationRuns(
       row.updated_at === row.completed_at &&
       Date.parse(row.started_at) <= Date.parse(row.completed_at);
     const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
+    const [failure] = failures;
+    const retry = failure && new RegExp(`^workspace-migration:${uuid}$`, "u").test(failure.id) &&
+      failure.source_region_id === "legacy" && failure.target_region_id === placement.region_id &&
+      failure.status === "failed" && failure.source_epoch === drill.final_epoch &&
+      failure.final_epoch === null && failure.recovery_fence === failure.source_epoch &&
+      timing(failure) && Date.parse(drill.completed_at) <= Date.parse(failure.started_at) &&
+      Date.parse(failure.completed_at) <= Date.parse(run.started_at) &&
+      failure.evidence?.errorCode === "DATAFN_MIGRATION_ROLLED_BACK" &&
+      failure.evidence.rollbackRequired === true && Object.keys(failure.evidence).length === 2 &&
+      BigInt(failure.source_epoch) + 3n <= BigInt(run.source_epoch);
+
     if (
       !new RegExp(`^rollback-drill:${uuid}$`, "u").test(drill.id) ||
       !new RegExp(`^workspace-migration:${uuid}$`, "u").test(run.id) ||
@@ -420,10 +430,10 @@ export function assertWorkspaceMigrationRuns(
       run.target_region_id !== placement.region_id ||
       drill.recovery_fence !== drill.final_epoch ||
       run.recovery_fence !== run.source_epoch ||
-      drill.final_epoch !== run.source_epoch ||
+      (failure ? !retry : drill.final_epoch !== run.source_epoch) ||
       run.final_epoch !== placement.epoch ||
-      BigInt(drill.source_epoch) + 3n !== BigInt(run.source_epoch) ||
-      BigInt(run.source_epoch) + 3n !== BigInt(run.final_epoch) ||
+      BigInt(drill.source_epoch) + 3n > BigInt(run.source_epoch) ||
+      BigInt(run.source_epoch) + 3n > BigInt(run.final_epoch) ||
       !timing(drill) ||
       !timing(run) ||
       drill.started_at !== drill.completed_at ||

@@ -244,8 +244,9 @@ command. Both commands read the databases without writing to them. The
 comparison checks the regional copies, the control records, and the checksum
 and size of each version's regional bundle and each public bundle published
 by the move. It ties each workspace's journal checks to the copied rows and
-files. If a resumed move leaves additional attempts in the journal, start a
-fresh comparison run from the verified state before the move.
+files. It accepts a single built-in retry with a complete rollback record.
+If a resumed move leaves attempts the comparison cannot account for, start a
+fresh run from the verified state before the move.
 
 After the comparison passes, a person removes the old tables. No workflow
 runs this command:

@@ -498,4 +498,14 @@ describe("a complete 0019 move", () => {
       await moved.publicObjects.put(objectKey, bundle);
     }
   });
+
+  it("rejects a disabled verification guard", async () => {
+    const sql = "ALTER TABLE skill_verification_claim_results";
+    try {
+      await moved.first.query(`${sql} DISABLE TRIGGER skill_verification_results_protect`);
+      await assert.rejects(moved.compare(), /skill_verification_results_protect/u);
+    } finally {
+      await moved.first.query(`${sql} ENABLE TRIGGER skill_verification_results_protect`);
+    }
+  });
 });
