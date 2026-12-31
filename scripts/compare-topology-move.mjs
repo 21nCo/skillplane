@@ -319,14 +319,21 @@ async function checkVerificationGuards(client, migrations) {
   for (const [table, trigger, handler, type] of guards) {
     const body = sql.split(`FUNCTION ${handler}() RETURNS trigger LANGUAGE plpgsql AS $$`)[1]?.split("$$")[0];
     const { rows } = await client.query(`
-      SELECT t.tgenabled, t.tgtype, p.proname, p.prosrc
+      SELECT t.tgenabled, t.tgtype, p.proname, p.prosrc,
+             t.tgqual IS NULL AND t.tgattr::text = '' AND t.tgnargs = 0
+               AND t.tgconstraint = 0 AND t.tgoldtable IS NULL AND t.tgnewtable IS NULL AS unconditional,
+             n.nspname = 'public' AND l.lanname = 'plpgsql'
+               AND NOT p.prosecdef AND p.proconfig IS NULL AS original_handler
         FROM pg_catalog.pg_trigger t
         JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        JOIN pg_catalog.pg_language l ON l.oid = p.prolang
        WHERE t.tgrelid = to_regclass($1) AND t.tgname = $2
     `, [`public.${table}`, trigger]);
     const [row] = rows;
     check(body !== undefined && ["O", "A"].includes(row?.tgenabled) && row.tgtype === type &&
-      row.proname === handler && row.prosrc === body, table, trigger);
+      row.unconditional && row.original_handler && row.proname === handler && row.prosrc === body,
+      table, trigger);
   }
 }
 

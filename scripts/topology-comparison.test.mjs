@@ -185,3 +185,23 @@ it("checks exactly the completed move and rollback drill per workspace", () => {
     assert.throws(() => compareJournal(rows), new RegExp(`Cannot be checked .*workspace_migration_runs.*${reason}`, "u"));
   }
 });
+
+it("accepts epochs advanced by lease renewal and still ties them to the active placement", () => {
+  const renewed = { ...completed, source_epoch: "5", recovery_fence: "5", final_epoch: "9" };
+  const rows = [{ ...drill, final_epoch: "5", recovery_fence: "5" }, renewed];
+  assert.doesNotThrow(() => assertWorkspaceMigrationRuns(rows, [{ ...workspace, epoch: "9" }], () => true, () => true));
+  assert.throws(() => compareJournal(rows), /does not match the move evidence/u);
+});
+
+it("accepts one verified built-in retry after rolling back the first attempt", () => {
+  const failure = {
+    ...journal, id: `workspace-migration:${randomUUID()}`, status: "failed", phase: "rollback",
+    source_epoch: "4", final_epoch: null, recovery_fence: "4",
+    evidence: { errorCode: "DATAFN_MIGRATION_ROLLED_BACK", rollbackRequired: true },
+  };
+  const retry = { ...completed, source_epoch: "7", recovery_fence: "7", final_epoch: "10" };
+  const placement = { ...workspace, epoch: "10" };
+  const compareRetry = (attempt) => assertWorkspaceMigrationRuns([drill, attempt, retry], [placement], () => true, () => true);
+  assert.doesNotThrow(() => compareRetry(failure));
+  assert.throws(() => compareRetry({ ...failure, recovery_fence: "3" }), /does not match the move evidence/u);
+});

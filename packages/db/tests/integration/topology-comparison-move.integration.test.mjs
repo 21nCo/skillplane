@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { loadMigrations, resolveTestDatabaseUrl } from "../../src/index.js";
+import { globalPublishedBundleKey } from "../../../control-plane/dist/publication.js";
 import { dropTestDatabase } from "./drop-database.test.support.js";
 import {
   captureTopologyBefore,
@@ -23,6 +24,9 @@ const manifest = { cells: regionIds.map((regionId) => ({ regionId })) };
 const bundle = Buffer.from("test bundle");
 const digest = `sha256:${createHash("sha256").update(bundle).digest("hex")}`;
 const objectKey = `workspaces/test-workspace/skills/test-skill/bundles/sha256/${digest.slice(7)}.zip`;
+const publicHeadKey = globalPublishedBundleKey({
+  workspaceId: "test-workspace", skillId: "test-skill", versionId: "test-head", digest,
+});
 const testHash = (number) => number.toString(16).padStart(64, "0");
 const fingerprint = (value) => createHash("sha256").update(value).digest("hex");
 let admin;
@@ -216,7 +220,27 @@ async function moveFrom(baseline) {
     await applyMigrations(control.pool, "0019", baseline);
     await control.pool.query(`
       INSERT INTO public_skill_version_lifecycle (version_id, workspace_id, deprecated_at, reason)
-      VALUES ('test-base', 'test-workspace', now(), 'test-deprecation')
+      VALUES ('test-base', 'test-workspace', now(), 'test-deprecation');
+    `);
+    await control.pool.query(`
+      INSERT INTO public_skill_projections
+        (workspace_id, workspace_slug, skill_id, skill_slug, version_id, semantic_version,
+         digest, object_key, projection_sequence)
+      VALUES ('test-workspace', 'test-space', 'test-skill', 'test-skill', 'test-head', '1.0.1', $1, $2, 7)
+    `, [digest, publicHeadKey]);
+    await control.pool.query(`
+      CREATE SCHEMA test_backfill_clock;
+      CREATE TABLE test_backfill_clock.observed (at timestamptz NOT NULL);
+      CREATE FUNCTION test_backfill_clock.capture() RETURNS event_trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_event_trigger_ddl_commands()
+                    WHERE objid = to_regclass('public.sf_kv') AND object_type = 'table') THEN
+          INSERT INTO test_backfill_clock.observed VALUES (statement_timestamp());
+        END IF;
+      END;
+      $$;
+      CREATE EVENT TRIGGER test_backfill_clock ON ddl_command_end
+        WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION test_backfill_clock.capture();
     `);
   }
   const databases = {
@@ -266,9 +290,34 @@ async function moveFrom(baseline) {
   return { control: control.pool, first: first.pool, compare, regional, publicObjects };
 }
 
-it("moves an existing 0050 database through both cell ledgers and compares it", async () => {
-  await moveFrom("0050");
-}, 60_000);
+describe("a complete 0050 move", () => {
+  let moved;
+  beforeAll(async () => {
+    moved = await moveFrom("0050");
+  }, 60_000);
+
+  it("checks the published bundle even when the projection keeps its positive sequence", async () => {
+    const { rows: [projection] } = await moved.control.query(`
+      SELECT projection_sequence::text AS seq FROM public_skill_projections WHERE version_id = 'test-head'
+    `);
+    assert.equal(projection.seq, "7");
+    try {
+      await moved.publicObjects.delete(publicHeadKey);
+      await assert.rejects(moved.compare(), /public_skill_projections\.object_key/u);
+    } finally {
+      await moved.publicObjects.put(publicHeadKey, bundle);
+    }
+  });
+
+  it("records the exact 0059 statement timestamp in the migration ledger", async () => {
+    const { rows } = await moved.control.query(`
+      SELECT applied_at = observed.at AS same_instant
+        FROM skillplane_schema_migrations CROSS JOIN test_backfill_clock.observed
+       WHERE id = '0059_control_atomic_kv.sql'
+    `);
+    assert.deepEqual(rows, [{ same_instant: true }]);
+  });
+});
 
 describe("a complete 0019 move", () => {
   let moved;
@@ -470,6 +519,24 @@ describe("a complete 0019 move", () => {
     }
   });
 
+  it("compares evidence from a different clock without dropping its time order check", async () => {
+    const client = await moved.control.connect();
+    try {
+      await client.query("CREATE TEMP TABLE saved_clock AS SELECT id, evidence FROM workspace_migration_runs WHERE phase = 'complete'");
+      await client.query(`UPDATE workspace_migration_runs
+        SET evidence = evidence || '{"startedAt":"2025-01-01T00:00:00Z","completedAt":"2025-01-01T00:00:01Z"}'::jsonb
+        WHERE phase = 'complete'`);
+      assert.equal((await moved.compare()).result, "pass");
+      await client.query(`UPDATE workspace_migration_runs
+        SET evidence = jsonb_set(evidence, '{completedAt}', '"2024-01-01T00:00:00Z"'::jsonb)
+        WHERE phase = 'complete'`);
+      await assert.rejects(moved.compare(), /workspace_migration_runs/u);
+    } finally {
+      await client.query("UPDATE workspace_migration_runs r SET evidence = s.evidence FROM saved_clock s WHERE r.id = s.id");
+      client.release(true);
+    }
+  });
+
   it("reports changed bytes in a verified bundle", async () => {
     try {
       await moved.regional.put(objectKey, Buffer.from("wrong bytes"));
@@ -506,6 +573,20 @@ describe("a complete 0019 move", () => {
       await assert.rejects(moved.compare(), /skill_verification_results_protect/u);
     } finally {
       await moved.first.query(`${sql} ENABLE TRIGGER skill_verification_results_protect`);
+    }
+  });
+
+  it("rejects a verification guard replaced with an always-false condition", async () => {
+    const trigger = "skill_verification_results_protect";
+    const table = "skill_verification_claim_results";
+    const definition = `CREATE OR REPLACE TRIGGER ${trigger}
+      BEFORE INSERT OR UPDATE OR DELETE ON ${table} FOR EACH ROW`;
+    const handler = "EXECUTE FUNCTION skillplane_protect_verification_result()";
+    try {
+      await moved.first.query(`${definition} WHEN (false) ${handler}`);
+      await assert.rejects(moved.compare(), /skill_verification_results_protect/u);
+    } finally {
+      await moved.first.query(`${definition} ${handler}`);
     }
   });
 });

@@ -159,6 +159,7 @@ function backupEvidence(backups) {
 function bucketEvidence(manifest, buckets) {
   const regions = manifest.cells.map((cell) => cell.regionId).sort();
   const names = [buckets?.public, ...regions.map((region) => buckets?.cells?.[region])];
+  if (buckets?.legacy !== undefined) names.push(buckets.legacy);
   if (
     !/^[a-f0-9]{32}$/u.test(buckets?.accountId ?? "") ||
     JSON.stringify(Object.keys(buckets?.cells ?? {}).sort()) !==
@@ -174,6 +175,7 @@ function bucketEvidence(manifest, buckets) {
     accountId: buckets.accountId,
     public: buckets.public,
     cells: Object.fromEntries(regions.map((region) => [region, buckets.cells[region]])),
+    ...(buckets.legacy !== undefined ? { legacy: buckets.legacy } : {}),
   };
 }
 
@@ -215,6 +217,12 @@ export function assertRecentTopologyMigrationState(input) {
   const expectedCells = Object.fromEntries(
     manifest.cells.map((cell) => [cell.regionId, "regional"]),
   );
+  const expectedBuckets = {
+    ...input.buckets,
+    // Deploys only address the public and regional buckets. A comparison
+    // supplies the legacy bucket and requires the move to have recorded it.
+    legacy: input.buckets?.legacy ?? state?.bucketIdentities?.legacy,
+  };
   if (
     state?.schemaVersion !== 3 ||
     state.ok !== true ||
@@ -224,7 +232,7 @@ export function assertRecentTopologyMigrationState(input) {
       JSON.stringify(expectedFingerprints) ||
     JSON.stringify(state.backups) !== JSON.stringify(backupEvidence(backups)) ||
     JSON.stringify(state.bucketIdentities) !==
-      JSON.stringify(bucketEvidence(manifest, input.buckets)) ||
+      JSON.stringify(bucketEvidence(manifest, expectedBuckets)) ||
     state.controlRole !== "control" ||
     JSON.stringify(state.cellRoles) !== JSON.stringify(expectedCells) ||
     state.cutoverComplete !== true ||

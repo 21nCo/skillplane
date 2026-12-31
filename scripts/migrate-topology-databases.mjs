@@ -347,6 +347,7 @@ export async function migrateTopologyDatabases(options = {}) {
     backups,
     buckets: {
       accountId: requireEnvironment("CLOUDFLARE_ACCOUNT_ID"),
+      legacy: topologyBuckets.legacy,
       public: topologyBuckets.public,
       cells: topologyBuckets.cells,
     },
