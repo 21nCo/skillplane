@@ -49,7 +49,7 @@ catalog:
   "@sveltejs/kit": 2.70.1
   "@sveltejs/vite-plugin-svelte": 7.2.0
   "@tailwindcss/vite": 4.3.3
-  "@superfunctions/db": 0.6.0
+  "@superfunctions/db": 0.6.1
   "@superfunctions/middleware": 0.4.1
   "@types/pg": 8.20.0
   "@types/react": 19.2.14
