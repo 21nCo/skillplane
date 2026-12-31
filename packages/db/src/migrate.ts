@@ -5,6 +5,12 @@ import { packageRoot } from "./database-url.js";
 
 import { resolve } from "node:path";
 import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
+import {
+  assertOnlyKeptRegionalTables,
+  listDatafnTables,
+  readTopologyMove,
+  SCHEMA_MIGRATION_LOCK,
+} from "./topology-kept-tables.js";
 
 export { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
 
@@ -114,27 +120,42 @@ async function ensureLedger(client: PoolClient): Promise<void> {
   `);
 }
 
-export async function listDatafnTables(
-  client: Pool | PoolClient,
+// A control database may only lose regional tables that never held a row, such
+// as the ones the shared early migrations create in a new database. Tables the
+// move kept stay until the separate removal command drops them.
+async function pruneRegionalTables(
+  client: PoolClient,
+  unowned: readonly string[],
 ): Promise<readonly string[]> {
-  const result = await client.query<{ table_name: string }>(
-    `SELECT table_name
-         FROM information_schema.tables AS candidate
-        WHERE table_schema = 'public'
-          AND table_type = 'BASE TABLE'
-          AND (
-            left(table_name, 9) = '__datafn_'
-            OR EXISTS (
-              SELECT 1
-                FROM information_schema.columns AS column_definition
-               WHERE column_definition.table_schema = candidate.table_schema
-                 AND column_definition.table_name = candidate.table_name
-                 AND column_definition.column_name = '__ns'
-            )
-          )
-        ORDER BY table_name`,
-  );
-  return result.rows.map((row) => row.table_name);
+  const move = await readTopologyMove(client);
+  if (move?.state === "copying") {
+    throw new Error("TOPOLOGY_CUTOVER_IN_PROGRESS");
+  }
+  const kept = move?.keptTables ?? [];
+  // Rows that a row security policy hides must fail the check below, not make
+  // the table look empty.
+  await client.query("SET LOCAL row_security = off");
+  const empty: string[] = [];
+  for (const table of unowned) {
+    if (kept.includes(table)) continue;
+    const relation = `public.${quoteIdentifier(table)}`;
+    const present = await client.query<{ relation: string | null }>(
+      "SELECT to_regclass($1)::text AS relation",
+      [relation],
+    );
+    if (!present.rows[0]?.relation) continue;
+    await client.query(`LOCK TABLE ${relation} IN ACCESS EXCLUSIVE MODE`);
+    const rows = await client.query(`SELECT 1 FROM ${relation} LIMIT 1`);
+    if (rows.rows.length > 0) {
+      throw new Error(`CONTROL_REGIONAL_TABLE_HAS_ROWS:${table}`);
+    }
+    empty.push(relation);
+  }
+  // Together and without CASCADE: they may refer to each other, but a table
+  // that stays and refers to one of them stops the migration unchanged.
+  if (empty.length > 0) await client.query(`DROP TABLE ${empty.join(", ")}`);
+  await assertOnlyKeptRegionalTables(client, move);
+  return kept;
 }
 
 async function enforcePhysicalOwnership(
@@ -142,6 +163,7 @@ async function enforcePhysicalOwnership(
   role: Exclude<MigrationRole, "combined">,
 ): Promise<void> {
   const plan = physicalOwnershipPlan(role, await listDatafnTables(client));
+  let kept: readonly string[] = [];
   if (role === "regional") {
     await client.query(
       "DROP TRIGGER IF EXISTS audit_events_public_stats_counter_insert ON audit_events",
@@ -150,10 +172,14 @@ async function enforcePhysicalOwnership(
       "DROP FUNCTION IF EXISTS skillplane_increment_public_agent_skill_uses()",
     );
   }
-  for (const table of plan.unowned) {
-    await client.query(`DROP TABLE IF EXISTS ${quoteIdentifier(table)} CASCADE`);
+  if (role === "control") {
+    kept = await pruneRegionalTables(client, plan.unowned);
+  } else {
+    for (const table of plan.unowned) {
+      await client.query(`DROP TABLE IF EXISTS ${quoteIdentifier(table)} CASCADE`);
+    }
   }
-  const expected = new Set<string>(plan.expected);
+  const expected = new Set<string>([...plan.expected, ...kept]);
   const actual = await client.query<{ table_name: string }>(
     `SELECT table_name
          FROM information_schema.tables
@@ -241,8 +267,19 @@ export async function migrateDatabase(
       );
     }
     await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-      "skillplane-schema-migrations-v1",
+      SCHEMA_MIGRATION_LOCK,
     ]);
+    // Regional migrations would change the old tables that the move kept, and
+    // the regional role would drop the control tables beside them.
+    if (
+      role === "regional" ||
+      (role === "combined" && !options.skipRegionalAfterCutover)
+    ) {
+      const move = await readTopologyMove(client);
+      if (move && move.keptTables.length > 0) {
+        throw new Error(`TOPOLOGY_KEPT_TABLES_REQUIRE_CONTROL_ROLE:${role}`);
+      }
+    }
     // Decide under the same lock used by physical ownership pruning. A caller
     // waiting behind another cutover must observe its completed state here.
     if (role === "combined" && options.skipRegionalAfterCutover) {
@@ -310,37 +347,55 @@ export async function migrateDatabase(
           continue;
         }
         const startedAt = performance.now();
-        // 0044 was published before accounting for regional databases whose
-        // physical-ownership pass had already dropped this control table.
-        // Preserve the immutable migration hash, but ledger its intended no-op
-        // instead of executing the now-inapplicable DELETE.
-        const skipMissingRegionalControlSeed =
-          role === "regional" &&
+        // 0044 removes a seed from a fresh regional cell. A combined database
+        // owns the real counter, even when it is still zero. A regional retry
+        // may have already pruned the whole control table.
+        const skipRegionalControlSeed =
           migration.id === "0044_regional_remove_control_seed.sql" &&
-          (
+          (role === "combined" || (
             await client.query<{ relation: string | null }>(
               "SELECT to_regclass('public.public_stats_counters')::text AS relation",
             )
-          ).rows[0]?.relation === null;
-        if (!skipMissingRegionalControlSeed) {
+          ).rows[0]?.relation === null);
+        let appliedAt: string | null = null;
+        if (!skipRegionalControlSeed) {
           const listener = ({ message = "" }: { message?: string | undefined }) => {
             onNotice({ migration: migration.id, role, message });
           };
           client.on("notice", listener);
           try {
-            await client.query(migration.sql);
+            if (migration.id === "0059_control_atomic_kv.sql") {
+              // Every statement in this simple-query message uses the same
+              // statement_timestamp(), including the rate-limit backfill.
+              // pg answers a message of several statements with one result each.
+              const results: unknown = await client.query(
+                `SELECT statement_timestamp()::text AS backfill_at;
+${migration.sql}`,
+              );
+              const [first] = (Array.isArray(results) ? results : []) as readonly {
+                rows: readonly { backfill_at?: unknown }[];
+              }[];
+              const backfillAt = first?.rows[0]?.backfill_at;
+              if (typeof backfillAt !== "string") {
+                throw new Error("ATOMIC_RATE_LIMIT_BACKFILL_TIME_MISSING");
+              }
+              appliedAt = backfillAt;
+            } else {
+              await client.query(migration.sql);
+            }
           } finally {
             client.off("notice", listener);
           }
         }
         await client.query(
           `INSERT INTO skillplane_schema_migrations
-             (id, sha256, execution_ms)
-           VALUES ($1, $2, $3)`,
+             (id, sha256, execution_ms, applied_at)
+           VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))`,
           [
             migration.id,
             migration.sha256,
             Math.max(0, Math.round(performance.now() - startedAt)),
+            appliedAt,
           ],
         );
         applied.push(migration.id);
@@ -409,9 +464,7 @@ export async function migrateDatabase(
     return { role, applied, alreadyApplied };
   } finally {
     await client
-      .query("SELECT pg_advisory_unlock(hashtext($1))", [
-        "skillplane-schema-migrations-v1",
-      ])
+      .query("SELECT pg_advisory_unlock(hashtext($1))", [SCHEMA_MIGRATION_LOCK])
       .catch(() => undefined);
     client.release();
     await pool.end();

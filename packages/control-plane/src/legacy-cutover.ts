@@ -229,6 +229,11 @@ export async function reconcileLegacyPublicSkillTotals(input: {
   try {
     await control.query("BEGIN");
     controlOpen = true;
+    // Older combined databases may already have lost their empty global seed.
+    await control.query(`
+      INSERT INTO public_stats_counters (id, agent_skill_uses, total_skills)
+      VALUES ('global', 0, 0) ON CONFLICT (id) DO NOTHING
+    `);
     // Placement changes are the global ownership authority. Lock the selected
     // rows before fencing their current cell so a concurrent move cannot
     // publish a newer checkpoint and then be overwritten by this recount.

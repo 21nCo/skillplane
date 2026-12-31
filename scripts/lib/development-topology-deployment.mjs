@@ -3,12 +3,21 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Pool } from "pg";
-import ConnectionParameters from "pg/lib/connection-parameters.js";
 import {
   GLOBAL_CONTROL_TABLES,
   REGIONAL_WORKSPACE_TABLES,
 } from "../../packages/control-plane/dist/table-ownership.js";
 import { loadMigrations } from "../../packages/db/dist/src/migrate.js";
+import {
+  assertKeptTablesClosed,
+  readTopologyMove,
+} from "../../packages/db/dist/src/topology-kept-tables.js";
+import { readDatabaseSnapshot } from "./database-snapshot.mjs";
+import {
+  controlCharacterRefusal,
+  destinationKey,
+  driverDestination,
+} from "./driver-destination.mjs";
 import { renderDevelopmentTopologyConfigs } from "../render-development-topology-config.mjs";
 import {
   developmentDatabase,
@@ -49,16 +58,6 @@ export function productionDatabaseVariables(environment = process.env) {
   ];
 }
 
-// Compares destinations as DNS does: case-insensitive, with or without the
-// root label's trailing dot.
-function destinationKey({ host, port, database }) {
-  return JSON.stringify([
-    String(host).toLowerCase().replace(/\.$/u, ""),
-    String(port),
-    database,
-  ]);
-}
-
 const destinationQueryParameters = new Set(["host", "hostaddr", "port"]);
 const canonicalHostPattern =
   /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)$/u;
@@ -82,54 +81,6 @@ function isCanonicalProductionHost(host) {
   return (
     typeof host === "string" && isCanonicalHost(host.toLowerCase().replace(/\.$/u, ""))
   );
-}
-
-// U+0000-U+001F or U+007F.
-function hasControlCharacter(value) {
-  return [...value].some((character) => {
-    const code = character.codePointAt(0);
-    return code <= 0x1f || code === 0x7f;
-  });
-}
-
-// The PostgreSQL startup packet is a list of NUL-terminated key and value
-// strings, so a control character in any of them can split a value or add a
-// key: an application_name of `x\0database\0prod` sends a second database that
-// the server uses. Every component is checked on its own, as written and as
-// the driver parses it, and one that cannot be decoded fails closed. Returns
-// the reason a URL is refused, or null. The reason never contains the value,
-// because it can be a password.
-function controlCharacterRefusal(url) {
-  let parsed;
-  let parameters;
-  try {
-    parsed = new URL(url);
-    parameters = new ConnectionParameters({ connectionString: url });
-  } catch {
-    return "a value the PostgreSQL driver cannot parse";
-  }
-  const encoded = [
-    ["user", parsed.username],
-    ["password", parsed.password],
-    ["database", parsed.pathname.slice(1)],
-  ];
-  const decoded = [...parsed.searchParams].flatMap(([key, value]) => [
-    ["query parameter name", key],
-    ["query parameter value", value],
-  ]);
-  for (const [name, value] of encoded) {
-    try {
-      decoded.push([name, decodeURIComponent(value)]);
-    } catch {
-      return `an undecodable ${name}`;
-    }
-  }
-  // `password` is not enumerable on ConnectionParameters.
-  decoded.push(["password", parameters.password], ...Object.entries(parameters));
-  const found = decoded.find(
-    ([, value]) => typeof value === "string" && hasControlCharacter(value),
-  );
-  return found ? `a control character in its ${found[0]}` : null;
 }
 
 export const productionIdentitiesVariable = "SKILLPLANE_PRODUCTION_DATABASE_IDENTITIES";
@@ -181,18 +132,6 @@ export function assertProductionIsolationConfigured(environment = process.env) {
       `PRODUCTION_ISOLATION_UNCONFIGURED: ${productionIdentitiesVariable} must list the production database identities`,
     );
   }
-}
-
-// The destination node-postgres will connect to for a URL. Its parser lets
-// query `host` and `port` override the authority, decodes a percent-encoded
-// host, and falls back to PGPORT for a URL without a port.
-export function driverDestination(url) {
-  const parameters = new ConnectionParameters({ connectionString: url });
-  return {
-    host: parameters.host,
-    port: parameters.port,
-    database: parameters.database,
-  };
 }
 
 // The production comparison below is by URL authority, so a development URL
@@ -302,25 +241,6 @@ export function developmentTopologyDatabases() {
   return { control, cells };
 }
 
-async function relations(database) {
-  const pool = new Pool({
-    connectionString: database.url,
-    application_name: "skillplane-dev-topology-ownership",
-    max: 1,
-  });
-  try {
-    const result = await pool.query(
-      `SELECT table_name
-         FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-        ORDER BY table_name`,
-    );
-    return new Set(result.rows.map((row) => row.table_name));
-  } finally {
-    await pool.end();
-  }
-}
-
 function migrationName(id) {
   return id.replace(/\.sql$/u, "");
 }
@@ -416,33 +336,25 @@ export async function verifyDevelopmentTopologyDatabases(databases, options = {}
   return { schema, ownership };
 }
 
-async function migrationState(database) {
-  const pool = new Pool({
-    connectionString: database.url,
-    application_name: "skillplane-dev-topology-preflight",
-    max: 1,
-  });
-  try {
-    const result = await pool.query(
-      `SELECT table_name
-         FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-        ORDER BY table_name`,
-    );
-    const tables = new Set(result.rows.map((row) => row.table_name));
-    const applied = tables.has("skillplane_schema_migrations")
-      ? Number(
-          (
-            await pool.query(
-              "SELECT count(*) AS count FROM skillplane_schema_migrations",
-            )
-          ).rows[0].count,
-        )
-      : 0;
-    return { tables, applied };
-  } finally {
-    await pool.end();
-  }
+function migrationState(database) {
+  return readDatabaseSnapshot(
+    database,
+    { application_name: "skillplane-dev-topology-preflight" },
+    async (client, tables) => {
+      const applied = tables.has("skillplane_schema_migrations")
+        ? Number(
+            (
+              await client.query(
+                "SELECT count(*) AS count FROM skillplane_schema_migrations",
+              )
+            ).rows[0].count,
+          )
+        : 0;
+      const kept = (await readTopologyMove(client))?.keptTables ?? [];
+      await assertKeptTablesClosed(client, kept);
+      return { tables, applied, kept };
+    },
+  );
 }
 
 function notPrepared(label, detail) {
@@ -469,37 +381,53 @@ export async function assertDevelopmentTopologyPrepared(databases) {
   for (const [label, database, forbiddenTables] of targets) {
     const state = await migrationState(database);
     if (state.applied === 0) throw notPrepared(label, "empty");
-    const forbidden = forbiddenTables.find((table) => state.tables.has(table));
+    const forbidden = forbiddenTables.find(
+      (table) => state.tables.has(table) && !state.kept.includes(table),
+    );
     if (forbidden) throw notPrepared(label, forbidden);
   }
 }
 
 export async function verifyDevelopmentTopologyDatabaseOwnership(databases) {
-  const control = await relations(databases.control);
-  for (const required of GLOBAL_CONTROL_TABLES) {
-    if (!control.has(required)) throw new Error(`CONTROL_TABLE_MISSING:${required}`);
-  }
-  for (const forbidden of REGIONAL_WORKSPACE_TABLES) {
-    if (control.has(forbidden)) {
-      throw new Error(`CONTROL_REGIONAL_TABLE_PRESENT:${forbidden}`);
-    }
-  }
+  const connection = { application_name: "skillplane-dev-topology-ownership" };
+  const control = await readDatabaseSnapshot(
+    databases.control,
+    connection,
+    async (client, tables) => {
+      for (const required of GLOBAL_CONTROL_TABLES) {
+        if (!tables.has(required)) throw new Error(`CONTROL_TABLE_MISSING:${required}`);
+      }
+      const kept = (await readTopologyMove(client))?.keptTables ?? [];
+      for (const forbidden of REGIONAL_WORKSPACE_TABLES) {
+        if (tables.has(forbidden) && !kept.includes(forbidden)) {
+          throw new Error(`CONTROL_REGIONAL_TABLE_PRESENT:${forbidden}`);
+        }
+      }
+      await assertKeptTablesClosed(client, kept);
+      return { tableCount: tables.size };
+    },
+  );
   const cells = {};
   for (const [regionId, database] of Object.entries(databases.cells)) {
-    const tables = await relations(database);
-    for (const required of REGIONAL_WORKSPACE_TABLES) {
-      if (!tables.has(required)) {
-        throw new Error(`CELL_TABLE_MISSING:${regionId}:${required}`);
-      }
-    }
-    for (const forbidden of GLOBAL_CONTROL_TABLES) {
-      if (tables.has(forbidden)) {
-        throw new Error(`CELL_CONTROL_TABLE_PRESENT:${regionId}:${forbidden}`);
-      }
-    }
-    cells[regionId] = { tableCount: tables.size };
+    cells[regionId] = await readDatabaseSnapshot(
+      database,
+      connection,
+      (_client, tables) => {
+        for (const required of REGIONAL_WORKSPACE_TABLES) {
+          if (!tables.has(required)) {
+            throw new Error(`CELL_TABLE_MISSING:${regionId}:${required}`);
+          }
+        }
+        for (const forbidden of GLOBAL_CONTROL_TABLES) {
+          if (tables.has(forbidden)) {
+            throw new Error(`CELL_CONTROL_TABLE_PRESENT:${regionId}:${forbidden}`);
+          }
+        }
+        return { tableCount: tables.size };
+      },
+    );
   }
-  return { control: { tableCount: control.size }, cells };
+  return { control, cells };
 }
 
 async function withSecretFile(secrets, operation) {

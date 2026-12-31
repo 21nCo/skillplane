@@ -247,75 +247,148 @@ it.each(
   30_000,
 );
 
-it("backfills the last legacy charge committed while a repeatable-read connection waits for the lock", async () => {
+const connectionDrainTimeoutMs = 2_000;
+
+async function waitForConnectionsToClose(admin: Pool, databaseName: string) {
+  // pool.end() can resolve before PostgreSQL sees the client disconnect.
+  // Bound the wait so a failed poll surfaces before the forced drop.
+  const deadline = performance.now() + connectionDrainTimeoutMs;
+  const waitError = (cause?: unknown) =>
+    new Error(`Could not confirm that connections to "${databaseName}" closed within 2 seconds`, {
+      cause,
+    });
+  while (true) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw waitError();
+    const poll = {
+      text: `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE datname = $1 AND backend_type = 'client backend') AS connected`,
+      values: [databaseName],
+      query_timeout: Math.ceil(remaining),
+    };
+    const timer = new AbortController();
+    // Pool.query also waits for a connection, outside pg's query_timeout.
+    const result = await Promise.race([
+      admin.query<{ connected: boolean }>(poll),
+      delay(Math.ceil(remaining), undefined, { signal: timer.signal }),
+    ])
+      .catch((cause: unknown) => {
+        throw waitError(cause);
+      })
+      .finally(() => timer.abort());
+    const remainingAfterPoll = deadline - performance.now();
+    if (!result || remainingAfterPoll <= 0) throw waitError();
+    if (result.rows[0]?.connected === false) break;
+    await delay(Math.min(20, remainingAfterPoll));
+  }
+}
+
+it("backfills the last legacy charge committed while a repeatable-read connection waits for the lock", async ({ onTestFinished }) => {
   const testUrl = new URL(await resolveTestDatabaseUrl());
   testUrl.pathname = "/postgres";
-  const admin = new Pool({ connectionString: testUrl.toString(), max: 1 });
+  const adminConfig = {
+    connectionString: testUrl.toString(),
+    max: 1,
+    connectionTimeoutMillis: connectionDrainTimeoutMs,
+  };
+  const admin = new Pool(adminConfig);
   const databaseName = `rate_limit_${randomUUID().replaceAll("-", "")}_test`;
   testUrl.pathname = `/${databaseName}`;
   const connectionString = testUrl.toString();
   const pool = new Pool({ connectionString, max: 3 });
   let writer: PoolClient | undefined;
-  let migration: ReturnType<typeof migrateDatabase> | undefined;
-  try {
-    await admin.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
-    await migrateDatabase(connectionString);
-    await pool.query(`
-      DROP TRIGGER api_rate_limits_atomic_bridge ON api_rate_limits;
-      DROP FUNCTION skillplane_bridge_legacy_rate_limit();
-      DROP TABLE sf_kv;
-      DELETE FROM skillplane_schema_migrations WHERE id = '0059_control_atomic_kv.sql';
-    `);
-    const key = "test-migration-in-flight";
-    const now = new Date();
-    for (let count = 0; count < 4; count++) {
-      await consumeRateLimit(pool, key, 5, 900, now);
-    }
-    writer = await pool.connect();
-    await writer.query("BEGIN");
-    await writer.query(
-      "UPDATE api_rate_limits SET request_count = request_count + 1 WHERE bucket_hash = $1",
-      [createHash("sha256").update(key).digest("hex")],
-    );
-    testUrl.searchParams.set(
-      "options",
-      "-c default_transaction_isolation=repeatable\\ read",
-    );
-    migration = migrateDatabase(testUrl.toString());
-    // Observe the migrator waiting for this writer instead of relying on timing.
-    let waiting = false;
-    for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
-      waiting = Boolean(
-        (
-          await pool.query(`
-        SELECT EXISTS (
-          SELECT 1 FROM pg_locks AS lock JOIN pg_stat_activity AS activity USING (pid)
-           WHERE activity.datname = current_database()
-             AND activity.application_name = 'skillplane-migrator'
-             AND lock.relation = 'api_rate_limits'::regclass
-             AND NOT lock.granted
-        ) AS waiting
-      `)
-        ).rows[0]?.waiting,
-      );
-      if (!waiting) await delay(20);
-    }
-    expect(waiting).toBe(true);
-    await writer.query("COMMIT");
-    writer.release();
+  let migration: ReturnType<typeof migrateDatabase> | null = null;
+  onTestFinished(async () => {
+    const cleanupErrors: unknown[] = [];
+    const recordCleanupError = (error: unknown) => {
+      cleanupErrors.push(error);
+    };
+    const cleanupWriter = writer;
     writer = undefined;
-    await migration;
-    expect(await createAtomicPostgresRateLimiter(pool, 5, 900)(key, now)).toMatchObject(
-      { allowed: false, remaining: 0 },
-    );
-  } finally {
-    if (writer) {
-      await writer.query("ROLLBACK");
-      writer.release();
+    if (cleanupWriter) {
+      await cleanupWriter.query("ROLLBACK").catch(recordCleanupError);
+      try {
+        cleanupWriter.release();
+      } catch (error) {
+        recordCleanupError(error);
+      }
     }
     await migration?.catch(() => undefined);
-    await pool.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
-    await admin.end();
+    await pool.end().catch(recordCleanupError);
+
+    const poller = new Pool(adminConfig);
+    await waitForConnectionsToClose(poller, databaseName).catch(recordCleanupError);
+    const closeTimer = new AbortController();
+    await Promise.race([
+      poller.end(),
+      delay(connectionDrainTimeoutMs, undefined, { signal: closeTimer.signal }).then(() => {
+        throw new Error(`Could not close the polling pool for "${databaseName}" within 2 seconds`);
+      }),
+    ]).catch(recordCleanupError).finally(() => closeTimer.abort());
+    await admin
+      .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
+      .catch(recordCleanupError);
+    await admin.end().catch(recordCleanupError);
+    if (cleanupErrors.length === 1) throw cleanupErrors[0];
+    if (cleanupErrors.length > 1) {
+      throw new AggregateError(cleanupErrors, `Could not clean up database "${databaseName}"`);
+    }
+  });
+
+  await admin.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
+  migration = migrateDatabase(connectionString);
+  await migration;
+  await pool.query(`
+    DROP TRIGGER api_rate_limits_atomic_bridge ON api_rate_limits;
+    DROP FUNCTION skillplane_bridge_legacy_rate_limit();
+    DROP TABLE sf_kv;
+    DELETE FROM skillplane_schema_migrations WHERE id = '0059_control_atomic_kv.sql';
+  `);
+  const key = "test-migration-in-flight";
+  const now = new Date();
+  for (let count = 0; count < 4; count++) {
+    await consumeRateLimit(pool, key, 5, 900, now);
   }
+  writer = await pool.connect();
+  await writer.query("BEGIN");
+  await writer.query(
+    "UPDATE api_rate_limits SET request_count = request_count + 1 WHERE bucket_hash = $1",
+    [createHash("sha256").update(key).digest("hex")],
+  );
+  testUrl.searchParams.set(
+    "options",
+    "-c default_transaction_isolation=repeatable\\ read",
+  );
+  migration = migrateDatabase(testUrl.toString());
+  // Observe the migrator waiting for this writer instead of relying on timing.
+  let waiting = false;
+  for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+    waiting = Boolean(
+      (
+        await pool.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_locks AS lock JOIN pg_stat_activity AS activity USING (pid)
+         WHERE activity.datname = current_database()
+           AND activity.application_name = 'skillplane-migrator'
+           AND lock.relation = 'api_rate_limits'::regclass
+           AND NOT lock.granted
+      ) AS waiting
+    `)
+      ).rows[0]?.waiting,
+    );
+    if (!waiting) await delay(20);
+  }
+  expect(waiting).toBe(true);
+  const committingWriter = writer;
+  writer = undefined;
+  if (!committingWriter) throw new Error("Writer was already taken by cleanup");
+  try {
+    await committingWriter.query("COMMIT");
+  } finally {
+    committingWriter.release();
+  }
+  await migration;
+  expect(await createAtomicPostgresRateLimiter(pool, 5, 900)(key, now)).toMatchObject(
+    { allowed: false, remaining: 0 },
+  );
 }, 30_000);

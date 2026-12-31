@@ -1,5 +1,11 @@
 import type { DatafnNamespaceMigrationContext } from "@datafn/server";
 import type { MigrationCheck, WorkspaceMigrationOperations } from "./migration.js";
+import {
+  checksumOrderedRows,
+  checksumPortionRows,
+  readPostgresRows,
+  rowImageFetchSize,
+} from "./postgres-row-checksum.js";
 
 interface SqlResult<Row extends Record<string, unknown> = Record<string, unknown>> {
   readonly rows: readonly Row[];
@@ -66,6 +72,47 @@ const regionalTables = [
   "github_installations",
   "github_installation_states",
 ] as const;
+
+/** The most rows and the most bytes of row text that one request carries. */
+export interface MigrationPortionLimit {
+  readonly rows: number;
+  readonly bytes: number;
+}
+
+// PostgreSQL refuses a jsonb array above 256 MB (error 54000), and jsonb can be
+// several times larger than its text, so a portion stays far below that.
+const defaultPortionLimit: MigrationPortionLimit = {
+  rows: 2_000,
+  bytes: 8 * 1024 * 1024,
+};
+
+const utf8 = new TextEncoder();
+
+/**
+ * Packs rows, in their order, into JSON arrays within the limit. A row that is
+ * larger than the limit on its own gets a portion of its own.
+ */
+async function* rowPortions(
+  rows: AsyncIterable<{ row_json: string }> | Iterable<{ row_json: string }>,
+  limit: MigrationPortionLimit,
+): AsyncGenerator<string> {
+  let portion: string[] = [];
+  let bytes = 0;
+  for await (const { row_json: row } of rows) {
+    const size = utf8.encode(row).byteLength;
+    if (
+      portion.length > 0 &&
+      (portion.length >= limit.rows || bytes + size > limit.bytes)
+    ) {
+      yield `[${portion.join(",")}]`;
+      portion = [];
+      bytes = 0;
+    }
+    portion.push(row);
+    bytes += size;
+  }
+  if (portion.length > 0) yield `[${portion.join(",")}]`;
+}
 
 type NamespaceColumn = "workspace_id" | "__ns" | "namespace";
 
@@ -556,21 +603,28 @@ async function dynamicForeignKeyColumns(
   ).rows;
 }
 
-async function rowsForWorkspace(
+async function* portionsForWorkspace(
   client: MigrationSqlClient,
   table: string,
   workspaceId: string,
   namespaceColumn: NamespaceColumn,
-): Promise<readonly string[]> {
-  return (
-    await client.query<{ row_json: string }>(
-      `SELECT to_jsonb(${identifier(table)})::text AS row_json
-         FROM ${identifier(table)}
-        WHERE ${identifier(namespaceColumn)} = $1
-        ORDER BY to_jsonb(${identifier(table)})::text`,
+  limit: MigrationPortionLimit,
+): AsyncGenerator<string> {
+  const sql = `SELECT to_jsonb(${identifier(table)})::text AS value
+                 FROM ${identifier(table)}
+                WHERE ${identifier(namespaceColumn)} = $1`;
+  const fetchSize = await rowImageFetchSize(
+    client, sql, [workspaceId], Math.min(limit.rows, checksumPortionRows), limit.bytes,
+  );
+  yield* rowPortions(
+    readPostgresRows<{ row_json: string }>(
+      client,
+      `SELECT value AS row_json FROM (${sql}) AS images ORDER BY value`,
       [workspaceId],
-    )
-  ).rows.map((row) => row.row_json);
+      fetchSize,
+    ),
+    limit,
+  );
 }
 
 function required<T>(value: T | null | undefined): T {
@@ -590,12 +644,12 @@ const columnKey = (table: string, column: string): string => `${table}.${column}
 
 /** Resolve shared PK/FK chains before choosing any replacement values. */
 function dynamicKeyRoots(
-  tables: readonly DynamicNamespaceTable[],
+  tables: readonly string[],
   columns: ReadonlyMap<string, readonly WritableTableColumn[]>,
   foreignKeys: ReadonlyMap<string, readonly DynamicForeignKeyColumn[]>,
 ): DynamicKeyRoots {
   const nodes = new Map<string, DynamicKeyColumn>();
-  for (const { tableName } of tables) {
+  for (const tableName of tables) {
     for (const column of columns.get(tableName) ?? []) {
       nodes.set(columnKey(tableName, column.column_name), { table: tableName, column });
     }
@@ -631,6 +685,34 @@ function dynamicKeyRoots(
   return roots;
 }
 
+/** Describes the columns that share a replacement key during a namespace move. */
+export async function readDynamicMigrationKeys(
+  client: MigrationSqlQueryable,
+  tables: readonly string[],
+) {
+  const columns = new Map<string, readonly WritableTableColumn[]>();
+  const foreignKeys = new Map<string, readonly DynamicForeignKeyColumn[]>();
+  for (const table of tables) {
+    columns.set(table, await writableTableColumns(client, table));
+    foreignKeys.set(table, await dynamicForeignKeyColumns(client, table));
+  }
+  const roots = dynamicKeyRoots(tables, columns, foreignKeys);
+  return tables.flatMap((tableName) =>
+    (columns.get(tableName) ?? []).flatMap((column) => {
+      const root = roots.get(columnKey(tableName, column.column_name));
+      return root ? [{
+        table: tableName,
+        column: column.column_name,
+        rootTable: root.table,
+        rootColumn: root.column.column_name,
+        increment: required(root.column.sequence_increment),
+        sequence: column.sequence_name ? sequenceIdentifier(column.sequence_name) : null,
+        sequenceIncrement: column.sequence_increment,
+      }] : [];
+    }),
+  );
+}
+
 /** ALTER ... RESTART replaces sequence storage, invalidating other backends' caches. */
 async function restartSequenceBeyond(
   client: MigrationSqlClient,
@@ -650,20 +732,33 @@ async function sequenceBoundary(
   client: MigrationSqlClient,
   table: string,
   column: WritableTableColumn,
-  rows: readonly string[],
   increment: bigint,
+  arriving?: AsyncIterable<string>,
 ): Promise<bigint | undefined> {
   const aggregate = increment > 0n ? "max" : "min";
-  const values = await client.query<{ extreme: string | null }>(
-    `SELECT ${aggregate}(value)::text AS extreme FROM (
-       SELECT ${identifier(column.column_name)}::bigint AS value FROM ${identifier(table)}
-       UNION ALL
-       SELECT (value ->> $2)::bigint FROM jsonb_array_elements($1::jsonb)
-     ) values_to_reserve`,
-    [`[${rows.join(",")}]`, column.column_name],
+  let boundary: bigint | undefined;
+  const include = (value: string | null | undefined): void => {
+    if (value == null) return;
+    const extreme = BigInt(value);
+    if (
+      boundary === undefined ||
+      (increment > 0n ? extreme > boundary : extreme < boundary)
+    )
+      boundary = extreme;
+  };
+  const present = await client.query<{ extreme: string | null }>(
+    `SELECT ${aggregate}(${identifier(column.column_name)}::bigint)::text AS extreme
+       FROM ${identifier(table)}`,
   );
-  let boundary =
-    values.rows[0]?.extreme == null ? undefined : BigInt(values.rows[0].extreme);
+  include(present.rows[0]?.extreme);
+  for await (const portion of arriving ?? []) {
+    const arriving = await client.query<{ extreme: string | null }>(
+      `SELECT ${aggregate}((value ->> $2)::bigint)::text AS extreme
+         FROM jsonb_array_elements($1::jsonb)`,
+      [portion, column.column_name],
+    );
+    include(arriving.rows[0]?.extreme);
+  }
   if (column.sequence_name) {
     if (column.sequence_cycle)
       throw new Error("WORKSPACE_MIGRATION_CYCLING_SEQUENCE_UNSUPPORTED");
@@ -673,12 +768,7 @@ async function sequenceBoundary(
     const state = await client.query<{ last_value: string }>(
       `SELECT last_value::text FROM ${sequenceIdentifier(column.sequence_name)}`,
     );
-    const current = BigInt(required(state.rows[0]).last_value);
-    if (
-      boundary === undefined ||
-      (increment > 0n ? current > boundary : current < boundary)
-    )
-      boundary = current;
+    include(required(state.rows[0]).last_value);
   }
   return boundary;
 }
@@ -687,7 +777,7 @@ async function reserveDynamicKeyMappings(
   client: MigrationSqlClient,
   roots: DynamicKeyRoots,
   columns: ReadonlyMap<string, readonly WritableTableColumn[]>,
-  rows: ReadonlyMap<string, readonly string[]>,
+  portions: (table: string) => AsyncIterable<string>,
 ): Promise<void> {
   for (const root of new Set(roots.values())) {
     const increment = BigInt(required(root.column.sequence_increment));
@@ -704,8 +794,8 @@ async function reserveDynamicKeyMappings(
         client,
         table,
         column,
-        rows.get(table) ?? [],
         increment,
+        portions(table),
       );
       if (
         extreme !== undefined &&
@@ -715,37 +805,39 @@ async function reserveDynamicKeyMappings(
         boundary = extreme;
     }
     await restartSequenceBeyond(client, root.column, required(boundary));
-    await client.query(
-      `INSERT INTO pg_temp.skillplane_workspace_migration_key_map
-         (table_name, column_name, old_value, new_value)
-       SELECT $1, $2, value ->> $2, nextval($4::regclass)::text
-         FROM jsonb_array_elements($3::jsonb)
-        WHERE value ->> $2 IS NOT NULL`,
-      [
-        root.table,
-        root.column.column_name,
-        `[${(rows.get(root.table) ?? []).join(",")}]`,
-        root.column.sequence_name,
-      ],
-    );
+    for await (const portion of portions(root.table)) {
+      await client.query(
+        `INSERT INTO pg_temp.skillplane_workspace_migration_key_map
+           (table_name, column_name, old_value, new_value)
+         SELECT $1, $2, value ->> $2, nextval($4::regclass)::text
+           FROM jsonb_array_elements($3::jsonb)
+          WHERE value ->> $2 IS NOT NULL`,
+        [root.table, root.column.column_name, portion, root.column.sequence_name],
+      );
+    }
   }
 }
 
-async function remapRows(
+async function* remapPortions(
   client: MigrationSqlClient,
   table: string,
-  rows: readonly string[],
+  portions: AsyncIterable<string>,
   columns: readonly WritableTableColumn[],
   roots: DynamicKeyRoots,
-): Promise<readonly string[]> {
+  limit: MigrationPortionLimit,
+): AsyncGenerator<string> {
   const mapped = columns.filter((column) =>
     roots.has(columnKey(table, column.column_name)),
   );
-  if (mapped.length === 0) return rows;
-  const values: unknown[] = [`[${rows.join(",")}]`];
-  const parameter = (value: unknown): string => {
-    values.push(value);
-    return `$${values.length.toString()}`;
+  if (mapped.length === 0) {
+    yield* portions;
+    return;
+  }
+  const names: string[] = [];
+  const parameter = (value: string): string => {
+    names.push(value);
+    // $1 is the portion of rows.
+    return `$${(names.length + 1).toString()}`;
   };
   const patches = mapped.map((column) => {
     const root = required(roots.get(columnKey(table, column.column_name)));
@@ -757,48 +849,64 @@ async function remapRows(
           AND mapping.column_name = ${parameter(root.column.column_name)}
           AND mapping.old_value = source_row.value ->> ${name}))`;
   });
-  const result = await client.query<{ row_json: string; missing: boolean }>(
-    `SELECT (value || ${patches.join(" || ")})::text AS row_json,
+  const remap = `SELECT (value || ${patches.join(" || ")})::text AS row_json,
             EXISTS (SELECT 1 FROM jsonb_each(value || ${patches.join(" || ")}) entry
                      WHERE entry.value = 'null'::jsonb
                        AND value -> entry.key IS DISTINCT FROM 'null'::jsonb) AS missing
-       FROM jsonb_array_elements($1::jsonb) source_row(value)`,
-    values,
-  );
-  if (result.rows.some((row) => row.missing)) {
-    throw new Error("WORKSPACE_MIGRATION_REFERENCED_KEY_OUTSIDE_WORKSPACE");
+       FROM jsonb_array_elements($1::jsonb) source_row(value)`;
+  for await (const portion of portions) {
+    const result = await client.query<{ row_json: string; missing: boolean }>(remap, [
+      portion,
+      ...names,
+    ]);
+    if (result.rows.some((row) => row.missing)) {
+      throw new Error("WORKSPACE_MIGRATION_REFERENCED_KEY_OUTSIDE_WORKSPACE");
+    }
+    yield* rowPortions(result.rows, limit);
   }
-  return result.rows.map((row) => row.row_json);
 }
 
 async function insertRows(
   client: MigrationSqlClient,
   table: string,
-  rows: readonly string[],
+  portions: AsyncIterable<string>,
   columns: readonly WritableTableColumn[],
 ): Promise<void> {
-  if (columns.length === 0) return;
+  await client.query("TRUNCATE pg_temp.skillplane_workspace_migration_expected_rows");
   const names = columns.map((column) => identifier(column.column_name)).join(", ");
   const overriding = columns.some((column) => column.is_identity === "YES")
     ? " OVERRIDING SYSTEM VALUE"
     : "";
-  for (const row of rows) {
+  for await (const portion of portions) {
     await client.query(
+      `INSERT INTO pg_temp.skillplane_workspace_migration_expected_rows (value)
+       SELECT value::text FROM jsonb_array_elements($1::jsonb)`,
+      [portion],
+    );
+    if (columns.length) await client.query(
       `INSERT INTO ${identifier(table)} (${names})${overriding}
-       SELECT ${names} FROM jsonb_populate_record(NULL::${identifier(table)}, $1::jsonb)`,
-      [row],
+       SELECT ${names}
+         FROM jsonb_populate_recordset(NULL::${identifier(table)}, $1::jsonb)`,
+      [portion],
     );
   }
 }
 
-async function checksumRows(client: MigrationSqlQueryable, rows: readonly string[]) {
-  const result = await client.query<{ count: string; checksum: string }>(
-    `SELECT count(*)::text AS count,
-            md5(COALESCE(string_agg(value::text, '' ORDER BY value::text), '')) AS checksum
-       FROM jsonb_array_elements($1::jsonb)`,
-    [`[${rows.join(",")}]`],
+/**
+ * The count and checksum that `checksum` reports for a table with these rows.
+ * The separate expected row images were staged by insertRows in this transaction.
+ */
+function checksumRows(
+  client: MigrationSqlClient,
+  limit: MigrationPortionLimit,
+) {
+  return checksumOrderedRows(
+    client,
+    "SELECT value FROM pg_temp.skillplane_workspace_migration_expected_rows",
+    [],
+    Math.min(limit.rows, checksumPortionRows),
+    limit.bytes,
   );
-  return required(result.rows[0]);
 }
 
 async function verifyForeignKeys(
@@ -838,23 +946,43 @@ async function verifyForeignKeys(
   }
 }
 
-async function checksum(
-  pool: MigrationSqlQueryable,
+function checksum(
+  client: MigrationSqlClient,
   table: string,
   workspaceId: string,
   namespaceColumn: NamespaceColumn,
-): Promise<{ readonly count: string; readonly checksum: string }> {
-  const result = await pool.query<{ count: string; checksum: string }>(
-    `SELECT count(*)::text AS count,
-            md5(COALESCE(string_agg(
-              to_jsonb(row_value)::text, ''
-              ORDER BY to_jsonb(row_value)::text
-            ), '')) AS checksum
+  limit: MigrationPortionLimit,
+): Promise<{ count: string; checksum: string }> {
+  return checksumOrderedRows(
+    client,
+    `SELECT to_jsonb(row_value)::text AS value
        FROM ${identifier(table)} row_value
       WHERE ${identifier(namespaceColumn)} = $1`,
     [workspaceId],
+    Math.min(limit.rows, checksumPortionRows),
+    limit.bytes,
   );
-  return result.rows[0] ?? { count: "0", checksum: "" };
+}
+
+async function checksumInSnapshot(
+  pool: MigrationSqlPool,
+  table: string,
+  workspaceId: string,
+  namespaceColumn: NamespaceColumn,
+  limit: MigrationPortionLimit,
+): ReturnType<typeof checksum> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await checksum(client, table, workspaceId, namespaceColumn, limit);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function digest(bytes: Uint8Array): Promise<string> {
@@ -908,6 +1036,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     private readonly control: MigrationSqlPool,
     private readonly sourceObjects: WorkspaceMigrationObjectStore,
     private readonly targetObjects: WorkspaceMigrationObjectStore,
+    private readonly portionLimit: MigrationPortionLimit = defaultPortionLimit,
   ) {}
 
   private async pendingOutboxes(workspaceId: string): Promise<number> {
@@ -1000,6 +1129,14 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     const target = await this.target.connect();
     const dynamic = await dynamicNamespaceTables(this.source);
     const tables = migrationTables(dynamic);
+    const namespaceColumns = new Map(tables.map(({ tableName, namespaceColumn }) => [
+      tableName, namespaceColumn,
+    ]));
+    // drainOutboxes holds the write-stop REPEATABLE READ snapshot. Reopening
+    // a cursor for key mapping or the copy sees the same source rows and order.
+    const portions = (table: string) => portionsForWorkspace(
+      source, table, context.namespace, required(namespaceColumns.get(table)), this.portionLimit,
+    );
     try {
       await target.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       this.expectedDatabaseChecks.clear();
@@ -1064,19 +1201,14 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
            PRIMARY KEY (table_name, column_name, old_value)
          ) ON COMMIT DROP`,
       );
-      const rowsByTable = new Map<string, readonly string[]>();
+      await target.query(
+        `CREATE TEMPORARY TABLE skillplane_workspace_migration_expected_rows (
+           value text NOT NULL
+         ) ON COMMIT DROP`,
+      );
       const columnsByTable = new Map<string, readonly WritableTableColumn[]>();
       const foreignKeysByTable = new Map<string, readonly DynamicForeignKeyColumn[]>();
       for (const table of tables) {
-        rowsByTable.set(
-          table.tableName,
-          await rowsForWorkspace(
-            source,
-            table.tableName,
-            context.namespace,
-            table.namespaceColumn,
-          ),
-        );
         const columns = await writableTableColumns(target, table.tableName);
         columnsByTable.set(table.tableName, columns);
       }
@@ -1084,7 +1216,11 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
         const foreignKeys = await dynamicForeignKeyColumns(source, table.tableName);
         foreignKeysByTable.set(table.tableName, foreignKeys);
       }
-      const roots = dynamicKeyRoots(dynamic, columnsByTable, foreignKeysByTable);
+      const roots = dynamicKeyRoots(
+        dynamic.map(({ tableName }) => tableName),
+        columnsByTable,
+        foreignKeysByTable,
+      );
       // Lock every sequence before observing last_value. Table locks alone do
       // not block standalone nextval calls. A no-op ALTER takes the sequence
       // DDL lock without rewinding it; keep it until the copy commits.
@@ -1117,21 +1253,27 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
           [context.namespace],
         );
       }
-      await reserveDynamicKeyMappings(target, roots, columnsByTable, rowsByTable);
+      await reserveDynamicKeyMappings(
+        target,
+        roots,
+        columnsByTable,
+        portions,
+      );
       for (const table of tables) {
         const columns = columnsByTable.get(table.tableName) ?? [];
-        const expected = await remapRows(
+        const expected = remapPortions(
           target,
           table.tableName,
-          rowsByTable.get(table.tableName) ?? [],
+          portions(table.tableName),
           columns,
           roots,
-        );
-        this.expectedDatabaseChecks.set(
-          table.tableName,
-          await checksumRows(target, expected),
+          this.portionLimit,
         );
         await insertRows(target, table.tableName, expected, columns);
+        this.expectedDatabaseChecks.set(
+          table.tableName,
+          await checksumRows(target, this.portionLimit),
+        );
       }
       for (const table of dynamic) {
         await verifyForeignKeys(
@@ -1149,7 +1291,6 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
             target,
             table.tableName,
             column,
-            [],
             BigInt(required(column.sequence_increment)),
           );
           await restartSequenceBeyond(target, column, required(boundary));
@@ -1160,6 +1301,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
           table.tableName,
           context.namespace,
           table.namespaceColumn,
+          this.portionLimit,
         );
         if (expected.count !== actual.count || expected.checksum !== actual.checksum) {
           throw new Error(`WORKSPACE_MIGRATION_ROW_IMAGE_MISMATCH:${table.tableName}`);
@@ -1231,19 +1373,17 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     for (const table of migrationTables(dynamic)) {
       // Older moves without complete recorded evidence must match the original
       // source exactly. Never infer equivalence by excluding identity columns.
-      const expected =
-        this.expectedDatabaseChecks.get(table.tableName) ??
-        (await checksum(
-          this.quiescedSource ?? this.source,
-          table.tableName,
-          context.namespace,
-          table.namespaceColumn,
-        ));
-      const target = await checksum(
+      const args = [
+        table.tableName, context.namespace, table.namespaceColumn, this.portionLimit,
+      ] as const;
+      const expected = this.expectedDatabaseChecks.get(table.tableName) ?? (
+        this.quiescedSource
+          ? await checksum(this.quiescedSource, ...args)
+          : await checksumInSnapshot(this.source, ...args)
+      );
+      const target = await checksumInSnapshot(
         this.target,
-        table.tableName,
-        context.namespace,
-        table.namespaceColumn,
+        ...args,
       );
       checks.push({
         name: `database:v2:${table.tableName}`,
@@ -1299,15 +1439,21 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
         `SELECT id FROM ${identifier(table)} WHERE workspace_id = $1 ORDER BY id`,
         [context.namespace],
       );
-      for (const resource of resources.rows) {
+      const ids = resources.rows.map((resource) => resource.id);
+      for (let index = 0; index < ids.length; index += this.portionLimit.rows) {
         await this.control.query(
           `INSERT INTO resource_routing_directory
              (resource_type, resource_id, workspace_id, state, updated_at)
-           VALUES ($1, $2, $3, 'active', now())
+           SELECT $1, resource_id, $3, 'active', now()
+             FROM unnest($2::text[]) AS resource(resource_id)
            ON CONFLICT (resource_type, resource_id)
            DO UPDATE SET workspace_id = EXCLUDED.workspace_id,
                          state = 'active', updated_at = now()`,
-          [resourceType, resource.id, context.namespace],
+          [
+            resourceType,
+            ids.slice(index, index + this.portionLimit.rows),
+            context.namespace,
+          ],
         );
       }
     }

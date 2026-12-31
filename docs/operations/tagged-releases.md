@@ -133,6 +133,11 @@ smoke:production:release
 deploy:docs
 ```
 
+The workflow never removes the old regional tables that the first topology
+migration keeps in the control database. That is a separate command for a
+person; see
+[Combined-database cutover](./global-control-plane.md#combined-database-cutover).
+
 `deploy:all` keeps the existing dependency-safe Worker ordering and performs
 its own release smoke before returning. The explicit smoke step remains as the
 final app/MCP check before docs deployment. Encrypted topology backups and

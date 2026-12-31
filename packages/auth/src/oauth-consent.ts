@@ -1,3 +1,4 @@
+import { postgresTransaction } from "@superfunctions/db/adapters/drizzle";
 import type { AuthFnPlugin, AuthFnPluginRuntimeContext } from "authfn";
 import { assertValidCsrf, requireCookieSession } from "authfn/core/sessions";
 import { createAuthFnRouteMeta } from "authfn/http/router";
@@ -11,6 +12,7 @@ import {
   OAUTH_SCOPE_DESCRIPTIONS,
   OAUTH_SCOPES,
   oauthRequestId,
+  type OAuthQueryable,
   type OAuthRuntime,
 } from "./oauth-runtime.js";
 import { AUTH_CSRF_HEADER } from "./session.js";
@@ -120,6 +122,27 @@ async function openConsentRequest(
   return row.params;
 }
 
+/** Uses up a pending request, so one request yields at most one decision. */
+async function claimConsentRequest(
+  database: OAuthQueryable,
+  runtime: OAuthRuntime,
+  token: string,
+  userId: string,
+  decidedAt: Date,
+): Promise<ConsentRequestRow> {
+  const claimed = await database.query<ConsentRequestRow>(
+    `UPDATE oauth_consent_requests
+        SET consumed_at = $3, user_id = $2
+      WHERE request_hash = $1 AND consumed_at IS NULL AND expires_at > $3
+        AND (user_id IS NULL OR user_id = $2)
+      RETURNING id, params`,
+    [keyedHash(token, runtime.tokenPepper), userId, decidedAt],
+  );
+  const row = claimed.rows[0];
+  if (!row) throw unusableRequest();
+  return row;
+}
+
 function maskedEmail(email: string | null): string {
   const separator = email?.lastIndexOf("@") ?? -1;
   if (!email || separator <= 0 || separator === email.length - 1) {
@@ -221,6 +244,60 @@ async function decidedRedirect(response: Response): Promise<string> {
   throw new Error("The authorization decision could not be recorded");
 }
 
+/**
+ * Claims a refused request and writes its audit row in one transaction. When the
+ * commit fails its result is unknown, so nothing opens the request again: it is
+ * open exactly when the row was not stored.
+ */
+async function recordRefusal(
+  runtime: OAuthRuntime,
+  request: Request,
+  token: string,
+  userId: string,
+): Promise<void> {
+  const decidedAt = runtime.now();
+  const requestId = oauthRequestId(request);
+  const emit = await runtime.store.database.transaction(async (tx) => {
+    const transaction = postgresTransaction(tx);
+    const { id, params } = await claimConsentRequest(
+      transaction,
+      runtime,
+      token,
+      userId,
+      decidedAt,
+    );
+    // The provider records no event for a refusal, so write it here.
+    return writeOAuthAudit(
+      runtime,
+      {
+        id: `audit:${id}`,
+        eventType: "oauth.consent.denied",
+        action: "oauth.consent",
+        outcome: "denied",
+        userId,
+        clientId: params.client_id,
+        requestId,
+        occurredAt: decidedAt,
+        metadata: { resource: params.resource, scopes: params.scope.split(" ") },
+      },
+      transaction,
+    );
+  });
+  try {
+    await emit();
+  } catch {
+    // The refusal is stored, so a failed report does not change the answer.
+    console.error(
+      JSON.stringify({
+        component: "auth",
+        event: "oauth.consent.denied.emit_failed",
+        requestId,
+        actorId: userId,
+      }),
+    );
+  }
+}
+
 async function decideConsent(
   runtime: OAuthRuntime,
   authfn: AuthFnPluginRuntimeContext,
@@ -244,41 +321,29 @@ async function decideConsent(
     throw new OAuthError("invalid_request", "request is required");
   }
   const userId = session.user.id;
-  const decidedAt = runtime.now();
-  // Claim the request first, so one request yields at most one decision.
-  const claimed = await runtime.pool.query<ConsentRequestRow>(
-    `UPDATE oauth_consent_requests
-        SET consumed_at = $3, user_id = $2
-      WHERE request_hash = $1 AND consumed_at IS NULL AND expires_at > $3
-        AND (user_id IS NULL OR user_id = $2)
-      RETURNING id, params`,
-    [keyedHash(body.request, runtime.tokenPepper), userId, decidedAt],
-  );
-  const pending = claimed.rows[0];
-  if (!pending) throw unusableRequest();
-  const { id, params } = pending;
-  let undecided = !approved;
-  try {
-    const response = await authorize(
-      decisionRequest(runtime, request, params, approved),
+  if (!approved) {
+    // A refusal stores nothing at the provider, so ask it before the claim. When
+    // it fails, the user can still answer the request.
+    const params = await openConsentRequest(runtime, body.request, userId);
+    const redirectTo = await decidedRedirect(
+      await authorize(decisionRequest(runtime, request, params, false)),
     );
-    undecided ||= response.status >= 400 && response.status < 500;
-    const redirectTo = await decidedRedirect(response);
-    if (!approved) {
-      // The provider records no event for a refusal, so write it here.
-      await writeOAuthAudit(runtime, {
-        id: `audit:${id}`,
-        eventType: "oauth.consent.denied",
-        action: "oauth.consent",
-        outcome: "denied",
-        userId,
-        clientId: params.client_id,
-        requestId: oauthRequestId(request),
-        occurredAt: decidedAt,
-        metadata: { resource: params.resource, scopes: params.scope.split(" ") },
-      });
-    }
+    await recordRefusal(runtime, request, body.request, userId);
     return oauthJson({ redirectTo });
+  }
+  // The provider stores an approval, so claim the request before asking it.
+  const { id, params } = await claimConsentRequest(
+    runtime.pool,
+    runtime,
+    body.request,
+    userId,
+    runtime.now(),
+  );
+  let undecided = false;
+  try {
+    const response = await authorize(decisionRequest(runtime, request, params, true));
+    undecided = response.status >= 400 && response.status < 500;
+    return oauthJson({ redirectTo: await decidedRedirect(response) });
   } catch (error) {
     // When nothing was decided, the user can answer the same request again. An
     // approval that ended in a server error may be stored, so it stays used.

@@ -29,7 +29,6 @@
     "@skillplane/shared-domain": "workspace:*",
     "@skillplane/ui": "workspace:*",
     "fflate": "catalog:",
-    "phosphor-svelte": "catalog:",
     "posthog-js": "catalog:"
   },
   "devDependencies": {

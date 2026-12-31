@@ -31,10 +31,12 @@ import {
 } from "@skillplane/storage";
 import { projectionLinked, type LocalStore } from "./store.js";
 import {
+  afterFileReplacement,
   directoryIdentity,
   hash,
   inventory,
   readSafe,
+  renameLeftSource,
   safeDirectory,
   syncDirectory,
   writeAtomic,
@@ -1021,6 +1023,23 @@ function readInstruction(path: string): { bytes: Buffer; mode: number } {
     closeSync(fd);
   }
 }
+/** Refuses unless a rename put the staged file, with its bytes, at path. */
+function assertInstalled(path: string, file: FileIdentity, digest: string): void {
+  let installed = false;
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
+    const fd = openInstruction(path, constants.O_RDONLY, file);
+    try {
+      installed = `sha256:${hash(readFileSync(fd))}` === digest;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  if (!installed)
+    throw new RuntimeError(
+      "PROJECTION_CHANGED",
+      `${path} was changed while Skillplane was replacing it; try again`,
+    );
+}
 function stateOf(record: InstructionRecord, observed: Observed): InstructionState {
   if (observed.kind === "absent") return "missing";
   if (observed.kind === "other" || observed.digest !== record.digest) return "diverged";
@@ -1144,6 +1163,23 @@ function generationDirectory(path: string, id: string, versionId: string): strin
 function syncDirectoryChain(directory: string, parent: string): void {
   for (let dir = directory; dir !== parent; dir = dirname(dir)) syncDirectory(dir);
   syncDirectory(parent);
+}
+/**
+ * Makes the directories above directory durable, up to the first one this user
+ * does not own. An earlier run may have created them without syncing. It made
+ * them readable, so one that this user may not read is not one of those.
+ */
+function syncOwnedAncestors(directory: string): void {
+  const uid = process.getuid?.();
+  for (let dir = dirname(directory); lstatSync(dir).uid === uid; dir = dirname(dir)) {
+    try {
+      syncDirectory(dir);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EACCES" && code !== "EPERM") throw error;
+    }
+    if (dir === dirname(dir)) return;
+  }
 }
 /**
  * Makes a rename or unlink in path's directory durable. A directory that no
@@ -1617,9 +1653,12 @@ export class InstructionProjections {
     // Set once the target may be replaced. Until then nothing reached the
     // target, so the journal and temp file go; after it they stay for
     // recover(), which needs the temp file's absence as proof of the rename.
-    const progress = { renaming: false, foreign: false };
+    const progress = { renaming: false, foreign: false, linked: false };
     const prepared: WrittenFile = { path: temp, digest: record.digest };
     let result: InstructionRecord;
+    unchanged();
+    syncOwnedAncestors(parent);
+    unchanged();
     try {
       // The journal is committed before the temp file exists, so recover()
       // can always find and remove a temp file a crash left behind. It names
@@ -1681,11 +1720,25 @@ export class InstructionProjections {
           throw error;
         }
         renameSync(temp, path);
-        this.fault?.("after-rename");
-        syncDirectory(parent);
-        this.fault?.("after-swap");
-        unchanged();
-        checkGeneration();
+        if (renameLeftSource(temp, path)) {
+          unchanged();
+          progress.renaming = false;
+          progress.linked = true;
+          throw new RuntimeError("UNSAFE_FILE");
+        }
+        afterFileReplacement(
+          path,
+          () => {
+            this.fault?.("after-rename");
+            syncDirectory(parent);
+            this.fault?.("after-swap");
+            assertInstalled(path, requireValue(prepared.file), record.digest);
+          },
+          () => {
+            unchanged();
+            checkGeneration();
+          },
+        );
         if (current) this.archive(current);
         this.store.set(`instruction:${id}`, record);
         if (owner) this.claim(id, owner);
@@ -1705,7 +1758,9 @@ export class InstructionProjections {
           // The journal stays; the temp file is still removed below.
         }
         try {
-          if (!progress.foreign) this.discard(cleanupKey, temp, directory, prepared);
+          // A temp file still linked to the target is left to recover().
+          if (!progress.foreign && !progress.linked)
+            this.discard(cleanupKey, temp, directory, prepared);
         } catch (found) {
           if (found instanceof RuntimeError) throw found;
           // recover() removes the temp file its cleanup entry names.
@@ -1716,7 +1771,7 @@ export class InstructionProjections {
     // A renamed temp file is already gone and left no cleanup entry; a write
     // that lost the lock to the same version left both. The record is
     // committed either way, so a failed unlink is left to recover().
-    this.discard(cleanupKey, temp, directory, prepared);
+    if (!progress.renaming) this.discard(cleanupKey, temp, directory, prepared);
     return result;
   }
   /**
@@ -2404,6 +2459,9 @@ export class InstructionProjections {
             "BACKUP_INVALID",
             `The backup of ${path} at ${adoption.original.path} changed; nothing was restored`,
           );
+        assertDirectory(dirname(path), directory);
+        syncOwnedAncestors(dirname(path));
+        assertDirectory(dirname(path), directory);
       }
       const marker: InstructionUninstall = {
         id,
@@ -2463,7 +2521,7 @@ export class InstructionProjections {
     if (prior && directory)
       this.discard(this.uninstallCleanupKey(prior), prior.temp, directory);
     this.fault?.("after-mark");
-    const progress = { replacing: false };
+    const progress = { replacing: false, restored: false, linked: false };
     const unchanged = () => {
       assertDirectory(dirname(marker.path), directory);
     };
@@ -2510,6 +2568,7 @@ export class InstructionProjections {
               "PROJECTION_CHANGED",
               "Projection changed; try again",
             );
+          this.assertUnwritten(id, marker.path);
           const staged = { ...current, file };
           this.store.set(`${UNINSTALL_PREFIX}${id}`, staged);
           return staged;
@@ -2545,9 +2604,26 @@ export class InstructionProjections {
         } else if (adoption) {
           replace("before-swap", () => {
             renameSync(marker.temp, path);
+            if (!renameLeftSource(marker.temp, path)) return;
+            unchanged();
+            progress.replacing = false;
+            progress.linked = true;
+            throw new RuntimeError("UNSAFE_FILE");
           });
-          this.fault?.("after-rename");
-          syncDirectory(parent);
+          afterFileReplacement(
+            path,
+            () => {
+              this.fault?.("after-rename");
+              syncDirectory(parent);
+              assertInstalled(
+                path,
+                requireValue(marker.file),
+                adoption.original.digest,
+              );
+            },
+            unchanged,
+          );
+          progress.restored = true;
         } else if (observed.kind !== "absent") {
           replace("before-unlink", () => {
             unlinkSync(path);
@@ -2555,7 +2631,7 @@ export class InstructionProjections {
           syncDirectory(parent);
         }
         // The directory synced above is the one that holds the change.
-        unchanged();
+        if (!progress.restored) unchanged();
         this.forget(id);
         // The target now holds the original bytes, so its copy goes with the
         // adoption, under the lock so a concurrent adopt's copy is never lost.
@@ -2572,7 +2648,8 @@ export class InstructionProjections {
             if (current?.temp === marker.temp) this.abandon(current);
           });
           const key = this.uninstallCleanupKey(marker);
-          if (directory) this.discard(key, marker.temp, directory, prepared());
+          if (directory && !progress.linked)
+            this.discard(key, marker.temp, directory, prepared());
         } catch (found) {
           if (found instanceof RuntimeError) throw found;
           // recover() removes the marker and its temp file.

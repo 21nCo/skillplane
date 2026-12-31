@@ -9,12 +9,7 @@
   import { getSkillFile } from "$lib/skills/api.js";
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArrowRightIcon,
-    ClockCounterClockwiseIcon,
-    FileTextIcon,
-    ShieldCheckIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -83,7 +78,7 @@
             })}
           >
             Browse content
-            {#snippet trailing()}<ArrowRightIcon weight="bold" />{/snippet}
+            {#snippet trailing()}<Icon name="ph-arrow-right-bold" />{/snippet}
           </Button>
         </div>
         {#if loadingMarkdown}
@@ -150,7 +145,7 @@
             skillSlug: detail.skill.slug,
           })}
         >
-          <FileTextIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-file-text-duotone" aria-hidden="true" />
           <span><strong>Content</strong><small>Inspect verified files</small></span>
         </a>
         <a
@@ -159,7 +154,7 @@
             skillSlug: detail.skill.slug,
           })}
         >
-          <ClockCounterClockwiseIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-clock-counter-clockwise-duotone" aria-hidden="true" />
           <span><strong>Versions</strong><small>Compare immutable history</small></span>
         </a>
         <a
@@ -168,7 +163,7 @@
             skillSlug: detail.skill.slug,
           })}
         >
-          <ShieldCheckIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-shield-check-duotone" aria-hidden="true" />
           <span><strong>Settings</strong><small>Visibility and lifecycle</small></span>
         </a>
       </section>

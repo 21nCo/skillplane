@@ -76,6 +76,22 @@ export class LocalStore {
     this.db
       .exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      -- Older instruction writers reserve one of these keys before touching the target.
+      CREATE TRIGGER IF NOT EXISTS fence_legacy_instruction_write BEFORE INSERT ON kv
+      WHEN NEW.key GLOB 'instruction-uninstall:*' OR NEW.key GLOB 'instruction-journal:*:*'
+      BEGIN
+        WITH legacy(suffix) AS (
+          SELECT CASE WHEN NEW.key GLOB 'instruction-uninstall:*'
+            THEN substr(NEW.key, length('instruction-uninstall:') + 1) || ':'
+            ELSE substr(NEW.key, length('instruction-journal:') + 1)
+          END
+        ), guarded(prefix) AS (
+          SELECT 'instruction-guarded-journal:' || substr(suffix, 1, instr(suffix, ':'))
+          FROM legacy
+        )
+        SELECT RAISE(ABORT, 'RECOVERY_PENDING') FROM guarded
+        WHERE EXISTS (SELECT 1 FROM kv WHERE substr(key, 1, length(prefix)) = prefix);
+      END;
       CREATE TABLE IF NOT EXISTS projection_owner (projection_id TEXT NOT NULL, project TEXT NOT NULL, PRIMARY KEY(projection_id, project));
       CREATE INDEX IF NOT EXISTS projection_owner_project ON projection_owner(project, projection_id);
       CREATE TABLE IF NOT EXISTS workspace (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE);
