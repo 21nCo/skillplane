@@ -39,6 +39,23 @@ only after their `expires_at` value. R2 object deletion must first prove that no
 `skill_version_files.r2_object_key` references the object; that storage workflow
 is implemented with the skill bundle subsystem.
 
+`rate-limit:retention` removes expired request-limit counters: rows in `sf_kv`
+whose key starts with `ratelimit-epoch:` and whose `expires_at` has passed. It
+never removes a counter that has not expired, or any other `sf_kv` entry. Set
+`DATABASE_URL` to the control database, or to the combined database where one
+database is both, and run:
+
+```sh
+pnpm --filter @skillplane/db rate-limit:retention
+```
+
+One run removes at most 500 counters; append `--batch-size <n>` to set a limit
+from 1 to 1000. After the build output, the command prints one JSON line,
+`{"event":"rate-limit.retention","deletedCounters":<count>}`. Nothing in this
+repository runs it by itself, so the operator schedules it, often enough that a
+run removes fewer counters than its limit. A run that reaches the limit means
+run it again, or more often.
+
 ## R2 inventory and orphan cleanup
 
 The database inventory is authoritative for references; R2 is authoritative for
