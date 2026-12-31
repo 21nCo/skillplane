@@ -18,6 +18,7 @@ import type {
   SkillVersionDiff,
   SkillVisibility,
 } from "./types.js";
+import type { WorkspaceLimit } from "$lib/publishing/model.js";
 import {
   getSkillBySlugWithDatafn,
   getSkillVersionWithDatafn,
@@ -387,10 +388,27 @@ export async function getAmendmentPolicy(options: {
   return data.policy;
 }
 
+export interface EffectiveAmendmentPolicy {
+  readonly policy: AmendmentPolicy;
+  readonly effectivePolicy: AmendmentPolicy;
+  readonly workspaceRule: WorkspaceLimit | null;
+}
+
+export function getEffectiveAmendmentPolicy(options: {
+  readonly workspaceId: string;
+  readonly skillId: string;
+}): Promise<EffectiveAmendmentPolicy> {
+  return apiRequest<EffectiveAmendmentPolicy>(
+    `/api/v1/skills/${encodeURIComponent(options.skillId)}/amendment-policy?includeEffective=true`,
+    { headers: workspaceHeaders(options.workspaceId) },
+  );
+}
+
 export async function updateAmendmentPolicy(options: {
   readonly workspaceId: string;
   readonly skillId: string;
   readonly policy: AmendmentPolicy;
+  readonly expectedPolicy?: AmendmentPolicy;
   readonly idempotencyKey: string;
 }): Promise<AmendmentPolicy> {
   const data = await apiRequest<{ policy: AmendmentPolicy }>(
@@ -398,7 +416,7 @@ export async function updateAmendmentPolicy(options: {
     {
       method: "PUT",
       headers: workspaceHeaders(options.workspaceId, options.idempotencyKey),
-      ...jsonBody({ policy: options.policy }),
+      ...jsonBody({ policy: options.policy, expectedPolicy: options.expectedPolicy }),
     },
   );
   return data.policy;

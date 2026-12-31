@@ -58,6 +58,8 @@ const controlRewound = [
   "0061_control_entry_from.sql",
   "0062_control_oauth_provider.sql",
   "0063_control_oauth_cutover.sql",
+  "0065_control_policy_scope.sql",
+  "0068_control_kept_topology_tables.sql",
 ];
 const cellsRewound = [
   "0052_regional_skill_groups.sql",
@@ -66,6 +68,9 @@ const cellsRewound = [
   "0055_regional_background_jobs.sql",
   "0056_regional_github_installations.sql",
   "0060_regional_git_binding_status.sql",
+  "0064_regional_publishing_rule.sql",
+  "0066_regional_outdated_reviews.sql",
+  "0067_regional_review_notices.sql",
 ];
 
 function database(label) {
@@ -146,10 +151,26 @@ async function rewind() {
     resolve(packageRoot, "migrations", "rollback", "0061_control_entry_from.sql"),
     "utf8",
   );
+  const rollback = (id) =>
+    readFile(resolve(packageRoot, "migrations", "rollback", id), "utf8");
+  const policyScopeRollback = await rollback("0065_control_policy_scope.sql");
+  const publishingRollbacks = await Promise.all(
+    [
+      "0067_regional_review_notices.sql",
+      "0066_regional_outdated_reviews.sql",
+      "0064_regional_publishing_rule.sql",
+    ].map(rollback),
+  );
   await withPool("control", async (pool) => {
+    await pool.query(policyScopeRollback);
     await pool.query(entryFromRollback);
     await pool.query(signupFromRollback);
     await pool.query(`BEGIN;
+      ALTER TABLE topology_cutover_state
+        DROP COLUMN source_commit, DROP COLUMN database_fingerprints,
+        DROP COLUMN kept_tables, DROP COLUMN kept_tables_removed_at,
+        DROP COLUMN kept_tables_comparison;
+      DROP FUNCTION skillplane_refuse_kept_table_write();
       ALTER TABLE public_skill_version_lifecycle
         DROP CONSTRAINT public_skill_version_lifecycle_withdrawn_sequence_check,
         DROP COLUMN withdrawn_sequence;
@@ -170,7 +191,8 @@ async function rewind() {
                     '0057_control_authfn_otp_email_index.sql',
                     '0059_control_atomic_kv.sql',
                     '0062_control_oauth_provider.sql',
-                    '0063_control_oauth_cutover.sql');
+                    '0063_control_oauth_cutover.sql',
+                    '0068_control_kept_topology_tables.sql');
       COMMIT;`);
   });
   const artifactKindRollback = await readFile(
@@ -179,6 +201,7 @@ async function rewind() {
   );
   for (const label of ["in-south", "us-east"]) {
     await withPool(label, async (pool) => {
+      for (const sql of publishingRollbacks) await pool.query(sql);
       await pool.query(`BEGIN;
         DROP TABLE github_installation_states, github_installations;
         ALTER TABLE skill_sources DROP COLUMN github_installation_id;

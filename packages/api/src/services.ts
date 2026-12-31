@@ -443,6 +443,7 @@ export async function buildApiServices(
         skillService.idempotency,
         controlDatabase.pool,
         compositionService,
+        runtime.deployment.topology.public.appAuthority,
       ),
       amendmentPolicyService,
       amendmentReviewService: new AmendmentReviewService(
@@ -450,6 +451,11 @@ export async function buildApiServices(
         bundleStorage,
         skillService.idempotency,
         compositionService,
+        {
+          controlPool: controlDatabase.pool,
+          appAuthority: runtime.deployment.topology.public.appAuthority,
+          cursorSecret: tenancySecret,
+        },
       ),
       skillVersionService: new SkillVersionService(
         database.pool,

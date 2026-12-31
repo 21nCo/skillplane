@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { Badge } from "@skillplane/ui";
-  import { GitBranchIcon, RobotIcon, UserCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import type { SkillVersion } from "./types.js";
 
   let {
@@ -45,11 +45,11 @@
         <div class="version-title">
           <span>
             {#if version.source === "agent_amendment"}
-              <RobotIcon weight="duotone" aria-hidden="true" />
+              <Icon name="ph-robot-duotone" aria-hidden="true" />
             {:else if version.source === "human"}
-              <UserCircleIcon weight="duotone" aria-hidden="true" />
+              <Icon name="ph-user-circle-duotone" aria-hidden="true" />
             {:else}
-              <GitBranchIcon weight="duotone" aria-hidden="true" />
+              <Icon name="ph-git-branch-duotone" aria-hidden="true" />
             {/if}
             <strong>
               {version.semanticVersion

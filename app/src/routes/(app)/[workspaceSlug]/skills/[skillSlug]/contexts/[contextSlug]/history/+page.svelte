@@ -18,7 +18,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
   import { Badge, Select } from "@skillplane/ui";
-  import { ArrowLeftIcon, ClockCounterClockwiseIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -133,13 +133,13 @@
         },
       )}
     >
-      <ArrowLeftIcon weight="bold" aria-hidden="true" />
+      <Icon name="ph-arrow-left-bold" aria-hidden="true" />
       {context.name}
     </a>
 
     <header>
       <span class="mark" aria-hidden="true">
-        <ClockCounterClockwiseIcon weight="duotone" />
+        <Icon name="ph-clock-counter-clockwise-duotone" />
       </span>
       <div>
         <p>Append-only audit trail</p>

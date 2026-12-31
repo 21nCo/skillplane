@@ -60,6 +60,9 @@ const regionalTables = [
   "regional_projection_sequences",
   "regional_projection_outbox",
   "background_jobs",
+  "workspace_publishing_rules",
+  "workspace_review_notices",
+  "review_notice_deliveries",
   "github_installations",
   "github_installation_states",
 ] as const;

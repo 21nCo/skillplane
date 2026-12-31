@@ -6,7 +6,13 @@ import {
   backfillLegacyPublicSkillProjections,
   migrateLegacyWorkspaceBatch,
 } from "../packages/control-plane/dist/index.js";
-import { migrateDatabase } from "../packages/db/dist/src/index.js";
+import {
+  assertOnlyKeptRegionalTables,
+  closeRegionalTables,
+  migrateDatabase,
+  readTopologyMove,
+  recordCompletedMove,
+} from "../packages/db/dist/src/index.js";
 import { GLOBAL_CONTROL_TABLES } from "../packages/control-plane/dist/table-ownership.js";
 import { Pool } from "pg";
 import {
@@ -20,6 +26,7 @@ import {
   assertRecentTopologyBackups,
   productionTopologyDatabases,
   topologyBackupStatePath,
+  topologyFingerprints,
   verifyProductionTopologyDatabaseOwnership,
   writeTopologyMigrationSafetyState,
 } from "./lib/production-topology-safety.mjs";
@@ -128,10 +135,15 @@ export async function assertTopologyRollbackProof(control) {
     throw new Error("TOPOLOGY_CUTOVER_ROLLBACK_PROOF_REQUIRED");
 }
 
-export async function completeTopologyCutover(controlPool, targetRegionId) {
+// Checks the copy and, in one transaction, closes the old tables for writing,
+// records exactly which ones stay, and marks the cutover complete. The old
+// tables are removed only by scripts/remove-old-topology-tables.mjs.
+export async function completeTopologyCutover(controlPool, targetRegionId, move) {
   const client = await controlPool.connect();
   try {
-    await client.query("BEGIN");
+    // The checks must see what was committed while this waited for its locks.
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    const keptTables = await closeRegionalTables(client);
     const state = await client.query(
       `SELECT state
          FROM topology_cutover_state
@@ -155,17 +167,13 @@ export async function completeTopologyCutover(controlPool, targetRegionId) {
       throw new Error("TOPOLOGY_CUTOVER_PLACEMENTS_INCOMPLETE");
     }
     await assertTopologyRollbackProof(client);
-    const completed = await client.query(
-      `UPDATE topology_cutover_state
-          SET state = 'complete', target_region_id = $1,
-              completed_at = now(), updated_at = now()
-        WHERE id = 'legacy-to-cells' AND state = 'copying'
-        RETURNING id`,
-      [targetRegionId],
-    );
-    if (completed.rowCount !== 1) {
-      throw new Error("TOPOLOGY_CUTOVER_COMPLETION_CONFLICT");
-    }
+    await recordCompletedMove(client, {
+      targetRegionId,
+      sourceCommit: move.sourceCommit,
+      databaseFingerprints: move.databaseFingerprints,
+      keptTables,
+    });
+    await assertOnlyKeptRegionalTables(client, await readTopologyMove(client));
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -268,29 +276,24 @@ export async function migrateTopologyDatabases(options = {}) {
   let cutover;
   let projection;
   let alreadyComplete = false;
+  let move;
   try {
-    const state = await controlPool.query(
-      `SELECT state,
-              to_regclass('public.skills')::text AS regional_table
-         FROM topology_cutover_state
-        WHERE id = 'legacy-to-cells'`,
-    );
-    const current = state.rows[0];
-    if (current?.state === "complete") await assertTopologyRollbackProof(controlPool);
-    if (current?.state === "complete" && current.regional_table === null) {
+    const current = await readTopologyMove(controlPool);
+    if (current?.state === "complete") {
+      // A repeated move or a later release: nothing is copied, and the old
+      // tables stay as the completed move left them.
+      await assertTopologyRollbackProof(controlPool);
       alreadyComplete = true;
-    } else if (current?.state === "complete") {
-      cutover = { migrated: [], verifiedExisting: [] };
-      projection = { projected: 0, reconciledWorkspaces: 0 };
     } else {
-      await controlPool.query(
+      const started = await controlPool.query(
         `UPDATE topology_cutover_state
             SET state = 'copying', target_region_id = $1,
                 started_at = COALESCE(started_at, now()),
                 completed_at = NULL, updated_at = now()
-          WHERE id = 'legacy-to-cells'`,
+          WHERE id = 'legacy-to-cells' AND state <> 'complete'`,
         [initialWorkspaceRegion],
       );
+      if (started.rowCount !== 1) throw new Error("TOPOLOGY_CUTOVER_START_CONFLICT");
       const cutoverBuckets = assertDistinctTopologyCutoverBuckets(
         topologyBuckets.legacy,
         topologyBuckets.cells[initialWorkspaceRegion],
@@ -317,8 +320,12 @@ export async function migrateTopologyDatabases(options = {}) {
         publicObjects,
         regionId: initialWorkspaceRegion,
       });
-      await completeTopologyCutover(controlPool, initialWorkspaceRegion);
+      await completeTopologyCutover(controlPool, initialWorkspaceRegion, {
+        sourceCommit: sourceRevision.commit,
+        databaseFingerprints: topologyFingerprints(databases),
+      });
     }
+    move = await readTopologyMove(controlPool);
   } finally {
     await Promise.allSettled([controlPool.end(), targetPool.end()]);
   }
@@ -328,8 +335,12 @@ export async function migrateTopologyDatabases(options = {}) {
     initialWorkspaceRegion,
     workspaceRegions: manifest.cells.map((cell) => cell.regionId),
   });
-  await verifyProductionTopologyDatabaseOwnership(manifest, databases);
-  const safety = await writeTopologyMigrationSafetyState({
+  await verifyProductionTopologyDatabaseOwnership(manifest, databases, {
+    tlsEvidence: options.tlsEvidence,
+  });
+  const writeSafetyState =
+    options.writeSafetyState ?? writeTopologyMigrationSafetyState;
+  const safety = await writeSafetyState({
     sourceRevision,
     manifest,
     databases,
@@ -342,6 +353,7 @@ export async function migrateTopologyDatabases(options = {}) {
     control,
     cells,
     cutoverComplete: true,
+    move,
   });
   return {
     ok: true,
@@ -350,6 +362,8 @@ export async function migrateTopologyDatabases(options = {}) {
     cutover: cutover ?? { migrated: [], verifiedExisting: [] },
     projection: projection ?? { projected: 0, reconciledWorkspaces: 0 },
     alreadyComplete,
+    keptTables: move.keptTables,
+    keptTablesRemovedAt: move.removedAt,
     safety,
   };
 }

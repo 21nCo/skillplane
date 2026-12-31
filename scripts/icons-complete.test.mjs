@@ -190,40 +190,57 @@ function collectSvelteImports(path, node, specifier, imports) {
   }
 }
 
-function checkModuleReferences(path, source, svelteImports) {
-  const scriptKind = svelteImports ? ts.ScriptKind.TS : undefined;
+export function walkModuleReferences(
+  path,
+  source,
+  onReference,
+  { includeTypes = false, scriptKind } = {},
+) {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false, scriptKind);
   function visit(node) {
     let specifier;
+    let dynamic = false;
     if (ts.isImportDeclaration(node)) {
-      if (node.importClause?.isTypeOnly) return;
+      if (!includeTypes && node.importClause?.isTypeOnly) return;
       specifier = node.moduleSpecifier;
     } else if (ts.isExportDeclaration(node)) {
-      if (node.isTypeOnly) return;
+      if (!includeTypes && node.isTypeOnly) return;
       specifier = node.moduleSpecifier;
     } else if (ts.isImportEqualsDeclaration(node)) {
-      if (node.isTypeOnly) return;
+      if (!includeTypes && node.isTypeOnly) return;
       if (ts.isExternalModuleReference(node.moduleReference)) {
         specifier = node.moduleReference.expression;
       }
+    } else if (includeTypes && ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      specifier = node.argument.literal;
     } else if (ts.isCallExpression(node)) {
-      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        const argument = node.arguments[0];
-        checkDynamicImport(
-          path,
-          argument && ts.isStringLiteralLike(argument) ? argument.text : undefined,
-        );
-      } else if (isCommonJsRequire(node.expression)) {
+      dynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      if (dynamic || isCommonJsRequire(node.expression)) {
         specifier = node.arguments[0];
       }
     }
-    if (specifier && ts.isStringLiteralLike(specifier) && phosphorImport.test(specifier.text)) {
-      assert.ok(svelteImports, `${path}: cannot resolve Phosphor usage outside Svelte`);
-      collectSvelteImports(path, node, specifier.text, svelteImports);
-    }
+    const literal = specifier && ts.isStringLiteralLike(specifier) ? specifier.text : undefined;
+    if (dynamic || literal !== undefined) onReference(literal, node, dynamic);
     ts.forEachChild(node, visit);
   }
   visit(file);
+}
+
+function checkModuleReferences(path, source, svelteImports) {
+  const scriptKind = svelteImports ? ts.ScriptKind.TS : undefined;
+  walkModuleReferences(
+    path,
+    source,
+    (specifier, node, dynamic) => {
+      if (dynamic) {
+        checkDynamicImport(path, specifier);
+      } else if (phosphorImport.test(specifier)) {
+        assert.ok(svelteImports, `${path}: cannot resolve Phosphor usage outside Svelte`);
+        collectSvelteImports(path, node, specifier, svelteImports);
+      }
+    },
+    { scriptKind },
+  );
 }
 
 function iconsInSource(path, source) {

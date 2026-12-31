@@ -8,13 +8,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArchiveIcon,
-    ArrowCounterClockwiseIcon,
-    GlobeHemisphereWestIcon,
-    LockKeyIcon,
-    ShieldCheckIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const detail = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -114,7 +108,7 @@
     <section class="panel">
       <header>
         <div class="panel-icon" aria-hidden="true">
-          <LockKeyIcon weight="duotone" />
+          <Icon name="ph-lock-key-duotone" />
         </div>
         <div>
           <h2>Visibility</h2>
@@ -151,7 +145,7 @@
 
       {#if detail.skill.visibility === "public" && !detail.skill.archivedAt}
         <div class="public-link">
-          <GlobeHemisphereWestIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-globe-hemisphere-west-fill" aria-hidden="true" />
           <span>
             Public retrieval is active.
             <a
@@ -170,7 +164,7 @@
     <section class="panel">
       <header>
         <div class="panel-icon" aria-hidden="true">
-          <ShieldCheckIcon weight="duotone" />
+          <Icon name="ph-shield-check-duotone" />
         </div>
         <div>
           <h2>Amendment policy</h2>
@@ -189,7 +183,7 @@
     <section class="panel lifecycle">
       <header>
         <div class="panel-icon" aria-hidden="true">
-          <ArchiveIcon weight="duotone" />
+          <Icon name="ph-archive-duotone" />
         </div>
         <div>
           <h2>Lifecycle</h2>
@@ -213,7 +207,7 @@
               onclick={() => void changeArchiveState(false)}
             >
               {#snippet leading()}
-                <ArrowCounterClockwiseIcon weight="bold" />
+                <Icon name="ph-arrow-counter-clockwise-bold" />
               {/snippet}
               Restore skill
             </Button>
@@ -223,7 +217,7 @@
               disabled={action !== "idle"}
               onclick={() => (archiveOpen = true)}
             >
-              {#snippet leading()}<ArchiveIcon weight="bold" />{/snippet}
+              {#snippet leading()}<Icon name="ph-archive-bold" />{/snippet}
               Archive skill
             </Button>
           {/if}

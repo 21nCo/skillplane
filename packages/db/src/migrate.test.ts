@@ -75,6 +75,11 @@ describe("migration chain", () => {
       "0061_control_entry_from.sql",
       "0062_control_oauth_provider.sql",
       "0063_control_oauth_cutover.sql",
+      "0064_regional_publishing_rule.sql",
+      "0065_control_policy_scope.sql",
+      "0066_regional_outdated_reviews.sql",
+      "0067_regional_review_notices.sql",
+      "0068_control_kept_topology_tables.sql",
     ]);
     expect(new Set(migrations.map((migration) => migration.sha256)).size).toBe(
       migrations.length,
@@ -104,6 +109,8 @@ describe("migration chain", () => {
     for (const id of [
       "0062_control_oauth_provider.sql",
       "0063_control_oauth_cutover.sql",
+      "0065_control_policy_scope.sql",
+      "0068_control_kept_topology_tables.sql",
     ]) {
       expect(migrations.find((migration) => migration.id === id)?.roles).toEqual([
         "combined",

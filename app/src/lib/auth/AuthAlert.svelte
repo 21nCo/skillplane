@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { WarningCircleIcon as WarningCircle } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   let {
     id,
@@ -9,7 +9,7 @@
 </script>
 
 <div class="alert" {id} role="alert">
-  <WarningCircle size={18} weight="fill" aria-hidden="true" />
+  <Icon name="ph-warning-circle-fill" size={18} aria-hidden="true" />
   <div>
     <p>{message}</p>
     {#if requestId}

@@ -36,7 +36,18 @@ const routeActions: readonly [RegExp, WorkspaceAction, WorkspaceAction][] = [
   [/^\/api\/v1\/analytics/u, "analytics:read", "analytics:read"],
   [/^\/api\/v1\/audit/u, "audit:read", "audit:read"],
 ];
-export function requiredAction(path: string, method: string): WorkspaceAction | null {
+export function requiredAction(
+  path: string,
+  method: string,
+  principalKind?: "user" | "service",
+): WorkspaceAction | null {
+  if (
+    method === "PUT" &&
+    principalKind === "service" &&
+    /^\/api\/v1\/skills\/[^/]+\/amendment-policy$/u.test(path)
+  ) {
+    return "skills:policy";
+  }
   const read = ["GET", "HEAD", "OPTIONS"].includes(method);
   const match = routeActions.find(([pattern]) => pattern.test(path));
   if (!match) return null;
@@ -63,7 +74,12 @@ export function authorizationMiddleware(): MiddlewareHandler<ApiEnvironment> {
       await next();
       return;
     }
-    const action = requiredAction(context.req.path, context.req.method);
+    const servicePrincipal = context.get("servicePrincipal");
+    const action = requiredAction(
+      context.req.path,
+      context.req.method,
+      servicePrincipal?.kind,
+    );
     if (action) {
       const explicitPublicSkillRead =
         action === "skills:read" &&
@@ -72,7 +88,6 @@ export function authorizationMiddleware(): MiddlewareHandler<ApiEnvironment> {
         await next();
         return;
       }
-      const servicePrincipal = context.get("servicePrincipal");
       const requestedWorkspace = requestedWorkspaceId(context);
       const routedPublicSkillRead =
         action === "skills:read" &&

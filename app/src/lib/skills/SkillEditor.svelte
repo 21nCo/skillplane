@@ -3,7 +3,7 @@
   import CompositionEditor, { type Dependency } from "./CompositionEditor.svelte";
   import { Button, Select, Textarea } from "@skillplane/ui";
   import MarkdownEditor from "$lib/markdown/MarkdownEditor.svelte";
-  import { CheckCircleIcon, WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
   import { createSkillCandidate, getSkillRepairBundle } from "./api.js";
@@ -199,13 +199,13 @@
 
   {#if progress}
     <p class="progress" role="status">
-      <CheckCircleIcon weight="duotone" aria-hidden="true" />
+      <Icon name="ph-check-circle-duotone" aria-hidden="true" />
       {progress}
     </p>
   {/if}
   {#if error}
     <p class="error" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
+      <Icon name="ph-warning-circle-fill" aria-hidden="true" />
       {error}
     </p>
   {/if}

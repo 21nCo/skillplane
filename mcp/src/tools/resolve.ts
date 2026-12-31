@@ -135,6 +135,7 @@ export async function resolveSkill(
       | "skills:write"
       | "skills:amend"
       | "skills:publish"
+      | "skills:policy"
       | "contexts:read"
       | "contexts:write";
     readonly allowPublic: boolean;

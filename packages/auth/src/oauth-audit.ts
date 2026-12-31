@@ -10,7 +10,7 @@ import {
   writeControlPlaneAuditEvent,
 } from "@skillplane/observability";
 import { oauthConnectionId } from "./oauth-connections.js";
-import type { OAuthRuntime } from "./oauth-runtime.js";
+import type { OAuthQueryable, OAuthRuntime } from "./oauth-runtime.js";
 
 export interface OAuthAuditInput {
   readonly id: string;
@@ -32,12 +32,17 @@ function isDuplicateRow(error: unknown): boolean {
  * Records one OAuth decision in the audit ledger, under the user's own workspace
  * when there is one: a user can approve a client before having any.
  * Writing the same `id` again changes nothing, so a copy can be retried.
+ *
+ * With a `transaction` the row belongs to it. The event is then not emitted here:
+ * call the returned function after the commit.
  */
 export async function writeOAuthAudit(
   runtime: OAuthRuntime,
   input: OAuthAuditInput,
-): Promise<void> {
-  const workspace = await runtime.pool.query<{ readonly workspace_id: string }>(
+  transaction?: OAuthQueryable,
+): Promise<() => Promise<void>> {
+  const database: OAuthQueryable = transaction ?? runtime.pool;
+  const workspace = await database.query<{ readonly workspace_id: string }>(
     `SELECT w.id AS workspace_id
        FROM workspace_memberships m
        JOIN workspaces w ON w.id = m.workspace_id
@@ -46,8 +51,10 @@ export async function writeOAuthAudit(
       LIMIT 1`,
     [input.userId],
   );
+  // A duplicate row would otherwise abort the caller's whole transaction.
+  await transaction?.query("SAVEPOINT oauth_audit");
   try {
-    await writeControlPlaneAuditEvent(runtime.pool, {
+    await writeControlPlaneAuditEvent(database, {
       id: input.id,
       workspaceId: workspace.rows[0]?.workspace_id ?? null,
       eventType: input.eventType,
@@ -64,17 +71,21 @@ export async function writeOAuthAudit(
       metadata: input.metadata,
     });
   } catch (error) {
-    if (isDuplicateRow(error)) return;
-    throw error;
+    if (!isDuplicateRow(error)) throw error;
+    await transaction?.query("ROLLBACK TO SAVEPOINT oauth_audit");
+    return () => Promise.resolve();
   }
-  await runtime.emit({
-    type: input.eventType,
-    requestId: input.requestId,
-    outcome: input.outcome,
-    actorId: input.userId,
-    clientId: input.clientId,
-    metadata: redactAuditMetadata(input.metadata).value,
-  });
+  const emit = () =>
+    runtime.emit({
+      type: input.eventType,
+      requestId: input.requestId,
+      outcome: input.outcome,
+      actorId: input.userId,
+      clientId: input.clientId,
+      metadata: redactAuditMetadata(input.metadata).value,
+    });
+  if (!transaction) await emit();
+  return emit;
 }
 
 const LIFECYCLE_AUDIT = {

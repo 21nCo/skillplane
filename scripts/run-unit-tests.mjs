@@ -12,6 +12,7 @@ const localRuntimeTests = spawnSync(
   [
     "--test",
     "scripts/brand.test.mjs",
+    "scripts/brand-uifn.test.mjs",
     "docs/tests/security-policy.test.mjs",
     "docs/tests/canonical.test.mjs",
     "scripts/lib/local-postgres-port.test.mjs",
@@ -37,6 +38,7 @@ const localRuntimeTests = spawnSync(
     "scripts/test-local-oauth.test.mjs",
     "scripts/production-smoke.test.mjs",
     "scripts/production-topology-safety.test.mjs",
+    "scripts/topology-comparison.test.mjs",
     "scripts/release-tags.test.mjs",
     "scripts/rollback.test.mjs",
     "scripts/topology-manifest.test.mjs",
@@ -47,6 +49,9 @@ const localRuntimeTests = spawnSync(
     "scripts/icons-setup.test.mjs",
     "scripts/icons-complete.test.mjs",
     "scripts/icons-packages.test.mjs",
+    "scripts/icons-app-lib.test.mjs",
+    "scripts/icons-app-pages.test.mjs",
+    "scripts/icons-adoption.test.mjs",
   ],
   {
     cwd: repoRoot,

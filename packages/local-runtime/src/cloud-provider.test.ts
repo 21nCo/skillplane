@@ -340,6 +340,39 @@ function fixture() {
     cloud: new CloudWorkspaceProvider(workspace, transport),
   };
 }
+
+it("rejects a substituted published version before fetching files", async () => {
+  const { local, cloud, calls } = fixture();
+  await local.create(request);
+  const signal = new AbortController().signal;
+  await expect(
+    cloud.fetchPublishedManifest(request.slug, "2.0.0", signal),
+  ).rejects.toMatchObject({ code: "WORKSPACE_MISMATCH" });
+  expect(calls).toEqual(["skills_list", "skill_retrieve"]);
+});
+
+it("uses the same cancellation signal for listing and reading the manifest", async () => {
+  const { local, workspace, transport } = fixture();
+  await local.create(request);
+  const controller = new AbortController();
+  const reason = new Error("test-cancelled");
+  const calls: string[] = [];
+  const cloud = new CloudWorkspaceProvider(workspace, {
+    async call(name, args, signal) {
+      expect(signal).toBe(controller.signal);
+      calls.push(name);
+      const result = await transport.call(name, args, signal);
+      controller.abort(reason);
+      return result;
+    },
+    download: transport.download,
+  });
+  await expect(
+    cloud.fetchPublishedManifest(request.slug, undefined, controller.signal),
+  ).rejects.toBe(reason);
+  expect(calls).toEqual(["skills_list"]);
+});
+
 // McpTransport's error for a base server whose strict skills_list input
 // schema rejects the kind argument (MCPFN_INVALID_ARGUMENTS in text content).
 const rejection = (property: string) =>

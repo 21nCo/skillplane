@@ -23,6 +23,194 @@ const cli = resolve(packageRoot, "dist/skillplane.mjs");
 beforeAll(() => {
   execFileSync(process.execPath, ["build.mjs"], { cwd: packageRoot });
 });
+
+it("documents fetch without confusing its version option with the CLI version", () => {
+  const result = spawnSync(
+    process.execPath,
+    [cli, "fetch", "--version", "1.0.0", "--help"],
+    { encoding: "utf8", timeout: 5_000 },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain("fetch NAME DIR");
+  expect(result.stdout).toContain("--manifest-only");
+  expect(result.stdout).toContain("--timeout SECONDS");
+});
+
+it("fetches a published skill by slug from an offline primary workspace", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-offline-fetch-")));
+  roots.push(root);
+  const run = (...args: string[]) =>
+    execFileSync(
+      process.execPath,
+      [cli, "--home", join(root, "state"), "--project", root, ...args],
+      { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "pipe"] },
+    );
+  run("init", "Test Offline");
+  const request = join(root, "request.json");
+  const dir = join(root, "fetched");
+  writeFileSync(
+    request,
+    JSON.stringify({
+      slug: "test-offline",
+      name: "Test Offline",
+      instructions: "# Test Offline\n\nTest offline fetch.\n",
+      idempotencyKey: "test-create",
+    }),
+  );
+  run("create", request);
+  expect(run("fetch", "test-offline", dir, "--version", "1.0.0")).toBe(
+    readFileSync(join(dir, ".skillplane-fetch.json"), "utf8"),
+  );
+  expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toContain("Test offline fetch.");
+});
+
+it("dispatches amend by filesystem type and keeps FILE output with or without result", async () => {
+  const { main } = await import("./cli.js");
+  const { CloudWorkspaceProvider, Runtime } = await import("./index.js");
+  const { hash } = await import("./files.js");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-amend-")));
+  roots.push(root);
+  const workspace = {
+    provider: "cloud",
+    id: "test-workspace",
+    profile: "test-key",
+    endpoint: "https://mcp.example.test/mcp",
+  } as const;
+  writeFileSync(
+    join(root, "skillplane.json"),
+    JSON.stringify({ formatVersion: 1, primary: workspace }),
+  );
+  const file = join(root, "request");
+  const dir = join(root, "folder.json");
+  mkdirSync(dir);
+  const request = {
+    skillId: "skill:test-example",
+    baseVersionId: "skill-version:test-base",
+    idempotencyKey: "test-amend-file",
+    proposedBump: "patch",
+    changes: [],
+    learning: { summary: "Test amendment" },
+  };
+  const time = "2026-01-01T00:00:00.000Z";
+  let rich = false;
+  const calls: unknown[] = [];
+  const provider = new CloudWorkspaceProvider(workspace, {
+    async call(name, args) {
+      expect(name).toBe("skill_amend");
+      const input = { ...args };
+      delete input.caller;
+      calls.push(input);
+      return {
+        requestId: "test-request",
+        skillId: request.skillId,
+        baseVersionId: request.baseVersionId,
+        candidate: {
+          id: "skill-version:test-amend",
+          revision: 2,
+          state: "candidate",
+          semanticVersion: null,
+          digest: `sha256:${hash("test-content")}`,
+          proposedBump: "patch",
+          createdAt: time,
+          publishedAt: null,
+        },
+        review: { id: "test-review", status: "pending" },
+        policyDecision: {
+          outcome: "review_required",
+          reason: "policy_requires_review",
+          matchedRule: null,
+        },
+        autoPublished: false,
+        ...(rich
+          ? {
+              result: {
+                outcome: "waiting",
+                message: "Waiting for review.",
+                versionId: "skill-version:test-amend",
+                semanticVersion: null,
+                reason: "policy_requires_review",
+                rule: null,
+                limit: null,
+                reviewUrl: null,
+              },
+            }
+          : {}),
+      };
+    },
+    async download() {
+      throw new Error("Unexpected asset request");
+    },
+  });
+  const retrieve = vi
+    .spyOn(provider, "retrieve")
+    .mockImplementation(
+      async () => ({}) as Awaited<ReturnType<typeof provider.retrieve>>,
+    );
+  const connect = vi.spyOn(Runtime.prototype, "provider").mockReturnValue(provider);
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  onTestFinished(() => {
+    log.mockRestore();
+    connect.mockRestore();
+    retrieve.mockRestore();
+  });
+  const context = ["--home", join(root, "state"), "--project", root, "amend"];
+  for (const includeResult of [undefined, true]) {
+    rich = includeResult === true;
+    writeFileSync(file, JSON.stringify({ ...request, includeResult }));
+    await main([...context, file]);
+  }
+  const legacyOutput =
+    '{\n  "skillId": "skill:test-example",\n  "versionId": "skill-version:test-amend"\n}';
+  expect(log.mock.calls).toEqual([[legacyOutput], [legacyOutput]]);
+  expect(calls).toEqual([
+    { ...request, includeResult: true },
+    { ...request, includeResult: true },
+  ]);
+  await expect(main([...context, dir])).rejects.toMatchObject({
+    code: "AMEND_NOTE_INVALID",
+  });
+  expect(calls).toHaveLength(2);
+});
+
+it("uses plain folder errors and preserves the packaged FILE error bytes and exit code", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skillplane-cli-amend-exit-")));
+  roots.push(root);
+  const common = [cli, "--home", join(root, "state"), "--project", root];
+  const opts = {
+    encoding: "utf8",
+    timeout: 5_000,
+    env: { ...process.env, NODE_NO_WARNINGS: "1" },
+  } as const;
+  expect(
+    spawnSync(process.execPath, [...common, "init", "Test Offline"], opts).status,
+  ).toBe(0);
+  const file = join(root, "invalid");
+  writeFileSync(file, "{");
+  const legacy = spawnSync(process.execPath, [...common, "amend", file], opts);
+  expect({
+    status: legacy.status,
+    stdout: legacy.stdout,
+    stderr: legacy.stderr,
+  }).toEqual({
+    status: 1,
+    stdout: "",
+    stderr:
+      '{"error":"request_failed","message":"Request failed validation or authorization; inspect inputs and run doctor"}\n',
+  });
+  const dir = join(root, "folder.json");
+  mkdirSync(dir);
+  const folder = spawnSync(process.execPath, [...common, "amend", dir], opts);
+  expect({
+    status: folder.status,
+    stdout: folder.stdout,
+    stderr: folder.stderr,
+  }).toEqual({
+    status: 1,
+    stdout: "",
+    stderr: "Fetch the whole skill from this workspace before amending the folder.\n",
+  });
+});
+
 describe("packaged global CLI", () => {
   it("prints the package version from a standalone executable", () => {
     const root = mkdtempSync(join(tmpdir(), "skillplane-cli-version-"));

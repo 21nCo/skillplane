@@ -18,7 +18,7 @@
   } from "$lib/skills/bundle.js";
   import type { SkillVisibility } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowLeftIcon, CheckCircleIcon, WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   // The static creation route would hide the overview of a skill with this slug.
   const CREATE_ROUTE_SLUG = "new";
@@ -141,7 +141,7 @@
         workspaceSlug: workspace.slug,
       })}
     >
-      <ArrowLeftIcon weight="bold" aria-hidden="true" /> Skills
+      <Icon name="ph-arrow-left-bold" aria-hidden="true" /> Skills
     </a>
   {/if}
 
@@ -267,7 +267,7 @@
           onchange={changed}
         />
         <div class="publish-note">
-          <CheckCircleIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-check-circle-duotone" aria-hidden="true" />
           <p>
             Creation publishes revision 1 as semantic version 1.0.0. The bundle,
             manifest, and file digests become immutable.
@@ -277,13 +277,13 @@
 
       {#if progress}
         <p class="progress" role="status">
-          <CheckCircleIcon weight="duotone" aria-hidden="true" />
+          <Icon name="ph-check-circle-duotone" aria-hidden="true" />
           {progress}
         </p>
       {/if}
       {#if formError}
         <p class="error" role="alert">
-          <WarningCircleIcon weight="fill" aria-hidden="true" />
+          <Icon name="ph-warning-circle-fill" aria-hidden="true" />
           {formError}
         </p>
       {/if}

@@ -2,7 +2,7 @@
   import { capturePostHog } from "$lib/analytics/posthog.client.js";
   import { Button, Input, Select, Textarea } from "@skillplane/ui";
   import MarkdownEditor from "$lib/markdown/MarkdownEditor.svelte";
-  import { WarningCircleIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
   import { createContext } from "./api.js";
   import { learningMetadata, parseJsonObject } from "./metadata.js";
   import type { ContextCreateResult, ContextType } from "./types.js";
@@ -205,7 +205,7 @@
 
   {#if error}
     <p class="error" role="alert">
-      <WarningCircleIcon weight="fill" aria-hidden="true" />
+      <Icon name="ph-warning-circle-fill" aria-hidden="true" />
       {error}
     </p>
   {/if}

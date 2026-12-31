@@ -14,6 +14,7 @@
     "@skillplane/control-plane": "workspace:*",
     "@skillplane/db": "workspace:*",
     "@skillplane/domain": "workspace:*",
+    "@skillplane/email": "workspace:*",
     "pg": "catalog:"
   },
   "devDependencies": {

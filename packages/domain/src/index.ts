@@ -20,6 +20,8 @@ export * from "./service-principals.js";
 export * from "./skill-versions.js";
 export * from "./skills.js";
 export * from "./workspaces.js";
+export * from "./workspace-publishing-rule.js";
+export * from "./review-notice.js";
 export * from "./skill-input.js";
 export { withDomainTransaction } from "./transactions.js";
 

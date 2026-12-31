@@ -77,6 +77,9 @@ export const REGIONAL_WORKSPACE_TABLES = [
   "regional_projection_outbox",
   "regional_workspace_migration_fences",
   "background_jobs",
+  "workspace_publishing_rules",
+  "workspace_review_notices",
+  "review_notice_deliveries",
   "github_installations",
   "github_installation_states",
 ] as const;

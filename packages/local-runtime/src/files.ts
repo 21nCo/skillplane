@@ -27,7 +27,7 @@ export function safeDirectory(path: string, create = true): string {
   path = resolve(path);
   const root = parse(path).root;
   let current = root;
-  for (const part of path.slice(root.length).split(/[\\/]/).filter(Boolean)) {
+  for (const part of path.slice(root.length).split(sep).filter(Boolean)) {
     current = join(current, part);
     if (!create)
       try {
@@ -145,6 +145,44 @@ export interface GuardedWrite {
   check: () => void;
 }
 
+/**
+ * Whether a rename left temp in place because both names already were one file.
+ * A look that fails proves nothing; the checks that follow decide.
+ */
+export function renameLeftSource(temp: string, path: string): boolean {
+  try {
+    const source = lstatSync(temp, { bigint: true });
+    const target = lstatSync(path, { bigint: true });
+    return source.dev === target.dev && source.ino === target.ino;
+  } catch {
+    return false;
+  }
+}
+/**
+ * Runs the steps that follow a rename onto path. check always runs, and its
+ * refusal says that the file was already replaced.
+ */
+export function afterFileReplacement(
+  path: string,
+  steps: () => void,
+  check: () => void,
+): void {
+  try {
+    try {
+      steps();
+    } finally {
+      check();
+    }
+  } catch (error) {
+    if (error instanceof RuntimeError && error.code === "SYMLINK_FORBIDDEN")
+      throw new RuntimeError(
+        error.code,
+        `${path} was replaced, but the directory check failed afterwards`,
+      );
+    throw error;
+  }
+}
+
 /** Replaces path by a same-directory rename and checks the guard before returning. */
 export function writeAtomic(
   path: string,
@@ -174,9 +212,15 @@ export function writeAtomic(
     }
     guard?.check();
     renameSync(temp, path);
+    if (renameLeftSource(temp, path)) throw new RuntimeError("UNSAFE_FILE");
     if (guard) guard.temp.pending = false;
-    syncDirectory(parent);
-    guard?.check();
+    afterFileReplacement(
+      path,
+      () => {
+        syncDirectory(parent);
+      },
+      () => guard?.check(),
+    );
   } finally {
     if (!guard) rmSync(temp, { force: true });
   }

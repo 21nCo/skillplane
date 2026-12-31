@@ -10,7 +10,7 @@
   } from "$lib/skills/version-comparison.svelte.js";
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import { ArrowsLeftRightIcon } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   let {
     versionHref,
@@ -116,7 +116,7 @@
             bind:value={fromVersionId}
           />
           <span class="arrow" aria-hidden="true">
-            <ArrowsLeftRightIcon weight="bold" />
+            <Icon name="ph-arrows-left-right-bold" />
           </span>
           <Select
             label="To"

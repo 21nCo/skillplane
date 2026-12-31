@@ -14,13 +14,7 @@
   import { useSkillDetailStore } from "$lib/skills/store.svelte.js";
   import type { AmendmentReviewDetail, SkillVersionDiff } from "$lib/skills/types.js";
   import { useWorkspaceStore } from "$lib/workspaces/store.svelte.js";
-  import {
-    ArrowLeftIcon,
-    FingerprintIcon,
-    GitDiffIcon,
-    RobotIcon,
-    ShieldCheckIcon,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   const skill = useSkillDetailStore();
   const workspaces = useWorkspaceStore();
@@ -134,7 +128,7 @@
       skillSlug: skill.skill.slug,
     })}
   >
-    <ArrowLeftIcon weight="bold" /> Candidate reviews
+    <Icon name="ph-arrow-left-bold" /> Candidate reviews
   </a>
 
   {#if loading}
@@ -183,7 +177,7 @@
 
       <section class="panel identities">
         <header>
-          <FingerprintIcon weight="duotone" />
+          <Icon name="ph-fingerprint-duotone" />
           <div>
             <p>Identity boundary</p>
             <h3>Authenticated actor and declared caller</h3>
@@ -191,7 +185,7 @@
         </header>
         <div class="identity-grid">
           <article>
-            <ShieldCheckIcon weight="fill" />
+            <Icon name="ph-shield-check-fill" />
             <div>
               <span>Authenticated requester</span>
               <strong>
@@ -202,7 +196,7 @@
             </div>
           </article>
           <article>
-            <RobotIcon weight="duotone" />
+            <Icon name="ph-robot-duotone" />
             <div>
               <span>Declared agent caller</span>
               <strong>
@@ -243,7 +237,7 @@
 
       <section class="panel operations">
         <header>
-          <GitDiffIcon weight="duotone" />
+          <Icon name="ph-git-diff-duotone" />
           <div>
             <p>Deterministic file operations</p>
             <h3>{detail.candidate.amendmentOperations.length} requested changes</h3>

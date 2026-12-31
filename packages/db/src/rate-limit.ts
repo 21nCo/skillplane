@@ -24,7 +24,12 @@ export function createAtomicPostgresRateLimiter(
   limit: number,
   windowSeconds: number,
 ) {
-  if (!Number.isInteger(limit) || limit < 1 || windowSeconds < 1) {
+  if (
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    !Number.isInteger(windowSeconds) ||
+    windowSeconds < 1
+  ) {
     throw new Error("Rate-limit configuration must use positive integers");
   }
   const atomicStore = createSqlAtomicKVStore({

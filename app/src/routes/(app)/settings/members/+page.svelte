@@ -11,6 +11,7 @@
     type WorkspaceRole,
   } from "$lib/workspaces/store.svelte.js";
   import {
+    ICON_SIZES,
     Button,
     Dialog,
     EmptyState,
@@ -20,14 +21,7 @@
     Select,
     Skeleton,
   } from "@skillplane/ui";
-  import {
-    CheckCircleIcon as CheckCircle,
-    EnvelopeSimpleIcon as EnvelopeSimple,
-    TrashIcon as Trash,
-    UserPlusIcon as UserPlus,
-    UsersThreeIcon as UsersThree,
-    XIcon as X,
-  } from "phosphor-svelte";
+  import Icon from "@skillplane/ui/icons/Icon.svelte";
 
   interface Member {
     readonly userId: string;
@@ -206,7 +200,7 @@
     </div>
     {#if canManage && store.active?.kind === "organization"}
       <Button variant="primary" onclick={() => (inviteOpen = true)}>
-        {#snippet leading()}<UserPlus size={16} weight="bold" />{/snippet}
+        {#snippet leading()}<Icon name="ph-user-plus-bold" size={ICON_SIZES.md} />{/snippet}
         Invite member
       </Button>
     {/if}
@@ -214,7 +208,7 @@
 
   {#if notice}
     <div class="notice" role="status">
-      <CheckCircle size={17} weight="fill" aria-hidden="true" />
+      <Icon name="ph-check-circle-fill" size={17} aria-hidden="true" />
       {notice}
       <IconButton
         class="notice-dismiss"
@@ -222,7 +216,7 @@
         size="sm"
         onclick={() => (notice = null)}
       >
-        <X weight="bold" />
+        <Icon name="ph-x-bold" />
       </IconButton>
     </div>
   {/if}
@@ -231,14 +225,14 @@
     <section class="invite-card" aria-labelledby="invite-title">
       <div class="invite-heading">
         <div class="icon">
-          <EnvelopeSimple size={19} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-envelope-simple-duotone" size={19} aria-hidden="true" />
         </div>
         <div>
           <h2 id="invite-title">Invite to {store.active?.name}</h2>
           <p>The link expires in seven days and works only for this email.</p>
         </div>
         <IconButton label="Close invitation form" onclick={() => (inviteOpen = false)}>
-          <X size={16} weight="bold" />
+          <Icon name="ph-x-bold" size={ICON_SIZES.md} />
         </IconButton>
       </div>
       <form class="invite-form" onsubmit={invite}>
@@ -288,7 +282,7 @@
           <h2 id="members-title">Workspace members</h2>
           <p>{members.length} {members.length === 1 ? "person" : "people"}</p>
         </div>
-        <UsersThree size={20} weight="duotone" aria-hidden="true" />
+        <Icon name="ph-users-three-duotone" size={ICON_SIZES.lg} aria-hidden="true" />
       </div>
       <div class="rows">
         {#each members as member (member.userId)}
@@ -325,7 +319,7 @@
                 label={`Remove ${member.email ?? "member"}`}
                 onclick={() => (removeTarget = member)}
               >
-                <Trash size={15} weight="bold" />
+                <Icon name="ph-trash-bold" size={15} />
               </IconButton>
             {:else}
               <span class="role">{member.role}</span>
@@ -342,7 +336,7 @@
             <h2 id="pending-title">Pending invitations</h2>
             <p>Single-use links awaiting acceptance</p>
           </div>
-          <EnvelopeSimple size={20} weight="duotone" aria-hidden="true" />
+          <Icon name="ph-envelope-simple-duotone" size={ICON_SIZES.lg} aria-hidden="true" />
         </div>
         {#if invitations.filter((item) => !item.acceptedAt && !item.revokedAt).length === 0}
           <div class="empty-wrap">
@@ -351,7 +345,7 @@
               title="No pending invitations"
               description="New invitations will appear here until accepted or revoked."
             >
-              {#snippet icon()}<EnvelopeSimple size={24} weight="duotone" />{/snippet}
+              {#snippet icon()}<Icon name="ph-envelope-simple-duotone" size={ICON_SIZES.xl} />{/snippet}
             </EmptyState>
           </div>
         {:else}

@@ -1,10 +1,15 @@
-import { Pool } from "pg";
+import { Client } from "pg";
 import {
   assertAuthfnCoreSchemaContract,
   assertAuthfnPluginSchemaContract,
 } from "./authfn.js";
-import { listDatafnTables, loadMigrations, migrationHashMatches } from "./migrate.js";
+import { loadMigrations, migrationHashMatches } from "./migrate.js";
 import type { MigrationRole } from "./migrate.js";
+import {
+  assertOnlyKeptRegionalTables,
+  listDatafnTables,
+  readTopologyMove,
+} from "./topology-kept-tables.js";
 import {
   GLOBAL_CONTROL_TABLES,
   REGIONAL_WORKSPACE_TABLES,
@@ -59,11 +64,11 @@ function collectIndexNames(node: unknown, names: Set<string>): void {
 }
 
 async function explain(
-  pool: Pool,
+  client: Client,
   sql: string,
   values: readonly unknown[],
 ): Promise<readonly string[]> {
-  const result = await pool.query<{ "QUERY PLAN": QueryPlan[] }>(
+  const result = await client.query<{ "QUERY PLAN": QueryPlan[] }>(
     `EXPLAIN (FORMAT JSON) ${sql}`,
     [...values],
   );
@@ -89,20 +94,23 @@ export async function verifyDatabase(
     assertAuthfnCoreSchemaContract();
     assertAuthfnPluginSchemaContract();
   }
-  const pool = new Pool({
+  const client = new Client({
     connectionString: databaseUrl,
     application_name: "skillplane-db-verifier",
-    max: 1,
   });
+  await client.connect();
   try {
-    const tableResult = await pool.query<{ table_name: string }>(
+    // One snapshot, so that a removal of the old tables that commits meanwhile is
+    // seen completely or not at all.
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const tableResult = await client.query<{ table_name: string }>(
       `SELECT table_name
          FROM information_schema.tables
         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
         ORDER BY table_name`,
     );
     const tables = tableResult.rows.map((row) => row.table_name);
-    const datafnTables = role === "regional" ? await listDatafnTables(pool) : [];
+    const datafnTables = role === "regional" ? await listDatafnTables(client) : [];
     const ownedTables =
       role === "combined"
         ? [...GLOBAL_CONTROL_TABLES, ...REGIONAL_WORKSPACE_TABLES]
@@ -112,15 +120,17 @@ export async function verifyDatabase(
     if (missingTables.length > 0) {
       throw new Error(`Missing required tables: ${missingTables.join(", ")}`);
     }
+    const move = role === "control" ? await readTopologyMove(client) : null;
     if (role !== "combined") {
-      const expected = new Set(requiredTables);
+      const expected = new Set([...requiredTables, ...(move?.keptTables ?? [])]);
       const unexpectedTables = tables.filter((table) => !expected.has(table));
       if (unexpectedTables.length > 0) {
         throw new Error(`Unexpected ${role} tables: ${unexpectedTables.join(", ")}`);
       }
     }
+    if (role === "control") await assertOnlyKeptRegionalTables(client, move);
 
-    const constraintResult = await pool.query<{ conname: string }>(
+    const constraintResult = await client.query<{ conname: string }>(
       `SELECT conname FROM pg_constraint ORDER BY conname`,
     );
     const constraints = constraintResult.rows.map((row) => row.conname);
@@ -138,7 +148,7 @@ export async function verifyDatabase(
       throw new Error(`Missing required constraints: ${missingConstraints.join(", ")}`);
     }
 
-    const triggerResult = await pool.query<{ tgname: string }>(
+    const triggerResult = await client.query<{ tgname: string }>(
       `SELECT tgname
          FROM pg_trigger
         WHERE NOT tgisinternal
@@ -161,7 +171,7 @@ export async function verifyDatabase(
     const migrations = (await loadMigrations()).filter(
       (migration) => role === "combined" || migration.roles.includes(role),
     );
-    const migrationResult = await pool.query<{ id: string; sha256: string }>(
+    const migrationResult = await client.query<{ id: string; sha256: string }>(
       "SELECT id, sha256 FROM skillplane_schema_migrations ORDER BY id",
     );
     for (const migration of migrations) {
@@ -171,16 +181,16 @@ export async function verifyDatabase(
       }
     }
 
-    await pool.query("SET enable_seqscan = off");
+    await client.query("SET enable_seqscan = off");
     const queryPlans: Record<string, readonly string[]> = {};
     if (role !== "regional") {
       queryPlans.workspaceSlug = await explain(
-        pool,
+        client,
         "SELECT id FROM workspaces WHERE slug = $1",
         ["example"],
       );
       queryPlans.servicePrincipalApiKey = await explain(
-        pool,
+        client,
         `SELECT id FROM service_principals
           WHERE authfn_api_key_id = $1
           LIMIT 1`,
@@ -189,25 +199,25 @@ export async function verifyDatabase(
     }
     if (role !== "control") {
       queryPlans.skillSlug = await explain(
-        pool,
+        client,
         "SELECT id FROM skills WHERE workspace_id = $1 AND slug = $2",
         ["workspace:example", "pr-review"],
       );
       queryPlans.skillRevision = await explain(
-        pool,
+        client,
         `SELECT id FROM skill_versions
           WHERE workspace_id = $1 AND skill_id = $2
           ORDER BY revision DESC LIMIT 1`,
         ["workspace:example", "skill:example"],
       );
       queryPlans.contextSlug = await explain(
-        pool,
+        client,
         `SELECT id FROM skill_contexts
           WHERE workspace_id = $1 AND skill_id = $2 AND slug = $3`,
         ["workspace:example", "skill:example", "project"],
       );
       queryPlans.publicSkillSearch = await explain(
-        pool,
+        client,
         `SELECT id FROM skills
           WHERE visibility = 'public'
             AND archived_at IS NULL
@@ -217,7 +227,7 @@ export async function verifyDatabase(
         ["pull request"],
       );
       queryPlans.workspaceSkillSearch = await explain(
-        pool,
+        client,
         `SELECT id FROM skills
           WHERE archived_at IS NULL
             AND workspace_search_document @@ plainto_tsquery('simple', $1)
@@ -225,7 +235,7 @@ export async function verifyDatabase(
         ["pull request"],
       );
       queryPlans.auditExplorer = await explain(
-        pool,
+        client,
         `SELECT id FROM audit_events
           WHERE workspace_id = $1
             AND action = $2
@@ -236,7 +246,7 @@ export async function verifyDatabase(
         ["workspace:example", "skill_retrieve", "success", new Date(0)],
       );
       queryPlans.analyticsSummary = await explain(
-        pool,
+        client,
         `SELECT day, retrieval_count
            FROM analytics_daily_summary
           WHERE workspace_id = $1 AND skill_id = $2 AND day >= $3
@@ -271,6 +281,6 @@ export async function verifyDatabase(
       queryPlans,
     };
   } finally {
-    await pool.end();
+    await client.end();
   }
 }
