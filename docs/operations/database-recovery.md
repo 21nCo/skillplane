@@ -43,7 +43,8 @@ is implemented with the skill bundle subsystem.
 whose key starts with `ratelimit-epoch:` and whose `expires_at` has passed. It
 never removes a counter that has not expired, or any other `sf_kv` entry. Set
 `DATABASE_URL` to the control database, or to the combined database where one
-database is both, and run:
+database is both. Connect as a role that can `SELECT`, `UPDATE` and `DELETE`
+on `sf_kv`; a runtime role may lack `DELETE`. Then run:
 
 ```sh
 pnpm --filter @skillplane/db rate-limit:retention
