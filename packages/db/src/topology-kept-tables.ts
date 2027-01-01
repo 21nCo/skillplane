@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 import { physicalOwnershipPlan } from "@skillplane/control-plane/table-ownership";
 
@@ -13,6 +14,46 @@ export const TOPOLOGY_CUTOVER_ID = "legacy-to-cells";
 // Held by every schema migration, by the completion of the move and by the
 // removal of the old tables, so none of them sees another one half done.
 export const SCHEMA_MIGRATION_LOCK = "skillplane-schema-migrations-v1";
+const lockRetryMs = 100;
+
+/**
+ * Takes the lock for the session, or for the current transaction. It asks again
+ * and again instead of waiting inside a statement: the holder may be building an
+ * index concurrently, which waits for every older snapshot, and a waiting
+ * statement holds one. A transaction must be READ COMMITTED and hold no snapshot
+ * yet. The lock's name stands in the text: with a parameter, the driver leaves a
+ * portal open that keeps the snapshot of each attempt until the transaction ends.
+ * The connection's own lock_timeout limits the whole wait; 0 means no limit.
+ */
+export async function acquireSchemaMigrationLock(
+  client: PoolClient,
+  scope: "session" | "transaction",
+): Promise<void> {
+  const attempt =
+    scope === "session" ? "pg_try_advisory_lock" : "pg_try_advisory_xact_lock";
+  const startedAt = performance.now();
+  for (;;) {
+    const { rows } = await client.query<{ acquired: boolean; limit_ms: number }>(
+      `SELECT ${attempt}(hashtext('${SCHEMA_MIGRATION_LOCK}')) AS acquired,
+              (SELECT setting::integer FROM pg_settings WHERE name = 'lock_timeout')
+                AS limit_ms`,
+    );
+    const [answer] = rows;
+    if (!answer) throw new Error("SCHEMA_MIGRATION_LOCK_UNANSWERED");
+    if (answer.acquired) return;
+    const left =
+      answer.limit_ms > 0
+        ? answer.limit_ms - (performance.now() - startedAt)
+        : lockRetryMs;
+    if (left <= 0) {
+      throw Object.assign(
+        new Error("Schema migration lock not available within lock_timeout"),
+        { code: "55P03" },
+      );
+    }
+    await delay(Math.min(left, lockRetryMs));
+  }
+}
 
 export interface TopologyDatabaseFingerprints {
   readonly control: string;
@@ -196,15 +237,13 @@ export async function assertOnlyKeptRegionalTables(
 
 /**
  * Blocks writes to every regional table in the control database. Call it at
- * the start of the transaction that completes the move: the locks wait for
- * writers that are still running.
+ * the start of the READ COMMITTED transaction that completes the move: the locks
+ * wait for writers that are still running.
  */
 export async function closeRegionalTables(
   client: PoolClient,
 ): Promise<readonly string[]> {
-  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-    SCHEMA_MIGRATION_LOCK,
-  ]);
+  await acquireSchemaMigrationLock(client, "transaction");
   const move = await readTopologyMove(client);
   if (move?.state !== "copying") throw new Error("TOPOLOGY_CUTOVER_NOT_COPYING");
   const tables = await listRegionalTablesInControl(client);

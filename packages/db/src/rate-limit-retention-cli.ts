@@ -13,6 +13,7 @@ if (!databaseUrl) {
 const pool = new Pool({
   connectionString: databaseUrl,
   application_name: "skillplane-rate-limit-retention",
+  connectionTimeoutMillis: 10_000,
   statement_timeout: 30_000,
   max: 1,
 });

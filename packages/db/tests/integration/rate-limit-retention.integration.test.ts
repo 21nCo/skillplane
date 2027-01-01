@@ -12,13 +12,22 @@ const schema = `rate_limit_retention_${randomUUID().replaceAll("-", "")}`;
 let admin: Pool;
 let pool: Pool;
 
-// The search path goes into the address: pg lets an address value win over a pool option.
+async function resolveRetentionTestAddress(): Promise<URL> {
+  const url = new URL(await resolveTestDatabaseUrl());
+  // Escape bare percent signs without double-encoding existing escapes.
+  url.password = url.password.replace(/%(?![0-9a-f]{2})/giu, "%25");
+  return url;
+}
+
+// pg lets address values win over pool options for the search path and name.
 function openOwnSchemaPool(address: string): Pool {
   const url = new URL(address);
-  url.searchParams.set("options", `-c search_path=${schema}`);
+  const options = url.searchParams.getAll("options").at(-1);
+  const ownSearchPath = `-c search_path=${schema}`;
+  url.searchParams.set("options", options ? `${options} ${ownSearchPath}` : ownSearchPath);
+  url.searchParams.set("application_name", schema);
   return new Pool({
     connectionString: url.toString(),
-    application_name: schema,
     statement_timeout: 10_000,
   });
 }
@@ -43,7 +52,7 @@ beforeAll(async () => {
   if (!table)
     throw new Error("Missing sf_kv DDL in the control and combined migration");
 
-  const connectionString = await resolveTestDatabaseUrl();
+  const connectionString = (await resolveRetentionTestAddress()).toString();
   admin = new Pool({ connectionString });
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool = openOwnSchemaPool(connectionString);
@@ -65,7 +74,7 @@ afterAll(async () => {
 
 it("does not empty another schema named by options= in the address", async () => {
   const other = `${schema}_other`;
-  const address = new URL(await resolveTestDatabaseUrl());
+  const address = await resolveRetentionTestAddress();
   address.searchParams.set("options", `-c search_path=${other}`);
   // A pool option loses to the address, so this pool is on the other schema.
   const elsewhere = new Pool({
