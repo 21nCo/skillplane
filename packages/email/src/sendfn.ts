@@ -1,6 +1,7 @@
 import { type AuthFnDeliveryProvider, type AuthFnDeliveryRequest } from "authfn";
 import { createSendFn, type SendFnEdgeClient } from "sendfn/edge";
 import {
+  CloudflareEmailRefusal,
   type CloudflareEmailBinding,
   cloudflareEmailProvider,
 } from "./cloudflare-provider.js";
@@ -72,4 +73,33 @@ export function createSkillplaneSendFn(
     delivery: createDelivery(client, input),
     close: () => client.close(),
   };
+}
+
+export async function sendSkillplaneEmail(
+  input: CreateSkillplaneSendFnInput,
+  message: Parameters<SendFnEdgeClient["email"]>[0],
+): Promise<"sent" | "refused" | "unsent"> {
+  const attempt = { bindingCalled: false };
+  let email: SkillplaneSendFn | undefined;
+  try {
+    const { binding } = input;
+    if (!input.from.trim() || typeof binding.send !== "function") return "unsent";
+    email = createSkillplaneSendFn({
+      ...input,
+      binding: {
+        send(message) {
+          attempt.bindingCalled = true;
+          return binding.send(message);
+        },
+      },
+    });
+    await email.client.email(message);
+    return "sent";
+  } catch (error) {
+    if (!attempt.bindingCalled) return "unsent";
+    // An unknown result can still be an accepted mail.
+    return error instanceof CloudflareEmailRefusal ? "refused" : "sent";
+  } finally {
+    await email?.close().catch(() => undefined);
+  }
 }

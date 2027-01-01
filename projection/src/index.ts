@@ -22,8 +22,8 @@ import {
   type ReviewNoticeMessage,
 } from "@skillplane/domain";
 import {
-  createSkillplaneSendFn,
   renderReviewNoticeEmail,
+  sendSkillplaneEmail,
   type CloudflareEmailBinding,
 } from "@skillplane/email";
 
@@ -45,20 +45,6 @@ interface ProjectionBindings {
   readonly REVIEW_NOTICE_DEFAULT_SINCE?: string;
 }
 
-const DEFINITE_EMAIL_REFUSALS = new Set([
-  "E_BINDING_UNAVAILABLE",
-  "E_DAILY_LIMIT_EXCEEDED",
-  "E_INTERNAL_SERVER_ERROR",
-  "E_INVALID_MESSAGE",
-  "E_RATE_LIMIT_EXCEEDED",
-  "E_RATE_LIMITED",
-  "E_RECIPIENT_NOT_ALLOWED",
-  "E_RECIPIENT_PLAN_RESTRICTED",
-  "E_RECIPIENT_SUPPRESSED",
-  "E_SERVICE_UNAVAILABLE",
-  "E_TEMPORARY_FAILURE",
-]);
-
 /**
  * Sends one mail for each person, so a blocked address stops nobody else.
  * "refused" means that every address was refused for certain, "unsent" that no
@@ -79,44 +65,26 @@ export async function sendProjectionReviewNotice(
     return "refused";
   }
   let content: ReturnType<typeof renderReviewNoticeEmail>;
-  let email: ReturnType<typeof createSkillplaneSendFn>;
   try {
     content = renderReviewNoticeEmail(message.changes);
-    email = createSkillplaneSendFn({
-      binding: bindings.SEND_EMAIL,
-      from: bindings.SKILLPLANE_OTP_FROM,
-      environment: bindings.RUNTIME_ENV ?? "local",
-      signInUrl: bindings.OAUTH_ISSUER ?? "",
-    });
   } catch {
     return "unsent";
   }
   let result: ReviewNoticeDelivery = "unsent";
-  try {
-    for (const recipient of message.recipients) {
-      if (signal.aborted) break;
-      try {
-        await email.client.email({
-          userId: message.workspaceId,
-          to: [recipient],
-          ...content,
-        });
-        result = "sent";
-      } catch (error) {
-        const refused =
-          error instanceof Error &&
-          "code" in error &&
-          typeof error.code === "string" &&
-          DEFINITE_EMAIL_REFUSALS.has(error.code);
-        // The provider may have accepted the mail before an unknown error.
-        if (!refused) result = "sent";
-        else if (result === "unsent") result = "refused";
-      }
-    }
-    return result;
-  } finally {
-    await email.close().catch(() => undefined);
+  for (const recipient of message.recipients) {
+    if (signal.aborted) break;
+    const delivery = await sendSkillplaneEmail(
+      {
+        binding: bindings.SEND_EMAIL,
+        from: bindings.SKILLPLANE_OTP_FROM,
+        environment: bindings.RUNTIME_ENV ?? "local",
+        signInUrl: bindings.OAUTH_ISSUER ?? "",
+      },
+      { userId: message.workspaceId, to: [recipient], ...content },
+    );
+    if (delivery === "sent" || result === "unsent") result = delivery;
   }
+  return result;
 }
 
 // Each one-minute tick spends at most 45s starting projection events and 10s

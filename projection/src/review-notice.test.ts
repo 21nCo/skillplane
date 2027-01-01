@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { CloudflareEmailMessage } from "@skillplane/email";
 import { sendProjectionReviewNotice } from "./index.js";
 
 const testAddress = (name: string) => `${name}@${"example.test"}`;
@@ -49,6 +50,25 @@ it("sends each person one mail of their own for the whole batch", async () => {
       expect(`${sent.subject}${sent.text}${sent.html}`).not.toContain(recipient);
     }
   }
+});
+
+it("calls a callable binding method without Function.prototype", async () => {
+  const send = vi.fn().mockResolvedValue({ messageId: "test-message" });
+  const binding = {
+    send(mail: CloudflareEmailMessage) {
+      expect(this).toBe(binding);
+      return send(mail);
+    },
+  };
+  Object.setPrototypeOf(binding.send, null);
+  await expect(
+    sendProjectionReviewNotice(
+      { SEND_EMAIL: binding, SKILLPLANE_OTP_FROM: sender },
+      message,
+      running,
+    ),
+  ).resolves.toBe("sent");
+  expect(addressees(send)).toEqual(message.recipients);
 });
 
 it.each([0, 1, 2])(
@@ -103,6 +123,29 @@ it("reports missing bindings as a definite refusal", async () => {
   await expect(
     sendProjectionReviewNotice({ SKILLPLANE_OTP_FROM: sender }, message, running),
   ).resolves.toBe("refused");
+});
+
+it.each(["test-invalid-sender", `${"a".repeat(255)}@example.test`, "   "])(
+  "reports no handover for malformed or blank sender %s",
+  async (from) => {
+    const send = vi.fn();
+    await expect(
+      sendProjectionReviewNotice(
+        { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: from },
+        message,
+        running,
+      ),
+    ).resolves.toBe("unsent");
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+it("reports no handover when SendFn rejects every recipient", async () => {
+  const send = vi.fn();
+  await expect(
+    deliver(send, { ...message, recipients: ["test-invalid-recipient"] }),
+  ).resolves.toBe("unsent");
+  expect(send).not.toHaveBeenCalled();
 });
 
 it.each([

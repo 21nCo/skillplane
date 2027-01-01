@@ -47,6 +47,28 @@ const RETRYABLE_PROVIDER_CODES = new Set([
   "E_TEMPORARY_FAILURE",
   "E_UPSTREAM",
 ]);
+const DEFINITE_EMAIL_REFUSALS = new Set([
+  "E_ACCOUNT_SUSPENDED",
+  "E_BINDING_UNAVAILABLE",
+  "E_DAILY_LIMIT_EXCEEDED",
+  "E_EMAIL_SENDING_NOT_READY",
+  "E_INTERNAL_SERVER_ERROR",
+  "E_INVALID_MESSAGE",
+  "E_RATE_LIMIT_EXCEEDED",
+  "E_RATE_LIMITED",
+  "E_RECIPIENT_NOT_ALLOWED",
+  "E_RECIPIENT_PLAN_RESTRICTED",
+  "E_RECIPIENT_SUPPRESSED",
+  "E_SENDER_DOMAIN_NOT_AVAILABLE",
+  "E_SENDER_DOMAIN_NOT_CONFIGURED",
+  "E_SENDER_NOT_VERIFIED",
+  "E_SERVICE_UNAVAILABLE",
+  "E_TEMPORARY_FAILURE",
+]);
+
+export class CloudflareEmailRefusal extends EmailProviderError {
+  override name = "EmailProviderError";
+}
 
 function isEmail(value: string): boolean {
   return (
@@ -195,7 +217,10 @@ export class CloudflareEmailProvider implements EmailProvider {
       result = await this.#binding.send(message);
     } catch (error) {
       const code = providerCode(error);
-      throw new EmailProviderError("Email delivery failed", {
+      const Failure = DEFINITE_EMAIL_REFUSALS.has(code)
+        ? CloudflareEmailRefusal
+        : EmailProviderError;
+      throw new Failure("Email delivery failed", {
         code,
         retryable: RETRYABLE_PROVIDER_CODES.has(code),
       });

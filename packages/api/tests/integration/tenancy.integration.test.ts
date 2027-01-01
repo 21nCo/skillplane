@@ -17,6 +17,7 @@ let recipient: TenantFixture;
 let outsider: TenantFixture;
 let app: ReturnType<typeof createApiApp>;
 const messages: unknown[] = [];
+const refusedRecipient = "test-refused-invite@example.test";
 const committedAnalyticsWorkspaces: string[] = [];
 const posthog = {
   capture: vi.fn<(event: { groups?: { workspace?: string } }) => void>(),
@@ -65,6 +66,9 @@ beforeAll(async () => {
     SKILLPLANE_OTP_FROM: "Skillplane Local <no-reply@auth-dev.skillplane.dev>",
     SEND_EMAIL: {
       send(message) {
+        if (message.to === refusedRecipient) {
+          return Promise.reject({ code: "E_RECIPIENT_SUPPRESSED" });
+        }
         messages.push(message);
         return Promise.resolve({ messageId: `cf_tenancy_${messages.length}` });
       },
@@ -414,6 +418,30 @@ describe("tenancy integration", () => {
     expect(row.token_hash).toMatch(/^[a-f0-9]{64}$/u);
     expect(JSON.stringify(row)).not.toContain(`${recipientSuffix}@example.test`);
     expect(JSON.stringify(row)).not.toContain(invitationToken);
+  });
+
+  it("logs a refused invitation as EmailProviderError", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const response = await app.request(
+        `/api/v1/workspaces/${organizationId}/invitations`,
+        {
+          method: "POST",
+          headers: { ...headers(owner), "content-type": "application/json" },
+          body: JSON.stringify({ email: refusedRecipient, role: "viewer" }),
+        },
+      );
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledWith(
+        JSON.stringify({
+          event: "api.unhandled_error",
+          requestId: "req_tenancy",
+          errorName: "EmailProviderError",
+        }),
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("serializes concurrent invitations for the same normalized recipient", async () => {
