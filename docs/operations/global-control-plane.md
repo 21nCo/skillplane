@@ -341,9 +341,12 @@ Configure `CLOUDFLARE_ACCOUNT_ID`, `SKILLPLANE_R2_ACCESS_KEY_ID`, and
 [R2 S3 token](https://developers.cloudflare.com/r2/api/tokens/) with **Object
 Read & Write** scoped to the legacy, destination cell, and public bundle buckets.
 The adapter reads legacy bundles, reads and writes destination bundles, deletes
-destination bundles during rollback, and creates and reads public bundles. The
-cutover validates the S3 configuration before schema or data mutation. Keep these
-credentials in the operator environment.
+attempt-specific drill bundles during rollback, and creates and reads public
+bundles. After an interrupted drill DELETE, rerun the move and comparison
+with writes still paused. A normal rollback retains immutable destination
+bundles for the next copy. Both migration commands validate the S3
+configuration before changing data. Keep these credentials in the operator
+environment.
 
 Follow workspace progress through the `phase` and `status` columns in
 `workspace_migration_runs`. Rollback drills are recorded with phase

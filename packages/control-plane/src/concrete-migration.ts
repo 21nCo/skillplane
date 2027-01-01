@@ -1337,9 +1337,10 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     return result.rows.map((row) => row.r2_object_key);
   }
 
-  async copyBundles(context: DatafnNamespaceMigrationContext): Promise<void> {
+  async copyBundles(context: DatafnNamespaceMigrationContext, rollbackDrill = false): Promise<void> {
     await mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
-      await this.targetObjects.put(key, await this.sourceObjects.read(key));
+      const targetKey = rollbackDrill ? `migration-drill/${context.movingEpoch}/${key}` : key;
+      await this.targetObjects.put(targetKey, await this.sourceObjects.read(key));
     });
   }
 
@@ -1407,11 +1408,12 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
 
   async verifyBundles(
     context: DatafnNamespaceMigrationContext,
+    rollbackDrill = false,
   ): Promise<readonly MigrationCheck[]> {
     return mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
       const [source, target] = await Promise.all([
         this.sourceObjects.read(key),
-        this.targetObjects.read(key),
+        this.targetObjects.read(rollbackDrill ? `migration-drill/${context.movingEpoch}/${key}` : key),
       ]);
       const [sourceDigest, targetDigest] = await Promise.all([
         digest(source),
@@ -1509,6 +1511,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
 
   async rollbackSource(
     context: DatafnNamespaceMigrationContext & { readonly cause: unknown },
+    rollbackDrill = false,
   ): Promise<void> {
     try {
       const dynamic = await dynamicNamespaceTables(this.target);
@@ -1531,9 +1534,11 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
       } finally {
         client.release();
       }
-      await mapBundleBatches(await this.bundleKeys(context.namespace), (key) =>
-        this.targetObjects.delete(key),
-      );
+      // A timed-out DELETE may still run after the final copy starts.
+      if (rollbackDrill)
+        await mapBundleBatches(await this.bundleKeys(context.namespace), (key) =>
+          this.targetObjects.delete(`migration-drill/${context.movingEpoch}/${key}`),
+        );
       await this.rebuildGlobalResourceDirectoryFrom(this.source, context);
       await this.releaseSource();
       await this.source.query(

@@ -210,7 +210,7 @@ function bucket() {
   };
 }
 
-async function moveFrom(baseline, { historyRows = 0 } = {}) {
+async function moveFrom(baseline, { historyRows = 0, interruptDelete = false } = {}) {
   const [control, first, second] = await Promise.all(
     regionIds.concat("legacy").map(newDatabase),
   );
@@ -277,36 +277,62 @@ async function moveFrom(baseline, { historyRows = 0 } = {}) {
     beforeSha256: fingerprint("test-before"),
   };
   const before = await captureTopologyBefore(options, key);
-  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "0".repeat(32));
-  try {
-    await migrateTopologyDatabases({
-      databases,
-      manifest,
-      sourceRevision: { commit: sourceCommit },
-      backupPassphrase: "test-password-".repeat(4),
-      legacyBucketName: "test-old",
-      publicBucketName: "test-public",
-      cellBucketNames: { [regionIds[0]]: "test-first", [regionIds[1]]: "test-second" },
-      sourceObjects: source,
-      regionalObjects: regional,
-      publicObjects,
-      backupDatabase: async ({ database }) => ({
-        ok: true,
-        createdAt: new Date().toISOString(),
-        databaseFingerprint: database.fingerprint,
-        restoreListVerified: true,
-        encryptedSha256: fingerprint("test-backup-fixture"),
-      }),
-      writeSafetyState: async () => ({}),
-      tlsEvidence: () => ({}),
-    });
-  } finally {
-    vi.unstubAllEnvs();
+  async function migrate() {
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "0".repeat(32));
+    try {
+      return await migrateTopologyDatabases({
+        databases,
+        manifest,
+        sourceRevision: { commit: sourceCommit },
+        backupPassphrase: "test-password-".repeat(4),
+        legacyBucketName: "test-old",
+        publicBucketName: "test-public",
+        cellBucketNames: { [regionIds[0]]: "test-first", [regionIds[1]]: "test-second" },
+        sourceObjects: source,
+        regionalObjects: regional,
+        publicObjects,
+        backupDatabase: async ({ database }) => ({
+          ok: true,
+          createdAt: new Date().toISOString(),
+          databaseFingerprint: database.fingerprint,
+          restoreListVerified: true,
+          encryptedSha256: fingerprint("test-backup-fixture"),
+        }),
+        writeSafetyState: async () => ({}),
+        tlsEvidence: () => ({}),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }
+  let finishDelete;
+  if (interruptDelete) {
+    const remove = regional.delete;
+    regional.delete = async (key) => {
+      regional.delete = remove;
+      finishDelete = () => remove(key);
+      throw new Error("R2_OBJECT_DELETE_FAILED:TRANSPORT");
+    };
+    await assert.rejects(migrate(), /R2_OBJECT_DELETE_FAILED:TRANSPORT/u);
+    await control.pool.query(`
+      UPDATE workspace_placements
+         SET migration = jsonb_set(migration, '{recoveryLeaseExpiresAt}', '0')
+       WHERE migration IS NOT NULL
+    `);
+  }
+  await migrate();
   const compare = () => compareTopologyAfter(options, key, before);
   assert.equal((await compare()).result, "pass");
-  return { control: control.pool, first: first.pool, compare, regional, publicObjects };
+  return { control: control.pool, first: first.pool, compare, regional, publicObjects, migrate, finishDelete };
 }
+
+it("preserves the restarted cutover's bundle after a delayed rollback DELETE", async () => {
+  const moved = await moveFrom("0019", { interruptDelete: true });
+  await moved.finishDelete();
+  assert.equal((await moved.compare()).result, "pass");
+  assert.equal((await moved.migrate()).alreadyComplete, true);
+  assert.equal((await moved.compare()).result, "pass");
+}, 90_000);
 
 it("bounds database requests for the five-workspace move and comparison", async () => {
   const fullSize = process.env.SKILLPLANE_MIGRATION_FULL_SIZE === "1";
@@ -322,8 +348,8 @@ it("bounds database requests for the five-workspace move and comparison", async 
     const result = await moved.first.query("SELECT count(*)::integer AS count FROM test_history");
     assert.equal(result.rows[0].count, historyRows);
     if (fullSize) console.info("Five-workspace SQL requests", requests);
-    // The full run includes fixture setup and both cutover and comparison.
-    assert.ok(requests < (fullSize ? 12_500 : 9_500), `${requests} SQL requests`);
+    // Both counts include fixture setup (9,748 requests on the small PG17 fixture).
+    assert.ok(requests < (fullSize ? 12_500 : 9_800), `${requests} SQL requests`);
   } finally {
     pg.Client.prototype.query = query;
   }

@@ -3,7 +3,7 @@ import { createR2ObjectRequests } from "./r2-conditional-create.mjs";
 const bucketPattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
 
 function objectKey(value) {
-  if (!/^(?:workspaces|public)\/[A-Za-z0-9:_./-]{1,1000}$/u.test(value)) {
+  if (!/^(?:migration-drill\/\d+\/)?(?:workspaces|public)\/[A-Za-z0-9:_./-]{1,1000}$/u.test(value)) {
     throw new Error("Workspace bundle object key is invalid");
   }
   if (value.split("/").some((segment) => segment === "." || segment === ".."))
