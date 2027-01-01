@@ -257,7 +257,7 @@ describe("concrete workspace migration rollback", () => {
         targetFixture.release();
       }
       await operations.copyDatabase(context);
-      await operations.copyBundles(context);
+      await operations.copyBundles(context, true);
       await expect(
         target.query(
           `SELECT next_server_seq
@@ -325,12 +325,12 @@ describe("concrete workspace migration rollback", () => {
       await operations.rollbackSource({
         ...context,
         cause: new Error("rollback drill"),
-      });
+      }, true);
       rolledBack = true;
     } finally {
       if (!rolledBack) {
         await operations
-          .rollbackSource({ ...context, cause: new Error("test cleanup") })
+          .rollbackSource({ ...context, cause: new Error("test cleanup") }, true)
           .catch(() => undefined);
       }
     }
@@ -351,7 +351,7 @@ describe("concrete workspace migration rollback", () => {
         [workspaceId],
       ),
     ).resolves.toMatchObject({ rows: [{ count: "0" }] });
-    expect(targetObjects.objects.has(bundleKey)).toBe(false);
+    expect(targetObjects.objects.size).toBe(0);
   });
 
   it("rejects a pre-fence transaction that reaches workspace DML late", async () => {

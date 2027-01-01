@@ -336,13 +336,20 @@ but does not make multi-region or residency claims.
 The operator migration adapter uses R2 S3 `PutObject` with `If-None-Match: *`
 for immutable public bundles. An existing object is verified byte-for-byte;
 a conflict or provider error fails closed, with no unconditional-write fallback.
-Before starting `db:migrate:topology`, configure `CLOUDFLARE_ACCOUNT_ID`,
-`SKILLPLANE_R2_ACCESS_KEY_ID`, and `SKILLPLANE_R2_SECRET_ACCESS_KEY` for an R2
-S3 credential scoped to the public bucket. Wrangler credentials remain necessary
-for the adapter's other operations. The command validates S3 configuration before
-schema or data mutation. Never commit these credentials.
+Configure `CLOUDFLARE_ACCOUNT_ID`, `SKILLPLANE_R2_ACCESS_KEY_ID`, and
+`SKILLPLANE_R2_SECRET_ACCESS_KEY` before moving or comparing data. Create an
+[R2 S3 token](https://developers.cloudflare.com/r2/api/tokens/) with **Object
+Read & Write** scoped to the legacy, destination cell, and public bundle buckets.
+The adapter reads legacy bundles, reads and writes destination bundles, deletes
+attempt-specific drill bundles during rollback, and creates and reads public
+bundles. After an interrupted drill DELETE, rerun the move and comparison
+with writes still paused. A normal rollback retains immutable destination
+bundles for the next copy. Both migration commands validate the S3
+configuration before changing data. Keep these credentials in the operator
+environment.
 
-Rollback drills are recorded in `workspace_migration_runs` with phase
+Follow workspace progress through the `phase` and `status` columns in
+`workspace_migration_runs`. Rollback drills are recorded with phase
 `rollback-drill` and the restored source epoch. Recovery reuses proof only for
 that exact epoch and source/target pair; otherwise it completes a pre-activation
 drill before the real move. A recovered post-activation move without proof fails

@@ -32,12 +32,13 @@ export interface WorkspaceMigrationOperations {
   quiesceSource(context: DatafnNamespaceMigrationContext): Promise<void>;
   drainOutboxes(context: DatafnNamespaceMigrationContext): Promise<void>;
   copyDatabase(context: DatafnNamespaceMigrationContext): Promise<void>;
-  copyBundles(context: DatafnNamespaceMigrationContext): Promise<void>;
+  copyBundles(context: DatafnNamespaceMigrationContext, rollbackDrill?: boolean): Promise<void>;
   verifyDatabase(
     context: DatafnNamespaceMigrationContext,
   ): Promise<readonly MigrationCheck[]>;
   verifyBundles(
     context: DatafnNamespaceMigrationContext,
+    rollbackDrill?: boolean,
   ): Promise<readonly MigrationCheck[]>;
   rebuildGlobalResourceDirectory(
     context: DatafnNamespaceMigrationContext,
@@ -46,6 +47,7 @@ export interface WorkspaceMigrationOperations {
   resumeTarget(context: DatafnNamespaceMigrationContext): Promise<void>;
   rollbackSource(
     context: DatafnNamespaceMigrationContext & { readonly cause: unknown },
+    rollbackDrill?: boolean,
   ): Promise<void>;
 }
 
@@ -357,9 +359,9 @@ export async function runWorkspaceRollbackDrill(input: {
     quiesceSource: (context) => input.operations.quiesceSource(context),
     drainOutboxes: (context) => input.operations.drainOutboxes(context),
     copyDatabase: (context) => input.operations.copyDatabase(context),
-    copyBundles: (context) => input.operations.copyBundles(context),
+    copyBundles: (context) => input.operations.copyBundles(context, true),
     verifyDatabase: (context) => input.operations.verifyDatabase(context),
-    verifyBundles: (context) => input.operations.verifyBundles(context),
+    verifyBundles: (context) => input.operations.verifyBundles(context, true),
     rebuildGlobalResourceDirectory: (context) =>
       input.operations.rebuildGlobalResourceDirectory(context),
     async warmTarget(context) {
@@ -367,7 +369,7 @@ export async function runWorkspaceRollbackDrill(input: {
       throw new Error("WORKSPACE_MIGRATION_ROLLBACK_DRILL");
     },
     resumeTarget: (context) => input.operations.resumeTarget(context),
-    rollbackSource: (context) => input.operations.rollbackSource(context),
+    rollbackSource: (context) => input.operations.rollbackSource(context, true),
   };
   try {
     await migrateWorkspace({ ...input, operations });

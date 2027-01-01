@@ -3,8 +3,7 @@ import type { MigrationCheck, WorkspaceMigrationOperations } from "./migration.j
 import {
   checksumOrderedRows,
   checksumPortionRows,
-  readPostgresRows,
-  rowImageFetchSize,
+  readRowImagePortions,
 } from "./postgres-row-checksum.js";
 
 interface SqlResult<Row extends Record<string, unknown> = Record<string, unknown>> {
@@ -34,6 +33,25 @@ export interface WorkspaceMigrationObjectStore {
   read(key: string): Promise<Uint8Array>;
   put(key: string, bytes: Uint8Array): Promise<void>;
   delete(key: string): Promise<void>;
+}
+
+// A failed batch settles before rollback can start deleting its objects.
+async function mapBundleBatches<T>(
+  keys: readonly string[],
+  operation: (key: string) => Promise<T>,
+): Promise<T[]> {
+  const values: T[] = [];
+  const bundleConcurrency = 4;
+  for (let offset = 0; offset < keys.length; offset += bundleConcurrency) {
+    const results = await Promise.allSettled(
+      keys.slice(offset, offset + bundleConcurrency).map(async (key) => operation(key)),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      values.push(result.value);
+    }
+  }
+  return values;
 }
 
 const regionalTables = [
@@ -613,18 +631,9 @@ async function* portionsForWorkspace(
   const sql = `SELECT to_jsonb(${identifier(table)})::text AS value
                  FROM ${identifier(table)}
                 WHERE ${identifier(namespaceColumn)} = $1`;
-  const fetchSize = await rowImageFetchSize(
-    client, sql, [workspaceId], Math.min(limit.rows, checksumPortionRows), limit.bytes,
-  );
-  yield* rowPortions(
-    readPostgresRows<{ row_json: string }>(
-      client,
-      `SELECT value AS row_json FROM (${sql}) AS images ORDER BY value`,
-      [workspaceId],
-      fetchSize,
-    ),
-    limit,
-  );
+  for await (const { json } of readRowImagePortions<{ json: string }>(
+    client, sql, [workspaceId], limit, "json",
+  )) yield json;
 }
 
 function required<T>(value: T | null | undefined): T {
@@ -904,7 +913,7 @@ function checksumRows(
     client,
     "SELECT value FROM pg_temp.skillplane_workspace_migration_expected_rows",
     [],
-    Math.min(limit.rows, checksumPortionRows),
+    checksumPortionRows,
     limit.bytes,
   );
 }
@@ -959,7 +968,7 @@ function checksum(
        FROM ${identifier(table)} row_value
       WHERE ${identifier(namespaceColumn)} = $1`,
     [workspaceId],
-    Math.min(limit.rows, checksumPortionRows),
+    checksumPortionRows,
     limit.bytes,
   );
 }
@@ -1328,10 +1337,11 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     return result.rows.map((row) => row.r2_object_key);
   }
 
-  async copyBundles(context: DatafnNamespaceMigrationContext): Promise<void> {
-    for (const key of await this.bundleKeys(context.namespace)) {
-      await this.targetObjects.put(key, await this.sourceObjects.read(key));
-    }
+  async copyBundles(context: DatafnNamespaceMigrationContext, rollbackDrill = false): Promise<void> {
+    await mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
+      const targetKey = rollbackDrill ? `migration-drill/${String(context.movingEpoch)}/${key}` : key;
+      await this.targetObjects.put(targetKey, await this.sourceObjects.read(key));
+    });
   }
 
   async verifyDatabase(
@@ -1398,25 +1408,24 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
 
   async verifyBundles(
     context: DatafnNamespaceMigrationContext,
+    rollbackDrill = false,
   ): Promise<readonly MigrationCheck[]> {
-    const checks: MigrationCheck[] = [];
-    for (const key of await this.bundleKeys(context.namespace)) {
+    return mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
       const [source, target] = await Promise.all([
         this.sourceObjects.read(key),
-        this.targetObjects.read(key),
+        this.targetObjects.read(rollbackDrill ? `migration-drill/${String(context.movingEpoch)}/${key}` : key),
       ]);
       const [sourceDigest, targetDigest] = await Promise.all([
         digest(source),
         digest(target),
       ]);
-      checks.push({
+      return {
         name: `bundle:${key}`,
         source: sourceDigest,
         target: targetDigest,
         matched: sourceDigest === targetDigest,
-      });
-    }
-    return checks;
+      };
+    });
   }
 
   async rebuildGlobalResourceDirectory(
@@ -1502,6 +1511,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
 
   async rollbackSource(
     context: DatafnNamespaceMigrationContext & { readonly cause: unknown },
+    rollbackDrill = false,
   ): Promise<void> {
     try {
       const dynamic = await dynamicNamespaceTables(this.target);
@@ -1524,9 +1534,11 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
       } finally {
         client.release();
       }
-      for (const key of await this.bundleKeys(context.namespace)) {
-        await this.targetObjects.delete(key);
-      }
+      // A timed-out DELETE may still run after the final copy starts.
+      if (rollbackDrill)
+        await mapBundleBatches(await this.bundleKeys(context.namespace), (key) =>
+          this.targetObjects.delete(`migration-drill/${String(context.movingEpoch)}/${key}`),
+        );
       await this.rebuildGlobalResourceDirectoryFrom(this.source, context);
       await this.releaseSource();
       await this.source.query(

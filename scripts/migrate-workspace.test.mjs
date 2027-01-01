@@ -1,13 +1,53 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import pg from "pg";
 import {
   assertDistinctMigrationDatabases,
   assertDistinctMigrationBuckets,
   assertMigrationBucketRegions,
   assertMigrationDatabaseRegions,
+  migrateConfiguredWorkspace,
   migrationSourceRegionId,
   withVerifiedRollback,
 } from "./migrate-workspace.mjs";
+
+it("rejects missing R2 credentials before changing a workspace", async (t) => {
+  const originalEnvironment = process.env;
+  process.env = {
+    ...originalEnvironment,
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    SKILLPLANE_WORKSPACE_ID: "test-workspace",
+    SKILLPLANE_TARGET_REGION_ID: "test-second",
+    SKILLPLANE_SOURCE_BUCKET: "test-source",
+    SKILLPLANE_TARGET_BUCKET: "test-target",
+    SKILLPLANE_CELL_TEST_FIRST_BUCKET: "test-source",
+    SKILLPLANE_CELL_TEST_SECOND_BUCKET: "test-target",
+    SKILLPLANE_CONTROL_DATABASE_URL: "postgres://test:test-password@127.0.0.1:1/test_control",
+    SKILLPLANE_SOURCE_DATABASE_URL: "postgres://test:test-password@127.0.0.1:1/test_source",
+    SKILLPLANE_TARGET_DATABASE_URL: "postgres://test:test-password@127.0.0.1:1/test_target",
+    SKILLPLANE_CELL_TEST_FIRST_DATABASE_URL: "postgres://test:test-password@127.0.0.1:1/test_source",
+    SKILLPLANE_CELL_TEST_SECOND_DATABASE_URL: "postgres://test:test-password@127.0.0.1:1/test_target",
+  };
+  delete process.env.SKILLPLANE_R2_ACCESS_KEY_ID;
+  delete process.env.SKILLPLANE_R2_SECRET_ACCESS_KEY;
+  t.after(() => { process.env = originalEnvironment; });
+  const queries = [];
+  t.mock.method(pg.Pool.prototype, "connect", () => assert.fail("Unexpected database connection"));
+  t.mock.method(pg.Pool.prototype, "query", async (sql) => {
+    if (sql.trimStart().startsWith("SELECT") && sql.includes("FROM workspace_placements")) {
+      queries.push("placement");
+      return { rows: [{ workspace_id: "test-workspace", region_id: "test-first",
+        state: "active", epoch: 1, updated_at: new Date() }] };
+    }
+    if (sql.trimStart().startsWith("SELECT") && sql.includes("FROM workspace_migration_runs")) {
+      queries.push("pending completion");
+      return { rows: [] };
+    }
+    assert.fail("Unexpected workspace migration query");
+  });
+  await assert.rejects(migrateConfiguredWorkspace(), /R2_CONDITIONAL_CREATE_CREDENTIALS_REQUIRED/u);
+  assert.deepEqual(queries, ["placement", "pending completion"]);
+});
 
 describe("workspace migration bucket safety", () => {
   it("accepts separate source and target buckets", () => {
