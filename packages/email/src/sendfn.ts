@@ -79,7 +79,7 @@ export async function sendSkillplaneEmail(
   input: CreateSkillplaneSendFnInput,
   message: Parameters<SendFnEdgeClient["email"]>[0],
 ): Promise<"sent" | "refused" | "unsent"> {
-  let bindingCalled = false;
+  const attempt = { bindingCalled: false };
   let email: SkillplaneSendFn | undefined;
   try {
     const { binding } = input;
@@ -89,7 +89,7 @@ export async function sendSkillplaneEmail(
       ...input,
       binding: {
         send(message) {
-          bindingCalled = true;
+          attempt.bindingCalled = true;
           return send(message);
         },
       },
@@ -97,7 +97,7 @@ export async function sendSkillplaneEmail(
     await email.client.email(message);
     return "sent";
   } catch (error) {
-    if (!bindingCalled) return "unsent";
+    if (!attempt.bindingCalled) return "unsent";
     // An unknown result can still be an accepted mail.
     return error instanceof CloudflareEmailRefusal ? "refused" : "sent";
   } finally {
