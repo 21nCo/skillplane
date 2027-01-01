@@ -84,13 +84,12 @@ export async function sendSkillplaneEmail(
   try {
     const { binding } = input;
     if (!input.from.trim() || typeof binding.send !== "function") return "unsent";
-    const send = binding.send.bind(binding);
     email = createSkillplaneSendFn({
       ...input,
       binding: {
         send(message) {
           attempt.bindingCalled = true;
-          return send(message);
+          return binding.send(message);
         },
       },
     });

@@ -48,8 +48,10 @@ const RETRYABLE_PROVIDER_CODES = new Set([
   "E_UPSTREAM",
 ]);
 const DEFINITE_EMAIL_REFUSALS = new Set([
+  "E_ACCOUNT_SUSPENDED",
   "E_BINDING_UNAVAILABLE",
   "E_DAILY_LIMIT_EXCEEDED",
+  "E_EMAIL_SENDING_NOT_READY",
   "E_INTERNAL_SERVER_ERROR",
   "E_INVALID_MESSAGE",
   "E_RATE_LIMIT_EXCEEDED",
@@ -57,11 +59,16 @@ const DEFINITE_EMAIL_REFUSALS = new Set([
   "E_RECIPIENT_NOT_ALLOWED",
   "E_RECIPIENT_PLAN_RESTRICTED",
   "E_RECIPIENT_SUPPRESSED",
+  "E_SENDER_DOMAIN_NOT_AVAILABLE",
+  "E_SENDER_DOMAIN_NOT_CONFIGURED",
+  "E_SENDER_NOT_VERIFIED",
   "E_SERVICE_UNAVAILABLE",
   "E_TEMPORARY_FAILURE",
 ]);
 
-export class CloudflareEmailRefusal extends EmailProviderError {}
+export class CloudflareEmailRefusal extends EmailProviderError {
+  override name = "EmailProviderError";
+}
 
 function isEmail(value: string): boolean {
   return (

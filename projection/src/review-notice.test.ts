@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { CloudflareEmailMessage } from "@skillplane/email";
 import { sendProjectionReviewNotice } from "./index.js";
 
 const testAddress = (name: string) => `${name}@${"example.test"}`;
@@ -49,6 +50,25 @@ it("sends each person one mail of their own for the whole batch", async () => {
       expect(`${sent.subject}${sent.text}${sent.html}`).not.toContain(recipient);
     }
   }
+});
+
+it("calls a callable binding method without Function.prototype", async () => {
+  const send = vi.fn().mockResolvedValue({ messageId: "test-message" });
+  const binding = {
+    send(mail: CloudflareEmailMessage) {
+      expect(this).toBe(binding);
+      return send(mail);
+    },
+  };
+  Object.setPrototypeOf(binding.send, null);
+  await expect(
+    sendProjectionReviewNotice(
+      { SEND_EMAIL: binding, SKILLPLANE_OTP_FROM: sender },
+      message,
+      running,
+    ),
+  ).resolves.toBe("sent");
+  expect(addressees(send)).toEqual(message.recipients);
 });
 
 it.each([0, 1, 2])(

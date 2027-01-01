@@ -488,6 +488,47 @@ it("retries the same review notices once the deployment sender is corrected", as
   expect(sendMail).toHaveBeenCalledTimes(3);
 });
 
+it.each([
+  "E_SENDER_NOT_VERIFIED",
+  "E_SENDER_DOMAIN_NOT_AVAILABLE",
+  "E_SENDER_DOMAIN_NOT_CONFIGURED",
+  "E_EMAIL_SENDING_NOT_READY",
+  "E_ACCOUNT_SUSPENDED",
+])("retries a queued notice after sender refusal %s is resolved", async (code) => {
+  await setNotice(people);
+  const { reviewId } = await addWaiting(`sender-refused-${code}`);
+  const correctedFrom = "test-sender@example.test";
+  let from = "test-refused-sender@example.test";
+  const sendMail = vi.fn((mail: { from: unknown; to?: string | readonly string[] }) =>
+    mail.from === correctedFrom
+      ? Promise.resolve({ messageId: "test-message" })
+      : Promise.reject({ code }),
+  );
+  send.mockImplementation((message, signal) =>
+    sendProjectionReviewNotice(
+      { SEND_EMAIL: { send: sendMail }, SKILLPLANE_OTP_FROM: from },
+      message,
+      signal,
+    ),
+  );
+
+  await makeDue();
+  const result = await drain();
+  expect(await states()).toEqual({ [reviewId]: "queued" });
+  expect(result).toMatchObject({ failed: 1 });
+  expect(await send.mock.results[0]?.value).toBe("refused");
+  expect(sendMail).toHaveBeenCalledTimes(3);
+
+  from = correctedFrom;
+  await makeDue();
+  expect(await drain()).toMatchObject({ succeeded: 1 });
+  expect(await states()).toEqual({ [reviewId]: "sent" });
+  expect(sendMail.mock.calls.slice(3).map(([mail]) => mail.to)).toEqual(
+    expect.arrayContaining(await Promise.all([tenant, second, third].map(emailOf))),
+  );
+  expect(sendMail).toHaveBeenCalledTimes(6);
+});
+
 it("releases the claim when the time ends right after it, before the first mail", async () => {
   await setNotice(people);
   const { reviewId } = await addWaiting("time-over");
