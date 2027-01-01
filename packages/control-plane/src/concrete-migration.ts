@@ -1339,7 +1339,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
 
   async copyBundles(context: DatafnNamespaceMigrationContext, rollbackDrill = false): Promise<void> {
     await mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
-      const targetKey = rollbackDrill ? `migration-drill/${context.movingEpoch}/${key}` : key;
+      const targetKey = rollbackDrill ? `migration-drill/${String(context.movingEpoch)}/${key}` : key;
       await this.targetObjects.put(targetKey, await this.sourceObjects.read(key));
     });
   }
@@ -1413,7 +1413,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
     return mapBundleBatches(await this.bundleKeys(context.namespace), async (key) => {
       const [source, target] = await Promise.all([
         this.sourceObjects.read(key),
-        this.targetObjects.read(rollbackDrill ? `migration-drill/${context.movingEpoch}/${key}` : key),
+        this.targetObjects.read(rollbackDrill ? `migration-drill/${String(context.movingEpoch)}/${key}` : key),
       ]);
       const [sourceDigest, targetDigest] = await Promise.all([
         digest(source),
@@ -1537,7 +1537,7 @@ export class PostgresWorkspaceMigrationOperations implements WorkspaceMigrationO
       // A timed-out DELETE may still run after the final copy starts.
       if (rollbackDrill)
         await mapBundleBatches(await this.bundleKeys(context.namespace), (key) =>
-          this.targetObjects.delete(`migration-drill/${context.movingEpoch}/${key}`),
+          this.targetObjects.delete(`migration-drill/${String(context.movingEpoch)}/${key}`),
         );
       await this.rebuildGlobalResourceDirectoryFrom(this.source, context);
       await this.releaseSource();
