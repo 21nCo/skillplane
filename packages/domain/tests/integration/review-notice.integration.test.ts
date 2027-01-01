@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { sendProjectionReviewNotice } from "../../../../projection/src/index.js";
 import { resolveTestDatabaseUrl } from "../../../db/src/database-url.js";
 import { migrateDatabase } from "../../../db/src/migrate.js";
 import {
@@ -36,7 +37,9 @@ let tenant: TenantFixture;
 let second: TenantFixture;
 let third: TenantFixture;
 let workspaceId: string;
-const send = vi.fn<(message: ReviewNoticeMessage) => Promise<ReviewNoticeDelivery>>();
+const send = vi.fn<
+  (message: ReviewNoticeMessage, signal: AbortSignal) => Promise<ReviewNoticeDelivery>
+>();
 
 beforeAll(async () => {
   const url = new URL(await resolveTestDatabaseUrl());
@@ -445,6 +448,44 @@ it("releases the claim when no mail was handed over and sends it with the next r
   await makeDue();
   expect(await drain()).toMatchObject({ succeeded: 1 });
   expect(await states()).toEqual({ [reviewId]: "sent" });
+});
+
+it("retries the same review notices once the deployment sender is corrected", async () => {
+  await setNotice(people);
+  const firstReview = await addWaiting("invalid-sender-first");
+  const secondReview = await addWaiting("invalid-sender-second");
+  const sendMail = vi
+    .fn<(mail: { to?: string | readonly string[] }) => Promise<{ messageId: string }>>()
+    .mockResolvedValue({ messageId: "test-message" });
+  let from = "test-invalid-sender";
+  send.mockImplementation((message, signal) =>
+    sendProjectionReviewNotice(
+      { SEND_EMAIL: { send: sendMail }, SKILLPLANE_OTP_FROM: from },
+      message,
+      signal,
+    ),
+  );
+
+  await makeDue();
+  expect(await drain()).toMatchObject({ failed: 1 });
+  expect(await send.mock.results[0]?.value).toBe("unsent");
+  expect(sendMail).not.toHaveBeenCalled();
+  expect(await states()).toEqual({
+    [firstReview.reviewId]: "queued",
+    [secondReview.reviewId]: "queued",
+  });
+
+  from = "test-sender@example.test";
+  await makeDue();
+  expect(await drain()).toMatchObject({ succeeded: 1 });
+  expect(await states()).toEqual({
+    [firstReview.reviewId]: "sent",
+    [secondReview.reviewId]: "sent",
+  });
+  expect(sendMail.mock.calls.map(([mail]) => mail.to)).toEqual(
+    expect.arrayContaining(await Promise.all([tenant, second, third].map(emailOf))),
+  );
+  expect(sendMail).toHaveBeenCalledTimes(3);
 });
 
 it("releases the claim when the time ends right after it, before the first mail", async () => {

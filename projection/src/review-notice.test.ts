@@ -105,6 +105,29 @@ it("reports missing bindings as a definite refusal", async () => {
   ).resolves.toBe("refused");
 });
 
+it.each(["test-invalid-sender", `${"a".repeat(255)}@example.test`, "   "])(
+  "reports no handover for malformed or blank sender %s",
+  async (from) => {
+    const send = vi.fn();
+    await expect(
+      sendProjectionReviewNotice(
+        { SEND_EMAIL: { send }, SKILLPLANE_OTP_FROM: from },
+        message,
+        running,
+      ),
+    ).resolves.toBe("unsent");
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+it("reports no handover when SendFn rejects every recipient", async () => {
+  const send = vi.fn();
+  await expect(
+    deliver(send, { ...message, recipients: ["test-invalid-recipient"] }),
+  ).resolves.toBe("unsent");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it.each([
   ["an upstream error", () => Promise.reject({ code: "E_UPSTREAM" })],
   ["an unknown exception", () => Promise.reject(new Error("test delivery error"))],
