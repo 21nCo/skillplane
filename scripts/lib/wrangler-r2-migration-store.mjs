@@ -1,9 +1,4 @@
-import { createR2ConditionalWriter } from "./r2-conditional-create.mjs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { resolve } from "node:path";
-import { spawnSync } from "node:child_process";
-import { root, run } from "./production-deployment.mjs";
+import { createR2ObjectRequests } from "./r2-conditional-create.mjs";
 
 const bucketPattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
 
@@ -25,19 +20,15 @@ export function requireBucketName(value, label) {
 
 /** Provider adapter used only by the operator-controlled copy/verify workflow. */
 export class WranglerR2MigrationStore {
-  constructor(bucket, { conditionalWriter } = {}) {
+  constructor(bucket, { conditionalWriter, environment, transport } = {}) {
     this.conditionalWriter = conditionalWriter;
     this.bucket = requireBucketName(bucket, "R2 bucket name");
+    this.environment = environment;
+    this.transport = transport;
   }
 
-  async withTemporaryFile(operation) {
-    const directory = await mkdtemp(resolve(tmpdir(), "skillplane-workspace-move-"));
-    const path = resolve(directory, "bundle.zip");
-    try {
-      return await operation(path);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+  get requests() {
+    return (this.objectRequests ??= createR2ObjectRequests(this.environment, this.transport));
   }
 
   async read(keyOrInput) {
@@ -48,64 +39,16 @@ export class WranglerR2MigrationStore {
   }
 
   async readIfPresent(key) {
-    return this.withTemporaryFile(async (path) => {
-      const result = spawnSync(
-        "pnpm",
-        [
-          "exec",
-          "wrangler",
-          "r2",
-          "object",
-          "get",
-          `${this.bucket}/${objectKey(key)}`,
-          "--file",
-          path,
-          "--remote",
-        ],
-        {
-          cwd: root,
-          env: process.env,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 16 * 1024 * 1024,
-        },
-      );
-      if (result.error) throw result.error;
-      if (result.status !== 0) {
-        const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
-        if (/not found|does not exist|NoSuchKey|10007/iu.test(output)) return null;
-        throw new Error(`Could not read ${this.bucket}/${key}`);
-      }
-      return new Uint8Array(await readFile(path));
-    });
+    return this.requests.read(this.bucket, objectKey(key));
   }
 
   async put(key, bytes) {
-    await this.withTemporaryFile(async (path) => {
-      await writeFile(path, bytes, { mode: 0o600 });
-      run(
-        "pnpm",
-        [
-          "exec",
-          "wrangler",
-          "r2",
-          "object",
-          "put",
-          `${this.bucket}/${objectKey(key)}`,
-          "--file",
-          path,
-          "--content-type",
-          "application/zip",
-          "--remote",
-        ],
-        { failureMessage: `Could not write ${this.bucket}/${key}` },
-      );
-    });
+    await this.requests.put(this.bucket, objectKey(key), bytes);
   }
 
   async putIfAbsent(input) {
     const key = objectKey(input.key);
-    const write = (this.conditionalWriter ??= createR2ConditionalWriter());
+    const write = this.conditionalWriter ?? this.requests.putIfAbsent;
     const result = await write(this.bucket, key, input.bytes);
     if (result === "exists") {
       const existing = await this.read(key);
@@ -120,18 +63,6 @@ export class WranglerR2MigrationStore {
   }
 
   async delete(key) {
-    run(
-      "pnpm",
-      [
-        "exec",
-        "wrangler",
-        "r2",
-        "object",
-        "delete",
-        `${this.bucket}/${objectKey(key)}`,
-        "--remote",
-      ],
-      { failureMessage: `Could not delete ${this.bucket}/${key}` },
-    );
+    await this.requests.delete(this.bucket, objectKey(key));
   }
 }
