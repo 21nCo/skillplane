@@ -210,12 +210,30 @@ function bucket() {
   };
 }
 
-async function moveFrom(baseline) {
+async function moveFrom(baseline, { historyRows = 0 } = {}) {
   const [control, first, second] = await Promise.all(
     regionIds.concat("legacy").map(newDatabase),
   );
   await applyMigrations(control.pool, "0000", "0019");
   await seed(control.pool);
+  if (historyRows) {
+    await control.pool.query(`
+      INSERT INTO workspaces (id, workspace_id, slug, name)
+      SELECT 'test-space-' || n, 'test-space-' || n, 'test-space-' || n, 'Test space'
+        FROM generate_series(1, 4) n;
+      CREATE TABLE test_history (id text PRIMARY KEY, __ns text NOT NULL, body text NOT NULL);
+    `);
+    await control.pool.query(`
+      WITH numbered AS (
+        SELECT n, n % 5 AS workspace FROM generate_series(1, $1::integer) n
+      )
+      INSERT INTO test_history
+      SELECT n::text, CASE WHEN workspace = 0 THEN 'test-workspace'
+                           ELSE 'test-space-' || workspace END,
+             repeat(md5(n::text), CASE WHEN n = $1 / 2 THEN 8100 ELSE 20 END)
+        FROM numbered
+    `, [historyRows]);
+  }
   if (baseline !== "0019") {
     await applyMigrations(control.pool, "0019", baseline);
     await control.pool.query(`
@@ -289,6 +307,27 @@ async function moveFrom(baseline) {
   assert.equal((await compare()).result, "pass");
   return { control: control.pool, first: first.pool, compare, regional, publicObjects };
 }
+
+it("bounds database requests for the five-workspace move and comparison", async () => {
+  const fullSize = process.env.SKILLPLANE_MIGRATION_FULL_SIZE === "1";
+  const historyRows = fullSize ? 338_786 : 1_600;
+  const query = pg.Client.prototype.query;
+  let requests = 0;
+  pg.Client.prototype.query = function (...args) {
+    requests++;
+    return query.apply(this, args);
+  };
+  try {
+    const moved = await moveFrom("0019", { historyRows });
+    const result = await moved.first.query("SELECT count(*)::integer AS count FROM test_history");
+    assert.equal(result.rows[0].count, historyRows);
+    if (fullSize) console.info("Five-workspace SQL requests", requests);
+    // The full run includes fixture setup and both cutover and comparison.
+    assert.ok(requests < (fullSize ? 12_500 : 9_500), `${requests} SQL requests`);
+  } finally {
+    pg.Client.prototype.query = query;
+  }
+}, 180_000);
 
 describe("a complete 0050 move", () => {
   let moved;

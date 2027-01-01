@@ -1,6 +1,7 @@
 import { PostgresWorkspaceMigrationOperations } from "@skillplane/control-plane";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readRowImagePortions } from "../../../control-plane/dist/postgres-row-checksum.js";
 import { migrateDatabase, resolveTestDatabaseUrl } from "../../src/index.js";
 import { dropTestDatabase } from "./drop-database.test.support.js";
 
@@ -208,6 +209,35 @@ describe("workspace migration portions", () => {
     expect(more).toBe(full + 9);
   }, 60_000);
 
+  it("fills byte-limited pages again after encountering an oversized row", async () => {
+    const client = await source.connect();
+    try {
+      await client.query("BEGIN READ ONLY");
+      const values = ['"aaa"', '"bbb"', '"ccccccccccc"', '"d"', '"e"', '"fff"', '"ggg"'];
+      const pages: string[][] = [];
+      for await (const { json } of readRowImagePortions<{ json: string }>(
+        client,
+        "SELECT unnest($1::text[]) AS value",
+        [values],
+        { rows: 100, bytes: 10 },
+        "json",
+      )) {
+        pages.push(JSON.parse(json));
+      }
+      expect(pages.flat()).toEqual(values.map((value) => JSON.parse(value)));
+      expect(pages[0]).toEqual(["aaa", "bbb"]);
+      expect(pages.find((page) => page.includes("ccccccccccc"))).toEqual(["ccccccccccc"]);
+      expect(pages.slice(2).some((page) => page.length > 1)).toBe(true);
+      for (const page of pages.filter((page) => page.length > 1)) {
+        expect(page.reduce((bytes, value) => bytes + Buffer.byteLength(JSON.stringify(value)), 0))
+          .toBeLessThanOrEqual(10);
+      }
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
   it("keeps the checksum of the whole table for every size of table", async () => {
     const limit = { rows: 5, bytes: 100_000 };
     for (const [name, values] of Object.entries({
@@ -244,30 +274,28 @@ describe("workspace migration portions", () => {
                   '[]'))`,
         [id],
       );
-      const { checks, requests } = await move(id, limit);
+      const { checks } = await move(id, limit);
       const check = checks.find(({ name }) => name === `database:v2:${plain}`);
       expect(check?.source).toBe(whole.rows[0]?.value);
       expect(check?.target).toBe(whole.rows[0]?.value);
-      expect(requests.some(({ sql }) => /string_agg/i.test(sql))).toBe(false);
-      expect(requests.some(({ sql }) => /FETCH FORWARD 5 /i.test(sql))).toBe(true);
     }
   }, 60_000);
 
   it("verifies the copied row images from one snapshot while rows change", async () => {
     const id = await workspace("concurrent-checksum");
     await source.query(
-      `INSERT INTO ${plain} SELECT n::text, $1, 'before' FROM generate_series(1, 6) n`,
+      `INSERT INTO ${plain} SELECT n::text, $1, repeat('before', 20) FROM generate_series(1, 6) n`,
       [id],
     );
     let readsOfPlain = 0;
     let changed = false;
-    const { checks } = await move(id, { rows: 2, bytes: 100_000 }, async (sql) => {
+    const { checks } = await move(id, { rows: 2, bytes: 300 }, async (sql) => {
       if (/DECLARE .*CURSOR/iu.test(sql) && sql.includes(`FROM "${plain}"`)) {
         readsOfPlain++;
-      } else if (readsOfPlain === 3 && !changed && /FETCH FORWARD 2 /iu.test(sql)) {
+      } else if (readsOfPlain === 3 && !changed && /FETCH FORWARD 1 /iu.test(sql)) {
         // Wait for the first portion; the write commits before the next fetch.
         readsOfPlain++;
-      } else if (readsOfPlain === 4 && !changed && /FETCH FORWARD 2 /iu.test(sql)) {
+      } else if (readsOfPlain === 4 && !changed && /FETCH FORWARD 1 /iu.test(sql)) {
         const writer = await target.connect();
         try {
           await writer.query("BEGIN; SET LOCAL session_replication_role = replica");

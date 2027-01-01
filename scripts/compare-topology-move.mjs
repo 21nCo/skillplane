@@ -20,8 +20,7 @@ import {
   checksumPortionRows,
   readPostgresRows as readSnapshotRows,
   RowChecksum,
-  rowChecksumBytes,
-  rowImageFetchSize,
+  readRowImagePortions,
 } from "../packages/control-plane/dist/postgres-row-checksum.js";
 import {
   readDatabaseSnapshot,
@@ -178,19 +177,20 @@ export async function checksumWorkspaceRows(
     check(matches <= 1, journalTable, "evidence", "checks");
     if (position !== null) workspaceByRank.set(rank, workspaces[position - 1]);
   }
-  const fetchSize = await rowImageFetchSize(client, sql, [], portionRows, checksumPortionBytes);
   const digests = new Map();
-  for await (const { rank, bytes } of readSnapshotRows(
+  for await (const { rank, bytes, count } of readRowImagePortions(
     client,
-    `SELECT dense_rank() OVER (ORDER BY namespace) AS rank, ${rowChecksumBytes} AS bytes
-       FROM (${sql}) AS images ORDER BY namespace, value`,
+    `SELECT dense_rank() OVER (ORDER BY namespace) AS rank, value
+       FROM (${sql}) AS images`,
     [],
-    fetchSize,
+    { rows: portionRows, bytes: checksumPortionBytes },
+    "checksum",
+    true,
   )) {
     const workspace = workspaceByRank.get(rank);
     if (workspace === undefined) continue;
     if (!digests.has(workspace)) digests.set(workspace, new RowChecksum());
-    digests.get(workspace).add(bytes);
+    digests.get(workspace).add(bytes, count);
   }
   return new Map(Array.from(digests, ([workspace, digest]) => {
     const { count, checksum } = digest.finish();
