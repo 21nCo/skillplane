@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { Pool } from "pg";
+import { createR2ObjectRequests } from "./lib/r2-conditional-create.mjs";
 import {
   canFinalizeWorkspaceMigrationCompletion,
   PostgresWorkspaceMigrationJournal,
@@ -165,6 +166,7 @@ export async function migrateConfiguredWorkspace() {
       targetRegionId,
     });
     if (!finalizingCompletion) {
+      createR2ObjectRequests();
       const sourceRegionId = migrationSourceRegionId(placement);
       const regionIds = [...new Set([sourceRegionId, targetRegionId])];
       const regionalDatabases = Object.fromEntries(

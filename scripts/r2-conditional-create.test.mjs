@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createR2ConditionalWriter } from "./lib/r2-conditional-create.mjs";
+import { setImmediate as flush } from "node:timers/promises";
+import { AwsClient } from "aws4fetch";
+import { createR2ConditionalWriter, createR2ObjectRequests } from "./lib/r2-conditional-create.mjs";
 import { WranglerR2MigrationStore } from "./lib/wrangler-r2-migration-store.mjs";
 
 const credentials = {
@@ -8,6 +10,131 @@ const credentials = {
   SKILLPLANE_R2_ACCESS_KEY_ID: "test-only-access-key",
   SKILLPLANE_R2_SECRET_ACCESS_KEY: "test-only-signing-material",
 };
+
+it("validates both credentials before signing and hides all signing exception details", async (t) => {
+  const accessKey = credentials.SKILLPLANE_R2_ACCESS_KEY_ID;
+  const secret = credentials.SKILLPLANE_R2_SECRET_ACCESS_KEY;
+  const signature = "test-only-signature";
+  const signer = t.mock.method(AwsClient.prototype, "sign", async () => {
+    throw new Error(`Authorization: ${accessKey} ${signature}`, { cause: new Error(secret) });
+  });
+  const transport = () => assert.fail("A failed signature must never reach transport");
+  const sanitized = (code) => (error) => {
+    assert.equal(error.message, code);
+    assert.equal(error.cause, undefined);
+    for (const value of [accessKey, secret, signature, "Authorization:"]) {
+      assert.ok(!error.message.includes(value));
+      assert.ok(!error.stack.includes(value));
+    }
+    return true;
+  };
+  for (const field of ["SKILLPLANE_R2_ACCESS_KEY_ID", "SKILLPLANE_R2_SECRET_ACCESS_KEY"]) {
+    for (const suffix of [" ", "\n", "\r\n"]) {
+      assert.throws(
+        () => createR2ObjectRequests({ ...credentials, [field]: credentials[field] + suffix }, transport),
+        sanitized("R2_CONDITIONAL_CREATE_CREDENTIALS_REQUIRED"),
+      );
+    }
+  }
+  assert.equal(signer.mock.callCount(), 0);
+  const client = createR2ObjectRequests(credentials, transport);
+  await assert.rejects(client.read("test-bucket", "workspaces/example.zip"), sanitized("R2_OBJECT_SIGNING_FAILED"));
+  assert.equal(signer.mock.callCount(), 1);
+});
+
+it("transfers four 9 MiB files in both directions over a simulated shared 1 Mbit/s link", async (t) => {
+  // Node's mock timers do not reschedule Timeout.refresh().
+  let now = 0;
+  const timers = new Set();
+  t.mock.method(globalThis, "setTimeout", (callback, delay) => {
+    const timer = { callback, deadline: now + delay, refresh() { this.deadline = now + delay; } };
+    timers.add(timer);
+    return timer;
+  });
+  t.mock.method(globalThis, "clearTimeout", (timer) => timers.delete(timer));
+  t.mock.method(AbortSignal, "timeout", (delay) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), delay);
+    return controller.signal;
+  });
+  const tick = (elapsed) => {
+    now += elapsed;
+    for (const timer of timers) {
+      if (timer.deadline > now) continue;
+      timers.delete(timer);
+      timer.callback();
+    }
+  };
+  const bytes = new Uint8Array(9 * 1024 * 1024).fill(65);
+  const chunkSize = bytes.byteLength / 12;
+  const perChunkMs = Math.ceil(chunkSize * 4 / 125);
+  const keys = Array.from({ length: 4 }, (_, index) => `workspaces/test-file-${index}.zip`);
+  for (const method of ["GET", "PUT"]) {
+    const sessions = [];
+    const ready = Promise.withResolvers();
+    const client = createR2ObjectRequests(credentials, async (request) => {
+      assert.equal(request.method, method);
+      let send;
+      let finish;
+      const result = method === "GET"
+        ? new Response(new ReadableStream({ start(controller) { send = controller; } }))
+        : new Promise((resolve) => { finish = resolve; });
+      sessions.push({ request, send, finish });
+      if (sessions.length === keys.length) ready.resolve();
+      return result;
+    });
+    const done = Promise.all(keys.map((key) => method === "GET"
+      ? client.read("test-bucket", key) : client.put("test-bucket", key, bytes)));
+    await ready.promise;
+    await flush();
+    for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
+      tick(perChunkMs);
+      for (const { request, send } of sessions) {
+        assert.equal(request.signal.aborted, false);
+        send?.enqueue(bytes.subarray(offset, offset + chunkSize));
+      }
+      await flush();
+    }
+    for (const { request, send, finish } of sessions) {
+      if (send) send.close();
+      else {
+        assert.deepEqual(new Uint8Array(await request.arrayBuffer()), bytes);
+        finish(new Response(null, { status: 200 }));
+      }
+    }
+    const results = await done;
+    if (method === "GET") for (const received of results) assert.deepEqual(received, bytes);
+    assert.equal(sessions.length, keys.length);
+  }
+});
+
+it("abandons a read that falls silent for 30 seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stalled = Promise.withResolvers();
+  let reads = 0;
+  const client = createR2ObjectRequests(credentials, async (request) => {
+    reads++;
+    if (reads !== 1) return new Response(null, { status: 503 });
+    const stream = new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([1])); },
+    });
+    stalled.resolve(request.signal);
+    return new Response(stream);
+  });
+  const result = assert.rejects(client.read("test-bucket", "workspaces/stalled.zip"), /R2_OBJECT_GET_FAILED:503/u);
+  const signal = await stalled.promise;
+  await flush();
+  t.mock.timers.tick(29_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await flush();
+  t.mock.timers.tick(100);
+  await flush();
+  t.mock.timers.tick(200);
+  await result;
+  assert.equal(reads, 3);
+});
 
 it("signs conditional writes and preserves the winner of competing publications", async () => {
   const objects = new Map();
