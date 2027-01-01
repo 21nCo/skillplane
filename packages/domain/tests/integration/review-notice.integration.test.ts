@@ -74,7 +74,7 @@ afterAll(async () => {
   await Promise.all([pool?.end(), control?.end()]);
   if (admin) {
     try {
-      await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+      await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     } finally {
       await admin.end();
     }
